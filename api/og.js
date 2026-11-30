@@ -19,16 +19,25 @@
 // columns + is_ghost=false and only an aggregate is ever rendered, so the
 // service-key fallback never exposes private data.
 
-import { ImageResponse } from '@vercel/og';
-
 // Runs on the Vercel Node.js runtime (the default for a plain /api/*.js
-// function) — intentionally NOT the edge runtime. @vercel/og's WASM deps
-// (satori + @resvg/resvg-wasm) cannot be bundled into a *standalone* Edge
-// Function outside Next.js; the deploy fails with "The Edge Function api/og
-// is referencing unsupported modules: @vercel/og". On the Node runtime the
-// same package bundles and runs fine. The handler below buffers the
-// ImageResponse and writes it to `res` (Node style) instead of returning a
-// Response (edge style).
+// function) — intentionally NOT the edge runtime. A standalone Edge Function
+// outside Next.js can't bundle @vercel/og ("referencing unsupported modules").
+//
+// @vercel/og is loaded with a DYNAMIC import() (see ensureOg), not a static
+// `import`. Vercel compiles this function from ESM to CommonJS, and @vercel/og
+// ships its Node build as an ES module ("type":"module"), so a compiled static
+// import becomes require() of an ESM file and throws at runtime:
+//   Error [ERR_REQUIRE_ESM]: require() of ES Module .../@vercel/og/dist/index.node.js
+// A dynamic import() loads the ESM correctly from the CommonJS function. The
+// package is also pinned to 1.0.1 in package.json (1.0.2+ pulls in harfbuzzjs,
+// whose module-init require('fs') breaks the same ESM/CJS boundary).
+//
+// The handler buffers the ImageResponse and writes it to `res` (Node style)
+// instead of returning a Response (edge style).
+let ImageResponse;
+async function ensureOg() {
+  if (!ImageResponse) ({ ImageResponse } = await import('@vercel/og'));
+}
 
 // Brand palette (the copper/teal hologram theme). Kept in sync with the app's
 // CSS vars by hand — these are the resolved hex values.
@@ -44,7 +53,14 @@ const C = {
 
 // Tiny hyperscript so we don't need a JSX build step for an /api/*.js file.
 function h(type, props, ...children) {
-  return { type, props: { ...(props || {}), children: children.length === 1 ? children[0] : children } };
+  // 0 children -> undefined (NOT an empty array): satori treats an array-typed
+  // `children` as a multi-child node and then demands display:flex, so a
+  // childless decorative div like the frame border throws
+  // "Expected <div> to have explicit display: flex ...".
+  const kids = children.length === 0 ? undefined
+             : children.length === 1 ? children[0]
+             : children;
+  return { type, props: { ...(props || {}), children: kids } };
 }
 
 function money(n) {
@@ -160,9 +176,17 @@ function inviteCard(by) {
   return new ImageResponse(frame('PATHBINDER INVITE', body), { width: 1200, height: 630 });
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   // Build the ImageResponse (a Web Response). On Node we can't return it
   // directly — buffer its bytes and write them to `res`.
+  try {
+    await ensureOg();
+  } catch (e) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'text/plain');
+    res.end('og image module load error');
+    return;
+  }
   let image;
   try {
     // On the Node runtime req.url is a path like "/api/og?type=giveaway",
