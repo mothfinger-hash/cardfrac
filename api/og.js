@@ -1,4 +1,4 @@
-// api/og.js — dynamic Open Graph / Twitter card images (edge runtime).
+// api/og.js — dynamic Open Graph / Twitter card images (Node.js runtime).
 //
 // Renders the branded preview image that shows up when a PathBinder link is
 // pasted into Discord / iMessage / Twitter / Facebook. Three variants:
@@ -21,7 +21,14 @@
 
 import { ImageResponse } from '@vercel/og';
 
-export const config = { runtime: 'edge' };
+// Runs on the Vercel Node.js runtime (the default for a plain /api/*.js
+// function) — intentionally NOT the edge runtime. @vercel/og's WASM deps
+// (satori + @resvg/resvg-wasm) cannot be bundled into a *standalone* Edge
+// Function outside Next.js; the deploy fails with "The Edge Function api/og
+// is referencing unsupported modules: @vercel/og". On the Node runtime the
+// same package bundles and runs fine. The handler below buffers the
+// ImageResponse and writes it to `res` (Node style) instead of returning a
+// Response (edge style).
 
 // Brand palette (the copper/teal hologram theme). Kept in sync with the app's
 // CSS vars by hand — these are the resolved hex values.
@@ -153,14 +160,32 @@ function inviteCard(by) {
   return new ImageResponse(frame('PATHBINDER INVITE', body), { width: 1200, height: 630 });
 }
 
-export default async function handler(req) {
+export default async function handler(req, res) {
+  // Build the ImageResponse (a Web Response). On Node we can't return it
+  // directly — buffer its bytes and write them to `res`.
+  let image;
   try {
-    const url = new URL(req.url);
+    // On the Node runtime req.url is a path like "/api/og?type=giveaway",
+    // so give URL() a base to parse the query against.
+    const url = new URL(req.url, 'http://localhost');
     const type = (url.searchParams.get('type') || 'giveaway').toLowerCase();
-    if (type === 'collection') return await collectionCard(url.searchParams.get('u'));
-    if (type === 'invite')     return inviteCard(url.searchParams.get('by'));
-    return await giveawayCard();
+    if (type === 'collection')      image = await collectionCard(url.searchParams.get('u'));
+    else if (type === 'invite')     image = inviteCard(url.searchParams.get('by'));
+    else                            image = await giveawayCard();
   } catch (e) {
-    return errImage('PathBinder');
+    image = errImage('PathBinder');
+  }
+
+  try {
+    const buf = Buffer.from(await image.arrayBuffer());
+    res.setHeader('Content-Type', 'image/png');
+    // Cache hard at the CDN — these cards change rarely; unfurlers re-fetch often.
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    res.statusCode = 200;
+    res.end(buf);
+  } catch (e) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'text/plain');
+    res.end('og image error');
   }
 }
