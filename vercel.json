@@ -46,7 +46,9 @@
     { "source": "/one-piece-tcg-tracker", "destination": "/one-piece-tcg-tracker.html" },
     { "source": "/card-scanner-app", "destination": "/card-scanner-app.html" },
     { "source": "/magic-collection-tracker", "destination": "/magic-collection-tracker.html" },
-    { "source": "/yugioh-collection-tracker", "destination": "/yugioh-collection-tracker.html" }
+    { "source": "/yugioh-collection-tracker", "destination": "/yugioh-collection-tracker.html" },
+    { "source": "/b/:username", "destination": "/api/share?type=collection&u=:username" },
+    { "source": "/i/:code", "destination": "/api/share?type=invite&code=:code" }
   ],
   "crons": [
     {

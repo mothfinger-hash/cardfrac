@@ -6004,11 +6004,22 @@ function _loadAdmin(){
         if (status) { status.style.color = 'var(--red)'; status.textContent = 'Network error: ' + e.message; }
       }
     }
-    // Shared invite message for the SMS / Share paths.
+    // Shared invite message for the SMS / Share paths. Uses a deep link
+    // (?invite=CODE) so the friend never copy-pastes a code — it auto-applies
+    // after they sign up (_maybeClaimPendingInvite). Names the live giveaway
+    // prize when one is open (from the dashboard cache) for a stronger hook.
     function _subsidiaryInviteShareText() {
       const code = _lastGeneratedSubsidiaryCode || '';
-      return 'Join me on PathBinder! Use invite code ' + code
-        + ' when you sign up at https://pathbinder.gg';
+      // /i/<code> unfurls into the invite OG card (api/share.js) and redirects
+      // to /?invite=<code>, which _maybeClaimPendingInvite auto-applies.
+      const link = 'https://pathbinder.gg/i/' + encodeURIComponent(code);
+      var g = (_giveawayDashCache && _giveawayDashCache.giveaway) || null;
+      var prize = (g && (g.status === 'open' || g.status === 'scheduled') && (g.prize || g.name)) || '';
+      var hook = prize
+        ? ' and we are both entered to win ' + prize
+        : ' and we are both entered in the current giveaway';
+      return 'Join me on PathBinder. Get a free month of Enthusiast' + hook
+        + '. Sign up with my link: ' + link;
     }
     // Open the phone's SMS composer, pre-filled, to the number they typed (or
     // no recipient if blank). The "?&" param separator works on both iOS and
@@ -6070,6 +6081,75 @@ function _loadAdmin(){
     }
     window.sendSubsidiaryInviteSMS = sendSubsidiaryInviteSMS;
     window.shareSubsidiaryInvite = shareSubsidiaryInvite;
+
+    // ── Referral deep-link (?invite=CODE) auto-claim ────────────────────────
+    // A friend who taps an invite link lands with ?invite=CODE. We stash the
+    // code (so it survives the sign-up round-trip, including a magic-link
+    // redirect that drops the query string) and auto-apply it via
+    // claim_subsidiary_invite once they are signed in — no copy-paste, no
+    // hunting for the redeem field. That grants the friend their trial AND
+    // awards the inviter referral giveaway entries server-side (see
+    // migration_giveaway_referral_entries.sql). Call _capturePendingInvite()
+    // as early as possible at load; _maybeClaimPendingInvite() after auth.
+    function _capturePendingInvite() {
+      try {
+        var p = new URLSearchParams(window.location.search);
+        var code = (p.get('invite') || p.get('ref') || '').trim();
+        if (!code) return;
+        try { localStorage.setItem('pb_pending_invite', code.toUpperCase()); } catch (_) {}
+        // Strip invite/ref from the URL so a refresh or reshare doesn't carry
+        // the code and it never collides with the ?binder= / ?payment= handlers.
+        p.delete('invite'); p.delete('ref');
+        var qs = p.toString();
+        var clean = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+        window.history.replaceState({}, '', clean);
+      } catch (_) {}
+    }
+    window._capturePendingInvite = _capturePendingInvite;
+
+    var _claimInviteInFlight = false;
+    async function _maybeClaimPendingInvite() {
+      if (_claimInviteInFlight) return;
+      if (!currentUser) return;
+      var code = null;
+      try { code = localStorage.getItem('pb_pending_invite'); } catch (_) {}
+      if (!code) return;
+      _claimInviteInFlight = true;
+      try {
+        var r = await sb.rpc('claim_subsidiary_invite', { p_code: code });
+        var row = (r && r.data && r.data[0]) || null;
+        if (!r.error && row && row.granted_tier) {
+          try { localStorage.removeItem('pb_pending_invite'); } catch (_) {}
+          // Refresh the viewer's tier so the grant takes effect immediately.
+          try {
+            var prof = await sb.from('profiles')
+              .select('subscription_tier, granted_tier_expires_at, granted_tier_source')
+              .eq('id', currentUser.id).maybeSingle();
+            if (prof.data) {
+              currentUser.subscription_tier       = prof.data.subscription_tier || currentUser.subscription_tier;
+              currentUser.granted_tier_expires_at = prof.data.granted_tier_expires_at || null;
+              currentUser.granted_tier_source     = prof.data.granted_tier_source || null;
+            }
+          } catch (_) {}
+          try { updateAuthUI(); } catch (_) {}
+          try { renderDashboard(); } catch (_) {}
+          var when = row.expires_at ? _fmtDate(row.expires_at) : 'later';
+          showToast('Invite applied — ' + String(row.granted_tier).toUpperCase() + ' tier active until ' + when);
+          return;
+        }
+        // Terminal outcomes: clear the code so we never retry a dead invite.
+        // Transient/network failures fall through and keep it for next load.
+        var msg = (r && r.error && r.error.message) || '';
+        if (/already claimed|not found|revoked|cannot claim your own/i.test(msg)) {
+          try { localStorage.removeItem('pb_pending_invite'); } catch (_) {}
+        }
+      } catch (_) {
+        // network error — leave the pending code for a later attempt
+      } finally {
+        _claimInviteInFlight = false;
+      }
+    }
+    window._maybeClaimPendingInvite = _maybeClaimPendingInvite;
 
     // ── Shareable collection image (growth loop) ────────────────────────────
     // Renders a branded 1080x1080 "collection card" (total value, card count,
@@ -6618,6 +6698,17 @@ function _loadAdmin(){
           + '<a href="#" onclick="openPricingModalWithPromo(\'enthusiast\');return false" style="color:var(--accent)">Subscribe &rarr;</a>';
       }
 
+      // The plain free entry (free_base) still requires an activated collection
+      // (>10 owned cards, server-enforced). The two social entries are now
+      // available to everyone (ungated server-side). For a non-activated user we
+      // swap the "Enter free" button for a scan/add CTA so they aren't met with
+      // a failing button.
+      var owned = (typeof _ownedCardCount === 'function') ? _ownedCardCount() : 0;
+      var activated = isPaying || owned > 10;
+      var freeSlot = activated
+        ? _gaFreeBtn(g.id, 'free_base', 'Enter free', '')
+        : '<button type="button" onclick="showPage(\'addCard\')" style="font-family:\'Space Mono\',monospace;font-size:.62rem;letter-spacing:.04em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;border-radius:var(--r-pill,999px)">Scan or add cards to unlock</button>';
+
       return '<div data-dash-banner style="position:relative;margin-bottom:14px;border:1.5px solid var(--accent);border-left:3px solid var(--accent);background:rgba(var(--accent-rgb),.07);padding:14px 30px 14px 18px">'
         + _bannerDismissBtn('pb_dismiss_giveaway_' + g.id)
         + '<div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">'
@@ -6633,10 +6724,11 @@ function _loadAdmin(){
         + '</div>'
         + (closesMs ? _gaCountdownBlock(closesMs, 'var(--accent)') : '')
         + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">'
-        +   _gaFreeBtn(g.id, 'free_base', 'Enter free', '')
+        +   freeSlot
         +   _gaFreeBtn(g.id, 'social_follow', 'Follow +1', 'https://x.com/PathBindertcg')
         +   _gaFreeBtn(g.id, 'social_share', 'Share +1', '__SHARE__')
         + '</div>'
+        + (activated ? '' : '<div style="font-size:.62rem;color:var(--copper);margin-top:8px;line-height:1.5">Add 10+ cards to your collection &mdash; scan them or add manually &mdash; to unlock your free entry. Follow &amp; Share are available right now.</div>')
         + '<div style="font-size:.6rem;color:var(--muted);margin-top:9px;line-height:1.5">One entry per person. No purchase necessary. Duplicate or alternate accounts are removed before the draw.</div>'
         + '</div>';
     }
@@ -6876,6 +6968,12 @@ function _loadAdmin(){
         const firstName = (currentUser && (currentUser.name || currentUser.username) || '').split(' ')[0];
         const greeting  = firstName ? ('Welcome to PathBinder, ' + firstName + '.') : 'Welcome to PathBinder.';
         content.innerHTML = ''
+          // Brand-new users ARE the giveaway audience — surface it at the very
+          // top of the welcome screen. Previously the onboarding branch
+          // returned before the dashboard's giveaway banner, so new users
+          // literally couldn't find the giveaway (IG: "can't find the giveaway").
+          + _giveawayWinBanner()
+          + _giveawayBanner()
           + '<div style="max-width:720px;margin:24px auto;padding:24px 22px;border:1px solid var(--copper-dim);background:var(--surface);border-left:3px solid var(--copper);font-family:\'Space Mono\',monospace">'
           +   '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;font-weight:800;letter-spacing:.14em;color:var(--copper);margin-bottom:6px;text-transform:uppercase">Getting Started</div>'
           +   '<h2 style="font-family:\'Orbitron\',monospace;font-size:1.3rem;color:var(--text);margin:0 0 10px;letter-spacing:.04em">' + greeting + '</h2>'
@@ -9205,13 +9303,18 @@ function _loadAdmin(){
     }
 
     function getShareUrl(username, binderId) {
-      let url = `${window.location.origin}${window.location.pathname}?binder=${encodeURIComponent(username)}`;
+      // Use the /b/<username> route (api/share.js) so a pasted link unfurls into
+      // the collection OG card instead of index.html's generic preview. The
+      // route redirects humans to ?binder=<username>; b/view ride along as query
+      // (Vercel merges them into the rewrite) and are forwarded on redirect.
+      let url = `${window.location.origin}/b/${encodeURIComponent(username)}`;
       if (binderId) {
-        url += `&b=${encodeURIComponent(binderId)}`;
+        const params = [`b=${encodeURIComponent(binderId)}`];
         // Carry the layout you're viewing so the shared binder opens in the
         // same view (3x3 pages, etc.). Specific binders only — All Cards
         // (no binderId) shares as the open grid.
-        if (typeof binderView !== 'undefined' && binderView) url += `&view=${encodeURIComponent(binderView)}`;
+        if (typeof binderView !== 'undefined' && binderView) params.push(`view=${encodeURIComponent(binderView)}`);
+        url += `?${params.join('&')}`;
       }
       return url;
     }
@@ -32424,6 +32527,9 @@ function _loadAdmin(){
     }
 
     async function initApp() {
+      // Capture a referral deep-link (?invite=CODE) before anything else, so it
+      // survives even a magic-link sign-up round-trip. Applied after auth below.
+      try { _capturePendingInvite(); } catch (_) {}
       const browseGrid = document.getElementById('browseGrid');
       if (browseGrid) browseGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--muted)">Loading...</div>';
 
@@ -32474,6 +32580,9 @@ function _loadAdmin(){
             // Fire beta-welcome modal exactly once per claimed slot (gated by localStorage)
             try { maybeShowBetaWelcome(); } catch(_) {}
             try { maybeShowSubsidiaryWelcome(); } catch(_) {}
+            // Auto-apply a referral invite captured from ?invite= (new or
+            // returning user). No-op when there is no pending code.
+            try { _maybeClaimPendingInvite(); } catch(_) {}
             // Admin bell — pulls latest admin_notifications and stamps
             // the unread count onto the avatar dropdown. No-op for non-admins.
             try { loadAdminNotifications(); } catch(_) {}
@@ -32796,6 +32905,7 @@ function _loadAdmin(){
           // fetch, fire UI refresh from the cached currentUser.
           try { maybeShowBetaWelcome(); } catch(_) {}
           try { maybeShowSubsidiaryWelcome(); } catch(_) {}
+          try { _maybeClaimPendingInvite(); } catch(_) {}
           try { updateAuthUI(); } catch(_) {}
           loadUserDataOnce().then(() => { renderBinder(); renderDashboard(); });
           return;
@@ -32827,6 +32937,9 @@ function _loadAdmin(){
           // refreshed mid-onboarding), fire the Discord prompt once.
           try { maybeShowBetaWelcome(); } catch(_) {}
           try { maybeShowSubsidiaryWelcome(); } catch(_) {}
+          // Auto-apply a referral invite captured from ?invite= on a fresh
+          // sign-up / sign-in. No-op when there is no pending code.
+          try { _maybeClaimPendingInvite(); } catch(_) {}
           // Refresh the nav chip so a beta tester's dot/badge appears
           // the moment they sign in (the first updateAuthUI() call above
           // ran with only the session user, before the profile arrived).

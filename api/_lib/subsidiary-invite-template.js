@@ -46,7 +46,7 @@ function renderEmailHtml({ inviterName, inviterEmail, grantedTier, durationMonth
   const tier      = TIER_LABEL[grantedTier]  || 'Collector';
   const blurb     = TIER_BLURB[grantedTier]  || TIER_BLURB.collector;
   const durLabel  = durationMonths + ' month' + (durationMonths === 1 ? '' : 's');
-  const claimUrl  = siteOrigin + '/?invite=' + encodeURIComponent(code);
+  const claimUrl  = siteOrigin + '/i/' + encodeURIComponent(code);
   const logoUrl   = siteOrigin + '/pb_logo.png';
   const bgUrl     = siteOrigin + '/dash2.webp';
   const noiseUrl  = siteOrigin + '/noise.png';
@@ -146,7 +146,7 @@ function renderEmailText({ inviterName, grantedTier, durationMonths, code, siteO
   const tier      = TIER_LABEL[grantedTier]  || 'Collector';
   const blurb     = TIER_BLURB[grantedTier]  || TIER_BLURB.collector;
   const durLabel  = durationMonths + ' month' + (durationMonths === 1 ? '' : 's');
-  const claimUrl  = siteOrigin + '/?invite=' + encodeURIComponent(code);
+  const claimUrl  = siteOrigin + '/i/' + encodeURIComponent(code);
   const safeName  = (inviterName || 'A friend').toString();
   return [
     `${safeName} invited you to PathBinder`,
