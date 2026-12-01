@@ -6682,14 +6682,15 @@ function _loadAdmin(){
       var total = (c.entries && c.entries.total) || 0;
       var closesMs = g.closes_at ? new Date(g.closes_at).getTime() : null;
 
+      var bd = (c.entries && c.entries.breakdown) || {};
       var sub;
       if (isPaying) {
-        var bd = (c.entries && c.entries.breakdown) || {};
         var parts = [];
         if (bd.subscriber) parts.push(bd.subscriber + ' subscriber');
         if (bd.loyalty)    parts.push(bd.loyalty + ' loyalty');
         if (bd.never_won)  parts.push(bd.never_won + ' never-won');
         if (bd.referral)   parts.push(bd.referral + ' referral');
+        if (bd.list_card)  parts.push(bd.list_card + ' listing');
         sub = parts.length
           ? parts.join(' &middot; ')
           : 'You\'re entered &mdash; entries post when the drawing opens.';
@@ -6727,6 +6728,10 @@ function _loadAdmin(){
         +   freeSlot
         +   _gaFreeBtn(g.id, 'social_follow', 'Follow +1', 'https://x.com/PathBindertcg')
         +   _gaFreeBtn(g.id, 'social_share', 'Share +1', '__SHARE__')
+        + '</div>'
+        + '<div style="font-size:.62rem;color:var(--muted);margin-top:8px;line-height:1.5">'
+        +   (bd.list_card ? '<span style="color:var(--copper)">' + bd.list_card + '/3 from listings.</span> ' : '')
+        +   'List a card for sale to earn up to 3 entries &mdash; each is released if you take the listing down before it sells.'
         + '</div>'
         + (activated ? '' : '<div style="font-size:.62rem;color:var(--copper);margin-top:8px;line-height:1.5">Add 10+ cards to your collection &mdash; scan them or add manually &mdash; to unlock your free entry. Follow &amp; Share are available right now.</div>')
         + '<div style="font-size:.6rem;color:var(--muted);margin-top:9px;line-height:1.5">One entry per person. No purchase necessary. Duplicate or alternate accounts are removed before the draw.</div>'
