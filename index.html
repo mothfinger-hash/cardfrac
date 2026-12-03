@@ -905,7 +905,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       markSeen(); hideCurtain();
       (function tryOpen(n){ try{ if(typeof window.openAuthModal==='function'){ window.openAuthModal(tab); return; } }catch(_){} if(n>0) setTimeout(function(){tryOpen(n-1)},120); })(40);
     }
-    function pbSignup(){ try{localStorage.setItem('pb-tour-pending','1')}catch(_){} _openAuth('signup'); }
+    function pbSignup(){ _openAuth('signup'); } /* tour-pending is set on actual account creation (handleRegister), so it fires for landing-page signups too */
     function pbLogin(){ _openAuth('login'); }
     function markSeen(){ try{localStorage.setItem('pb-onboard-seen','1')}catch(_){} }
     function hideCurtain(){ cleanup(); root.style.display='none'; }

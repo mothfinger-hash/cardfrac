@@ -2085,6 +2085,14 @@ function _loadAdmin(){
           return;
         }
 
+        // New account created → queue the first-run guided tour so the user
+        // runs into the tutorial after landing on their dashboard, no matter
+        // which CTA brought them to signup (front-door curtain OR the landing
+        // page's own START FREE / Join buttons). Persisted in localStorage so
+        // it survives the email-confirm round-trip too; maybeAutoStart() at the
+        // end of renderDashboard() consumes it once, guarded by pb-tour-done.
+        try { localStorage.setItem('pb-tour-pending', '1'); } catch (_) {}
+
         if (referralCode) {
           const { data: referrerId } = await sb.rpc('resolve_referral_code', { p_code: referralCode }).catch(() => ({ data: null }));
           if (referrerId && data.user) {
