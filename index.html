@@ -803,6 +803,350 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       }
     })();
   </script>
+  <!-- ──────────────────────────────────────────────────────────────────
+       PATHBINDER FRONT-DOOR CURTAIN  (cinematic first-run onboarding hook)
+       Shown ONCE to signed-out, first-visit users as an opaque overlay over
+       the landing page. Press Start → meet Duffalo & Moth → choose:
+         CREATE MY ACCOUNT  → openAuthModal('signup')
+         LOOK AROUND FIRST  → reveal the existing landing page
+         SIGN IN            → openAuthModal('login')
+       Skip / × / Esc all reveal the landing and set
+       localStorage['pb-onboard-seen'] so it never nags on return visits.
+       Fully self-contained: scoped #pbOnboard CSS + markup + engine, inline
+       in index.html (network-only → NO service-worker cache bump needed).
+       Artwork: artwork/pb-title-{desktop,mobile}.webp (~100KB each, WebP).
+       Adapted from the teal/copper Night-City prototype; account creation
+       is handed to the real passwordless auth modal (the prototype's local
+       name/binder profile is intentionally dropped). z-index 100001 sits it
+       above #pb-boot (100000). ────────────────────────────────────────── -->
+  <style>
+  #pbOnboard{position:fixed;inset:0;z-index:100001;margin:0;background:#001c22;color:#fff;font:700 16px monospace;overflow:hidden;isolation:isolate}
+  #pbOnboard *{box-sizing:border-box}
+  #pbOnboard .pbob-scene{position:relative;height:100%;overflow:hidden;isolation:isolate}
+  #pbOnboard picture,#pbOnboard .pbob-art,#pbOnboard #pbobRain,#pbOnboard .pbob-scene:after{position:absolute;inset:0;width:100%;height:100%;z-index:-3}
+  #pbOnboard .pbob-art{object-fit:fill;image-rendering:auto}
+  #pbOnboard #pbobRain{z-index:-2;pointer-events:none}
+  #pbOnboard .pbob-scene:after{content:'';background:linear-gradient(#001c2266,transparent 13%,transparent 72%,#001c229c 94%,#001c22ee);z-index:-1}
+  #pbOnboard button,#pbOnboard a{color:inherit;background:none;border:0;text-decoration:none;cursor:pointer;font:inherit;padding:0;touch-action:manipulation}
+  #pbOnboard button:focus-visible,#pbOnboard a:focus-visible{outline:3px solid #85dfbd;outline-offset:6px}
+  #pbOnboard nav{position:absolute;right:clamp(16px,2.5vw,46px);top:max(20px,3.5vh,env(safe-area-inset-top));display:flex;gap:12px;z-index:5}
+  #pbOnboard nav button{display:grid;place-items:center;width:42px;height:42px;background:#001c22cc;box-shadow:inset 0 0 0 2px #d7edd588,0 3px #001c22}
+  #pbOnboard nav svg{width:24px;fill:currentColor}
+  #pbOnboard nav button:hover,#pbOnboard nav button[aria-pressed=true]{color:#80dfbd;box-shadow:inset 0 0 0 2px}
+  #pbOnboard #pbobStart,#pbOnboard .pbob-footer{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+  #pbOnboard #pbobStart{top:87%;transform:translate(-50%,-50%);padding:18px 12px;display:flex;align-items:center;gap:1em;color:#ffac70;font-size:clamp(16px,min(1.65vw,3.1vh),40px);filter:drop-shadow(0 3px #8a462b) drop-shadow(0 0 4px #001c22) drop-shadow(0 0 6px #001c22)}
+  #pbOnboard .px{display:block;height:1em;width:auto;fill:currentColor;shape-rendering:crispEdges}
+  #pbOnboard #pbobStart:before,#pbOnboard #pbobStart:after{content:'';width:.64em;height:.92em;background:#ffac70;clip-path:polygon(0 0,30% 0,30% 16%,63% 16%,63% 33%,100% 33%,100% 67%,63% 67%,63% 84%,30% 84%,30% 100%,0 100%);animation:pbobBlink 1.25s steps(2) infinite}
+  #pbOnboard #pbobStart:after{transform:scaleX(-1)}
+  #pbOnboard #pbobStart:hover{color:#fff;scale:1.04;transform-origin:left}
+  #pbOnboard .pbob-footer{bottom:max(3.5%,env(safe-area-inset-bottom));color:#d7edd5;text-shadow:0 2px #000;font-size:clamp(10px,1vw,14px);filter:drop-shadow(1px 2px #001c22)}
+  @keyframes pbobBlink{50%{opacity:.3}}
+  #pbOnboard [hidden]{display:none!important}
+  #pbOnboard article{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);width:min(90%,740px);max-height:88dvh;overflow:auto;overflow-wrap:anywhere;padding:22px 26px 18px;background:#001c22f7;border:4px solid #d7edd5;box-shadow:0 0 0 4px #001c22,0 0 0 6px #389987,0 7px #001c22}
+  #pbOnboard h2{margin:0;color:#80dfbd;font-size:17px}
+  #pbOnboard p{font-family:'Courier New',monospace;font-size:clamp(18px,2vw,23px);line-height:1.35;margin:14px 0}
+  #pbOnboard section{display:flex;align-items:center;justify-content:space-between;gap:5px 14px;flex-wrap:wrap}
+  #pbOnboard section>*{padding:10px 0;font-size:14px;color:#d7edd5}
+  #pbOnboard section>*:last-child{color:#ffac70}
+  #pbOnboard section>*:hover{color:#80dfbd}
+  #pbOnboard section button,#pbOnboard section a{min-height:44px}
+  #pbOnboard #pbobChoices{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:flex-end;flex:1}
+  #pbOnboard #pbobChoices>*{color:#ffac70;font-size:16px}
+  #pbOnboard #pbobChoices>*:hover{color:#80dfbd}
+  #pbOnboard #pbobBack{font:700 15px monospace}
+  #pbOnboard #pbobClose{position:absolute;right:12px;top:6px;font:24px monospace;width:38px;height:38px}
+  @media(max-aspect-ratio:1/1){#pbOnboard #pbobStart{top:86%;font-size:clamp(18px,5vw,28px)}#pbOnboard nav button{width:36px;height:36px}#pbOnboard article{padding:16px}#pbOnboard section>*{font-size:12px}}
+  @media(min-aspect-ratio:2/1){#pbOnboard #pbobStart{top:82%}}
+  @media(max-height:520px){#pbOnboard article{padding:12px 18px;bottom:4%}#pbOnboard p{margin:6px 0;font-size:16px}#pbOnboard nav{top:10px}#pbOnboard .pbob-footer{bottom:2%}}
+  @media(prefers-reduced-motion:reduce){#pbOnboard #pbobStart:before,#pbOnboard #pbobStart:after{animation:none}}
+  </style>
+  <div id="pbOnboard" role="dialog" aria-label="Welcome to PathBinder" aria-modal="true" style="display:none">
+    <div class="pbob-scene">
+      <picture><source media="(max-aspect-ratio:1/1)" srcset="artwork/pb-title-mobile.webp"><img class="pbob-art" src="artwork/pb-title-desktop.webp" alt="PathBinder — Duffalo and Moth meet on a neon-lit street at night."></picture>
+      <canvas id="pbobRain"></canvas>
+      <nav>
+        <button id="pbobSound" aria-label="Sound" title="Sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M1 9h5V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H1z"/><path id="pbobWaves" d="M15 9h2v6h-2zm3-3h2v2h-2zm2 2h2v8h-2zm-2 8h2v2h-2z" style="display:none"/><path id="pbobMute" d="M15 9h2v2h-2zm4 0h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2z"/></svg></button>
+        <button id="pbobFull" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M2 2h8v3H5v5H2zm12 0h8v8h-3V5h-5zM2 14h3v5h5v3H2zm17 0h3v8h-8v-3h5z"/></svg></button>
+      </nav>
+      <button id="pbobStart" aria-label="Press Start">PRESS START</button><div class="pbob-footer">© 2026 PATHBINDER</div>
+      <article hidden><button id="pbobClose" aria-label="Skip and see the site">×</button><h2></h2><p aria-live="polite" id="pbobLine"></p><section><button id="pbobBack"></button><div id="pbobChoices"></div></section></article>
+    </div>
+  </div>
+  <script>
+  (function(){
+    // ---- Gating: show only to signed-out, first-visit users who are not
+    //      in the middle of a magic-link / OAuth auth callback. ----
+    function _pbShouldOnboard(){
+      try{ if(localStorage.getItem('pb-onboard-seen')) return false; }catch(_){}
+      try{ // same persisted-session probe the auth-hint script uses
+        for(var i=0;i<localStorage.length;i++){
+          var k=localStorage.key(i);
+          if(k&&/^sb-.+-auth-token$/.test(k)){
+            var v=localStorage.getItem(k);
+            if(v&&v.indexOf('access_token')>0) return false;
+          }
+        }
+      }catch(_){}
+      try{ var h=location.hash||'', q=location.search||'';
+        if(h.indexOf('access_token')>=0||h.indexOf('error')>=0||/[?&](code|token_hash|otp|error)=/.test(q)) return false;
+      }catch(_){}
+      return true;
+    }
+    if(!_pbShouldOnboard()) return;
+    var root=document.getElementById('pbOnboard');
+    if(!root) return;
+    var $=function(s){return root.querySelector(s)};
+    var start=$('#pbobStart'),box=$('article'),choices=$('#pbobChoices'),back=$('#pbobBack'),sound=$('#pbobSound'),full=$('#pbobFull');
+    var timer,advance,finish,curtainStep=-1,rainRAF,audioInterval,playing=false,audio,beat=0;
+
+    function cleanup(){ try{cancelAnimationFrame(rainRAF)}catch(_){} try{clearInterval(audioInterval)}catch(_){} try{clearInterval(timer)}catch(_){} playing=false; try{if(audio&&audio.state!=='closed')audio.close()}catch(_){} }
+    // ---- Real handoffs (replace the prototype's local-profile flow) ----
+    function _openAuth(tab){ // dismiss curtain, then pop the real auth modal (retry until pb-app.js defines it)
+      markSeen(); hideCurtain();
+      (function tryOpen(n){ try{ if(typeof window.openAuthModal==='function'){ window.openAuthModal(tab); return; } }catch(_){} if(n>0) setTimeout(function(){tryOpen(n-1)},120); })(40);
+    }
+    function pbSignup(){ try{localStorage.setItem('pb-tour-pending','1')}catch(_){} _openAuth('signup'); }
+    function pbLogin(){ _openAuth('login'); }
+    function markSeen(){ try{localStorage.setItem('pb-onboard-seen','1')}catch(_){} }
+    function hideCurtain(){ cleanup(); root.style.display='none'; }
+    function pbDismiss(){ markSeen(); hideCurtain(); }
+
+    var glyphs={P:'1e11111e101010',R:'1e11111e141211',E:'1f10101e10101f',S:'0f10100e01011e',T:'1f040404040404',A:'0e11111f111111',H:'1111111f111111',B:'1e11111e11111e',I:'0e04040404040e',N:'11191915131311',D:'1e11111111111e',U:'1111111111110e',F:'1f10101e101010',L:'1010101010101f',O:'0e11111111110e',M:'111b1515111111','0':'0e11131519110e','2':'0e11010204081f','6':'0e10101e11110e','©':'0e111d151d110e'};
+    function pixel(el,str){var d='',x=0;for(var ci=0;ci<str.length;ci++){var c=str[ci];if(c===' '){x+=4;continue}if(!glyphs[c]){x+=7.6;continue}glyphs[c].match(/../g).forEach(function(r,y){for(var i=0;i<5;i++)if(parseInt(r,16)&16>>i)d+='M'+(x+i*1.25)+' '+y+'h1.3v1h-1.3z'});x+=7.6}el.innerHTML='<svg class="px" role="img" aria-label="'+str+'" viewBox="0 0 '+(x-1)+' 7"><path d="'+d+'"/></svg>'}
+    pixel(start,'PRESS START');pixel($('.pbob-footer'),'© 2026 PATHBINDER');
+
+    function note(freq,len,vol,type){if(!playing)return;len=len||.08;vol=vol||.028;type=type||'square';var o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(g).connect(audio.destination);o.start();o.stop(t+len)}
+    sound.onclick=function(){audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();playing=!playing;sound.setAttribute('aria-pressed',playing);$('#pbobMute').style.display=playing?'none':'';$('#pbobWaves').style.display=playing?'':'none';note(880)};
+    audioInterval=setInterval(function(){if(!playing||document.hidden)return;var rt=[110,87.31,130.81,98][beat>>3];if(beat%4===0)note(rt,.55,.056,'triangle');var n=[0,7,12,15,19,15,12,7][beat%8];note(rt*2*Math.pow(2,n/12),.23,.013);beat=(beat+1)%32},180);
+    full.hidden=!document.fullscreenEnabled;full.onclick=function(){document.fullscreenElement?document.exitFullscreen():root.requestFullscreen()};
+
+    var canvas=$('#pbobRain'),ctx=canvas.getContext('2d'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    function size(){canvas.width=Math.round(innerWidth/2);canvas.height=Math.round(innerHeight/2)}size();addEventListener('resize',size);
+    var drops=Array.from({length:100},function(){return [Math.random(),Math.random(),Math.random()]});
+    function rain(t){ctx.clearRect(0,0,canvas.width,canvas.height);if(!reduced.matches){for(var di=0;di<drops.length;di++){var x=drops[di][0],y=drops[di][1],v=drops[di][2];var h=(y+t*(.00043+v*.0004))%1;ctx.fillStyle='rgba(124,198,180,'+(.1+v*.25)+')';ctx.fillRect(Math.floor(((x+1-h*.036)%1)*canvas.width),Math.floor(h*canvas.height),1,2+Math.floor(v*5))}}rainRAF=requestAnimationFrame(rain)}rain(0);
+
+    function go(i){
+      clearInterval(timer);finish=null;curtainStep=i;note(660);
+      start.hidden=$('.pbob-footer').hidden=i>=0;box.hidden=i<0;choices.replaceChildren();back.hidden=true;advance=null;
+      if(i<0){start.focus();return}
+      function say(who,line){pixel($('h2'),who);$('h2').style.color=who==='MOTH'?'#ffac70':'#80dfbd';var p=$('p');p.textContent=line;
+        if(!reduced.matches){var k=0;p.textContent='';finish=function(){clearInterval(timer);p.textContent=line;finish=null};timer=setInterval(function(){p.textContent=line.slice(0,++k);if(k%4===0)note(who==='MOTH'?740:350,.035,.012);if(k>=line.length)finish()},22)}}
+      function action(label,target){var b=document.createElement('button');b.textContent=label;b.onclick=function(){if(finish&&label==='NEXT'){finish();return}typeof target==='function'?target():go(target)};advance=advance||b;choices.append(b)}
+      function prev(label,to){back.hidden=false;back.textContent=label;back.onclick=typeof to==='function'?to:function(){go(to)}}
+      var lines=[
+        ['DUFFALO','Yo! Haven’t seen you around the night market before. You a collector?'],
+        ['MOTH','Course they are, big guy. Why else would they be here? Welcome to PathBinder.'],
+        ['DUFFALO','I’m Duffalo, that’s Moth. PathBinder’s a digital binder for your cards — scan one and see what you’ve got and what it’s worth.'],
+        ['MOTH','Hunt down the cards you’re missing in the marketplace, or sell your spares. So—what are you chasing?']
+      ];
+      if(i<4){say(lines[i][0],lines[i][1]);prev('SKIP INTRO',4);action('NEXT',i+1)}
+      if(i===4){say('MOTH','Let’s get you a binder of your own. Takes a few seconds and it’s free.');prev('BACK',3);
+        action('CREATE MY ACCOUNT',pbSignup);action('LOOK AROUND FIRST',pbDismiss);action('SIGN IN',pbLogin)}
+      if(advance)advance.focus({preventScroll:true});
+    }
+    start.onclick=function(){go(0)};
+    $('#pbobClose').onclick=pbDismiss;
+    $('p').onclick=function(){if(finish)finish()};
+    root.addEventListener('keydown',function(e){
+      if(e.key==='Escape'){e.preventDefault();pbDismiss();return}
+      if((e.key==='Enter'||e.key===' ')&&e.target===root){e.preventDefault();if(curtainStep<0)start.click();else if(advance)advance.click()}
+    });
+
+    // Reveal the curtain and drop the generic boot cover beneath it.
+    try{var _b=document.getElementById('pb-boot');if(_b)_b.remove();}catch(_){}
+    root.style.display='';
+    go(-1);
+  })();
+  </script>
+  <!-- ──────────────────────────────────────────────────────────────────
+       PATHBINDER GUIDED TOUR  (Phase 2 — coachmark walkthrough after signup)
+       A spotlight + Duffalo/Moth dialogue engine that walks a new collector
+       through the real app: My Binder → Ghost Cards → Sets → Marketplace →
+       Trade Analyzer → Dashboard widgets. Drives the real showPage/nav and
+       highlights real controls; every step degrades gracefully (centered
+       dialogue) if its target is not present, so it can never trap the user.
+       Auto-starts once for onboarding signups (pb-tour-pending set by the
+       front-door curtain, guarded by pb-tour-done). Manual replay:
+       window.startOnboardingTour(). Self-contained + inline (network-only,
+       no sw bump); the ONLY paired change is a maybeAutoStart() call at the
+       end of renderDashboard() in pb-app.js. ──────────────────────────── -->
+  <style>
+  #pbTourBlocker{position:fixed;inset:0;z-index:99997;background:transparent;cursor:default}
+  #pbTourScrim{position:fixed;inset:0;z-index:99998;background:rgba(2,14,16,.72);opacity:0;transition:opacity .25s}
+  #pbTourHole{position:fixed;z-index:99998;border-radius:12px;box-shadow:0 0 0 100vmax rgba(2,14,16,.74),0 0 0 2px #1ac7a0,0 0 22px 2px rgba(26,199,160,.55) inset;pointer-events:none;transition:all .28s cubic-bezier(.4,0,.2,1);opacity:0}
+  #pbTourScrim.on,#pbTourHole.on{opacity:1}
+  #pbTourBox{position:fixed;left:50%;transform:translateX(-50%);width:min(92%,620px);z-index:100000;background:#001c22f7;border:4px solid #d7edd5;box-shadow:0 0 0 4px #001c22,0 0 0 6px #389987,0 7px #001c22;padding:18px 22px 14px;color:#fff;font:700 15px 'Space Mono','Share Tech Mono',monospace;opacity:0;transition:opacity .2s,top .28s cubic-bezier(.4,0,.2,1),bottom .28s cubic-bezier(.4,0,.2,1)}
+  #pbTourBox.on{opacity:1}
+  #pbTourBox.at-bottom{bottom:max(4%,env(safe-area-inset-bottom))}
+  #pbTourBox.at-top{top:max(5%,env(safe-area-inset-top))}
+  #pbTourBox .pbt-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+  #pbTourBox .pbt-who{display:block}
+  #pbTourBox .pbt-who .px{display:block;height:15px;width:auto;fill:currentColor;shape-rendering:crispEdges}
+  #pbTourBox .pbt-step{font-size:11px;color:#7fb7ac;letter-spacing:.12em;white-space:nowrap}
+  #pbTourBox .pbt-line{font-family:'Courier New',monospace;font-size:clamp(16px,1.9vw,20px);line-height:1.4;margin:8px 0 14px;min-height:2.6em}
+  #pbTourBox .pbt-acts{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;justify-content:flex-end}
+  #pbTourBox .pbt-acts .pbt-skip{margin-right:auto;color:#7fb7ac;font-size:13px}
+  #pbTourBox .pbt-acts button{min-height:40px;background:none;border:0;cursor:pointer;font:inherit;color:#ffac70;font-size:15px;padding:6px 2px;touch-action:manipulation}
+  #pbTourBox .pbt-acts button.pbt-back{color:#d7edd5;font-size:14px}
+  #pbTourBox .pbt-acts button:hover{color:#80dfbd}
+  #pbTourBox .pbt-acts button:focus-visible{outline:3px solid #85dfbd;outline-offset:4px}
+  @media(prefers-reduced-motion:reduce){#pbTourHole,#pbTourBox,#pbTourScrim{transition:opacity .15s}}
+  </style>
+  <script>
+  window.PBTour=(function(){
+    var reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    // Duffalo/Moth pixel-font speaker labels (same glyph set as the curtain).
+    var glyphs={P:'1e11111e101010',R:'1e11111e141211',E:'1f10101e10101f',S:'0f10100e01011e',T:'1f040404040404',A:'0e11111f111111',H:'1111111f111111',B:'1e11111e11111e',I:'0e04040404040e',N:'11191915131311',D:'1e11111111111e',U:'1111111111110e',F:'1f10101e101010',L:'1010101010101f',O:'0e11111111110e',M:'111b1515111111'};
+    function pixel(el,str){var d='',x=0;for(var ci=0;ci<str.length;ci++){var c=str[ci];if(c===' '){x+=4;continue}if(!glyphs[c]){x+=7.6;continue}glyphs[c].match(/../g).forEach(function(r,y){for(var i=0;i<5;i++)if(parseInt(r,16)&16>>i)d+='M'+(x+i*1.25)+' '+y+'h1.3v1h-1.3z'});x+=7.6}el.innerHTML='<svg class="px" role="img" aria-label="'+str+'" viewBox="0 0 '+(x-1)+' 7"><path d="'+d+'"/></svg>'}
+
+    // Tour script. Each step: nav (showPage id), who, text, target (array of
+    // candidate selectors, first visible wins; omit for a centered step),
+    // gate/finish (special action rows).
+    var STEPS=[
+      {who:'MOTH',gate:true,text:'Welcome in! Want the quick tour — 90 seconds — or would you rather poke around on your own?'},
+      {nav:'collection',who:'DUFFALO',target:['.coll-empty button','#collectionPage .coll-empty','.nav-tab[data-page="collection"]'],
+        text:'This is your binder — every card you own lives here. Tap the + to add your first one.'},
+      {who:'MOTH',target:['.coll-empty button','#collectionPage .coll-empty','.nav-tab[data-page="collection"]'],
+        text:'Chasing a card you don’t have yet? Save it as a Ghost Card. It joins your wishlist without counting toward your totals.'},
+      {nav:'sets',who:'DUFFALO',target:['#setsPage .set-tile','#setsPage [data-set-id]','#setsPage [class*="set-card"]','#setsPage'],
+        text:'Going for a full set? Sets tracks your completion — owned vs missing, right down to the reverse holos.'},
+      {nav:'browse',who:'MOTH',target:['#browseSearchInput','#browsePage'],
+        text:'The marketplace is where you find the cards you’re missing — and sell your spares to other collectors.'},
+      {nav:'fairTrade',who:'DUFFALO',target:['.ft-hero-title','#ftSearchA','#fairTradePage'],
+        text:'Before you shake on a trade, run it through the Trade Analyzer. It totals both sides so nobody gets lowballed.'},
+      {nav:'account',who:'MOTH',target:['[data-panel-id="binder"]','#dashboardContent [data-panel-id]','#dashboardContent'],
+        text:'And this is home — your dashboard. Grab a panel by its handle to reorder it, or drag its bottom edge to resize. Make it yours.'},
+      {who:'DUFFALO',finish:true,text:'That’s the grand tour. Your binder’s waiting — welcome to the crew!'}
+    ];
+
+    var idx=0,active=false,timer=null,finishType=null,els=null,lastTarget=null,_placeTO=null;
+
+    function build(){
+      if(els) return els;
+      var blocker=document.createElement('div');blocker.id='pbTourBlocker';
+      var scrim=document.createElement('div');scrim.id='pbTourScrim';
+      var hole=document.createElement('div');hole.id='pbTourHole';hole.style.display='none';
+      var box=document.createElement('div');box.id='pbTourBox';box.className='at-bottom';
+      box.setAttribute('role','dialog');box.setAttribute('aria-label','PathBinder guided tour');
+      box.innerHTML='<div class="pbt-head"><span class="pbt-who"></span><span class="pbt-step"></span></div>'
+        +'<p class="pbt-line" aria-live="polite"></p><div class="pbt-acts"></div>';
+      [blocker,scrim,hole,box].forEach(function(n){document.body.appendChild(n)});
+      box.querySelector('.pbt-line').addEventListener('click',function(){if(finishType)finishType()});
+      els={blocker:blocker,scrim:scrim,hole:hole,box:box,
+        who:box.querySelector('.pbt-who'),step:box.querySelector('.pbt-step'),
+        line:box.querySelector('.pbt-line'),acts:box.querySelector('.pbt-acts')};
+      return els;
+    }
+
+    function visible(e){try{var r=e.getBoundingClientRect();var cs=getComputedStyle(e);return r.width>2&&r.height>2&&cs.visibility!=='hidden'&&cs.display!=='none'}catch(_){return false}}
+    function resolveTarget(cands){if(!cands)return null;for(var i=0;i<cands.length;i++){var q;try{q=document.querySelector(cands[i])}catch(_){q=null}if(q&&visible(q))return q}return null}
+
+    function placeHole(t){
+      var e=els;
+      if(_placeTO){clearTimeout(_placeTO);_placeTO=null;}
+      if(!t){e.hole.style.display='none';e.hole.classList.remove('on');e.scrim.classList.add('on');e.box.className='at-bottom on';return}
+      e.scrim.classList.remove('on');
+      var myIdx=idx; // bail if the step advances before the delayed settle fires
+      try{t.scrollIntoView({block:'center',inline:'nearest',behavior:reduced.matches?'auto':'smooth'})}catch(_){ }
+      var place=function(){
+        if(!active||idx!==myIdx||!els)return;
+        var r=t.getBoundingClientRect();var pad=8;
+        e.hole.style.display='block';
+        e.hole.style.left=Math.max(4,r.left-pad)+'px';
+        e.hole.style.top=Math.max(4,r.top-pad)+'px';
+        e.hole.style.width=Math.min(innerWidth-8,r.width+pad*2)+'px';
+        e.hole.style.height=Math.min(innerHeight-8,r.height+pad*2)+'px';
+        e.hole.classList.add('on');
+        // Put the dialogue opposite the target so it never covers it.
+        var mid=r.top+r.height/2;
+        e.box.className=(mid>innerHeight*0.5?'at-top':'at-bottom')+' on';
+      };
+      // let smooth-scroll settle, then position (guarded against step-advance)
+      _placeTO=setTimeout(place, reduced.matches?0:260);
+      place();
+    }
+
+    function render(i,t){
+      var s=STEPS[i],e=els;lastTarget=t||null;
+      pixel(e.who,s.who);e.who.style.color=(s.who==='MOTH')?'#ffac70':'#80dfbd';
+      e.step.textContent=(i+1)+' / '+STEPS.length;
+      // typewriter (respect reduced motion)
+      clearInterval(timer);finishType=null;
+      if(reduced.matches){e.line.textContent=s.text}
+      else{var k=0;e.line.textContent='';finishType=function(){clearInterval(timer);e.line.textContent=s.text;finishType=null};
+        timer=setInterval(function(){e.line.textContent=s.text.slice(0,++k);if(k>=s.text.length)finishType()},18)}
+      // actions
+      e.acts.innerHTML='';
+      function act(label,cls,fn){var b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.onclick=fn;e.acts.appendChild(b);return b}
+      if(s.gate){act('START TOUR',null,function(){go(1)});act('I’LL EXPLORE','pbt-back',function(){finish()})}
+      else if(s.finish){act('FINISH',null,function(){finish()})}
+      else{
+        act('SKIP TOUR','pbt-skip',function(){finish()});
+        if(i>1)act('BACK','pbt-back',function(){go(i-1)});
+        act('NEXT',null,function(){if(finishType){finishType();return}go(i+1)});
+      }
+      placeHole(t);
+      var nb=e.acts.querySelector('button:last-child');if(nb)try{nb.focus({preventScroll:true})}catch(_){}
+    }
+
+    function go(i){
+      if(i<0)i=0;if(i>=STEPS.length)i=STEPS.length-1;idx=i;
+      var s=STEPS[i];
+      if(s.nav){try{if(window.showPage)window.showPage(s.nav);if(window.setMobileNav)window.setMobileNav(s.nav)}catch(_){}}
+      // wait briefly for the page/target to settle, then render
+      var tries=0,maxTries=22;
+      (function waitAndRender(){
+        if(idx!==i)return; // superseded
+        var t=s.target?resolveTarget(s.target):true;
+        if(t||tries>=maxTries){render(i,t===true?null:(t||null));return}
+        tries++;setTimeout(waitAndRender,80);
+      })();
+    }
+
+    var _rep=null;
+    function reposition(){if(!active||!lastTarget)return;clearTimeout(_rep);_rep=setTimeout(function(){if(active&&lastTarget&&visible(lastTarget))placeHole(lastTarget)},60)}
+
+    function teardown(){
+      active=false;clearInterval(timer);if(_placeTO){clearTimeout(_placeTO);_placeTO=null;}lastTarget=null;
+      removeEventListener('scroll',reposition,true);removeEventListener('resize',reposition);
+      document.removeEventListener('keydown',onKey,true);
+      if(els){['blocker','scrim','hole','box'].forEach(function(k){try{els[k].remove()}catch(_){}});els=null}
+    }
+    function finish(){try{localStorage.setItem('pb-tour-done','1')}catch(_){}teardown()}
+
+    function onKey(e){
+      if(!active)return;
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();return}
+      if((e.key==='Enter'||e.key===' ')&&e.target===document.body){e.preventDefault();var nb=els&&els.acts.querySelector('button:last-child');if(nb)nb.click()}
+    }
+
+    function start(force){
+      if(active)return;
+      try{if(!force&&localStorage.getItem('pb-tour-done'))return}catch(_){}
+      active=true;idx=0;build();
+      requestAnimationFrame(function(){els.scrim.classList.add('on');els.box.classList.add('on')});
+      addEventListener('scroll',reposition,true);addEventListener('resize',reposition);
+      document.addEventListener('keydown',onKey,true);
+      go(0);
+    }
+
+    function maybeAutoStart(){
+      try{
+        if(active)return;
+        if(localStorage.getItem('pb-tour-done'))return;
+        if(localStorage.getItem('pb-tour-pending')!=='1')return;
+        if(typeof currentUser==='undefined'||!currentUser)return;
+        var ap=document.getElementById('accountPage');
+        if(!ap||!ap.classList.contains('active'))return;
+        localStorage.removeItem('pb-tour-pending');
+        setTimeout(function(){start(false)},450);
+      }catch(_){}
+    }
+
+    return {start:start,finish:finish,maybeAutoStart:maybeAutoStart,go:go};
+  })();
+  window.startOnboardingTour=function(){window.PBTour.start(true)};
+  </script>
   <div id="binderSidebar"></div>
   <nav id="appNav">
     <!-- Logo header -->

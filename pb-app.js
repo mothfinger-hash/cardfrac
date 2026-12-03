@@ -7390,6 +7390,10 @@ function _loadAdmin(){
       // doesn't disturb the draggable dashboard layout. Self-contained
       // small panel — handles its own state via _renderDiscordConnect.
       _renderDiscordConnect();
+      // First-run guided tour (Phase 2): auto-starts ONCE for onboarding
+      // signups (pb-tour-pending set by the front-door curtain; guarded by
+      // pb-tour-done). The engine + gating live inline in index.html.
+      try { if (window.PBTour) window.PBTour.maybeAutoStart(); } catch (_) {}
     }
 
     // ── Discord link card on the Account dashboard ──────────────────
