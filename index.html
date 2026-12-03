@@ -877,8 +877,11 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     // ---- Gating: show only to signed-out, first-visit users who are not
     //      in the middle of a magic-link / OAuth auth callback. ----
     function _pbShouldOnboard(){
-      try{ if(localStorage.getItem('pb-onboard-seen')) return false; }catch(_){}
-      try{ // same persisted-session probe the auth-hint script uses
+      // Per-SESSION (sessionStorage), not per-device: the intro is the
+      // front door for every signed-out visit. Dismissing it quiets it for
+      // the current tab/session only; a fresh visit brings the hook back.
+      try{ if(sessionStorage.getItem('pb-onboard-seen')) return false; }catch(_){}
+      try{ // signed in? (same persisted-session probe the auth-hint script uses)
         for(var i=0;i<localStorage.length;i++){
           var k=localStorage.key(i);
           if(k&&/^sb-.+-auth-token$/.test(k)){
@@ -887,8 +890,16 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           }
         }
       }catch(_){}
-      try{ var h=location.hash||'', q=location.search||'';
+      try{
+        var h=location.hash||'', q=location.search||'';
+        // Mid magic-link / OAuth callback — don't cover the redirect.
         if(h.indexOf('access_token')>=0||h.indexOf('error')>=0||/[?&](code|token_hash|otp|error)=/.test(q)) return false;
+        // Shared deep link (public binder/store/trade, referral, pricing,
+        // payment/connect returns) → show THAT content, not the intro. The
+        // gate runs during parse, before pb-app.js strips these params.
+        if(/[?&](binder|store|trade|subscribe|invite|ref|payment|shippo|ebay|mkt)=/.test(q)) return false;
+        var pg=new URLSearchParams(q).get('page');
+        if(pg && pg!=='landing') return false;
       }catch(_){}
       return true;
     }
@@ -907,7 +918,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     }
     function pbSignup(){ _openAuth('signup'); } /* tour-pending is set on actual account creation (handleRegister), so it fires for landing-page signups too */
     function pbLogin(){ _openAuth('login'); }
-    function markSeen(){ try{localStorage.setItem('pb-onboard-seen','1')}catch(_){} }
+    function markSeen(){ try{sessionStorage.setItem('pb-onboard-seen','1')}catch(_){} }
     function hideCurtain(){ cleanup(); root.style.display='none'; }
     function pbDismiss(){ markSeen(); hideCurtain(); }
 
@@ -1005,7 +1016,11 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     var STEPS=[
       {who:'MOTH',gate:true,text:'Welcome in! Want the quick tour — 90 seconds — or would you rather poke around on your own?'},
       {nav:'collection',who:'DUFFALO',target:['.coll-empty button','#collectionPage .coll-empty','.nav-tab[data-page="collection"]'],
-        text:'This is your binder — every card you own lives here. Tap the + to add your first one.'},
+        text:'This is your binder — and it is not just a checklist. Track what you own, rebuild the binders on your shelf, or set one up just to show off your grails. Tap the + to add your first card.'},
+      {who:'MOTH',target:['#binderOverflowBtn','#binderViewBtn','#collectionPage .pb-panel','#collectionPage'],
+        text:'Make each page your own. Drag cards to reorder them however you like — then try the Michi Method to set custom artwork behind a page and frame your best cards.'},
+      {who:'DUFFALO',target:['#shareBinderBtn','#shareStatsCardBtn','#binderOverflowBtn','#collectionPage'],
+        text:'Proud of a binder? Share it. One tap copies a link anyone can open to flip through your collection — no sign-up needed to look.'},
       {who:'MOTH',target:['.coll-empty button','#collectionPage .coll-empty','.nav-tab[data-page="collection"]'],
         text:'Chasing a card you don’t have yet? Save it as a Ghost Card. It joins your wishlist without counting toward your totals.'},
       {nav:'sets',who:'DUFFALO',target:['#setsPage .set-tile','#setsPage [data-set-id]','#setsPage [class*="set-card"]','#setsPage'],
