@@ -4409,6 +4409,15 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbnavDock,#pbnavRestore,#pbnavNexus{position:absolute;left:0;right:0;touch-action:none;user-select:none;-webkit-user-select:none;transition:opacity .19s,transform .25s ease-out,visibility .25s}
   #pbnavDock{bottom:var(--safe);height:160px;z-index:2;pointer-events:none}
   #pbOrbNav pb-orb-nav{position:absolute;bottom:1px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
+  /* single PB-logo orb (replaces the carousel); tap opens the Nexus */
+  #pbOrbNav .pb-logo{position:absolute;left:0;right:0;bottom:8px;margin:0 auto;width:72px;height:72px;border-radius:50%!important;
+    display:grid;place-items:center;pointer-events:auto;border:0;padding:0;
+    background:repeating-linear-gradient(transparent 0 2px,#0002 2px 3px),radial-gradient(circle at 42% 20%,#24454f,#07171c 76%);
+    box-shadow:0 7px 16px #000a,inset 0 2px 8px #2fd6bf22,0 0 22px 3px rgba(239,164,103,.55),0 0 9px rgba(239,164,103,.85)}
+  #pbOrbNav .pb-logo:before{content:'';position:absolute;inset:-2px;border-radius:50%;pointer-events:none;
+    box-shadow:inset 0 0 0 1px rgba(239,164,103,.55),0 0 15px 1px rgba(239,164,103,.4)}
+  #pbOrbNav .pb-logo-glyph{width:62%;height:62%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 1px 2px #000)}
+  #pbOrbNav .pb-logo:active{scale:.94}
   #pbOrbNav .grip,#pbnavMin,#pbnavRestore,#pbOrbNav .collapse{touch-action:none;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:auto}
   #pbOrbNav .grip{width:150px;margin:0 auto;color:#9fc0c2;letter-spacing:1.4px;text-transform:uppercase}
   #pbOrbNav .grip span,#pbnavMin,#pbOrbNav .collapse span{font:20px system-ui;line-height:1}
@@ -4460,9 +4469,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 <div id="pbOrbNav" data-mode="compact" aria-label="Primary navigation">
   <section id="pbnavNexus" aria-label="Navigation menu" inert></section>
   <div id="pbnavDock">
-    <button class="grip" aria-label="Open navigation menu" aria-controls="pbnavNexus"><span>⌃</span></button>
-    <button id="pbnavMin" aria-label="Minimize navigation">⌄</button>
-    <pb-orb-nav></pb-orb-nav>
+    <button class="pb-logo" aria-label="Open navigation menu" aria-controls="pbnavNexus"><img class="pb-logo-glyph" src="PB.svg" alt="PathBinder" draggable="false"></button>
   </div>
   <button id="pbnavRestore" aria-label="Restore navigation" inert></button>
 </div>
@@ -4747,7 +4754,10 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   const nexus=document.getElementById('pbnavNexus');
   const dock=document.getElementById('pbnavDock');
   const restore=document.getElementById('pbnavRestore');
-  const orbs=root.querySelector('pb-orb-nav');
+  // The sideways carousel was replaced by a single PB-logo button; this stub
+  // keeps the few vestigial orb calls (jump / activeId / e.target===orbs guards)
+  // as harmless no-ops. Compact state is now just the logo; full is the Nexus.
+  const orbs=root.querySelector('pb-orb-nav')||{items:[],activeId:'',centerIndex:0,jump(){},browse(){},addEventListener(){}};
   const levels=['mini','compact','full'];
   let mode='compact',active=0;
 
@@ -4764,11 +4774,11 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     for(const [name,el] of [['full',nexus],['compact',dock],['mini',restore]])el.inert=mode!==name;
     try{document.body.style.overflow=mode==='full'?'hidden':'';}catch(_){}
     if(mode==='full'){
-      active=orbs.centerIndex;updateWheel();
+      updateWheel();
       const n0=nexus.querySelector('[data-slot="0"]');if(n0)n0.focus({preventScroll:true});
     }else{
       if(wasFull){cancelAnimationFrame(frame);frame=0;orbs.jump(active);}
-      if(focusMoved){const f=(mode==='mini'?restore:root.querySelector('.grip'));if(f)f.focus({preventScroll:true});}
+      if(focusMoved){const f=(mode==='mini'?restore:root.querySelector('.pb-logo'));if(f)f.focus({preventScroll:true});}
     }
   }
   function shiftMode(delta){setMode(nextLevel(mode,delta));}
@@ -4894,12 +4904,8 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
 
   // ---- install ----
   function install(){
-    orbs.items=NAV.map(m=>({id:m.id,label:m.label,icon:m.img,badge:m.badge}));
-    orbs.addEventListener('orb-select',e=>openDestination(e.detail.id));
-    orbs.addEventListener('orb-level',e=>shiftMode(e.detail));
     bindSurface(dock);bindSurface(restore);
-    document.getElementById('pbnavMin').onclick=()=>shiftMode(-1);
-    root.querySelector('.grip').onclick=()=>shiftMode(1);
+    root.querySelector('.pb-logo').onclick=()=>shiftMode(1);
     restore.onclick=()=>shiftMode(1);
     renderHome();bindWheel();
 
@@ -4927,7 +4933,6 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
       if(Math.abs(amount)<24)return;
       locked=true;
       if(vertical)shiftMode(-Math.sign(amount));
-      else if(mode==='compact')orbs.browse(Math.sign(amount));
     },{passive:false});
 
     // keyboard: GATED so it never hijacks the app's global keys. Only acts when
@@ -4944,8 +4949,6 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
         e.preventDefault();
         if(mode==='full'){step(e.key==='ArrowUp'?-1:1);return;}
         if(!e.repeat)shiftMode(e.key==='ArrowUp'?1:-1);
-      }else if(mode==='compact'&&['ArrowLeft','ArrowRight'].includes(e.key)){
-        e.preventDefault();orbs.browse(e.key==='ArrowLeft'?-1:1);
       }else if(mode==='full'&&e.key==='Enter'&&tag!=='BUTTON'){
         e.preventDefault();openDestination(NAV[active].id);
       }
@@ -4961,7 +4964,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     const orig=window.setMobileNav;
     window.setMobileNav=function(p){
       try{orig&&orig.apply(this,arguments);}catch(_){}
-      try{ if(NAV.some(m=>m.id===p)) orbs.activeId=p; }catch(_){}
+      try{ const i=NAV.findIndex(m=>m.id===p); if(i>=0) active=i; }catch(_){}
     };
   }
 
