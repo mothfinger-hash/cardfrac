@@ -4408,11 +4408,11 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
   #pbnavDock,#pbnavRestore,#pbnavNexus{position:absolute;left:0;right:0;touch-action:none;user-select:none;-webkit-user-select:none;transition:opacity .19s,transform .25s ease-out,visibility .25s}
   #pbnavDock{bottom:var(--safe);height:160px;z-index:2;pointer-events:none}
-  #pbOrbNav pb-orb-nav{position:absolute;bottom:7px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
+  #pbOrbNav pb-orb-nav{position:absolute;bottom:1px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
   #pbOrbNav .grip,#pbnavMin,#pbnavRestore,#pbOrbNav .collapse{touch-action:none;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:auto}
   #pbOrbNav .grip{width:150px;margin:0 auto;color:#9fc0c2;letter-spacing:1.4px;text-transform:uppercase}
   #pbOrbNav .grip span,#pbnavMin,#pbOrbNav .collapse span{font:20px system-ui;line-height:1}
-  #pbOrbNav .grip span{transform:translateY(3px);color:var(--mint)}
+  #pbOrbNav .grip span{transform:translateY(9px);color:var(--copper)}
   #pbnavMin{position:absolute;right:6px;top:0;width:50px;color:#a8c5c9}
   #pbnavRestore{bottom:var(--safe);margin:auto;width:140px;height:50px}
   #pbnavRestore:after{content:'';width:50px;height:4px;border-radius:4px;background:var(--mint)}
@@ -4460,7 +4460,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 <div id="pbOrbNav" data-mode="compact" aria-label="Primary navigation">
   <section id="pbnavNexus" aria-label="Navigation menu" inert></section>
   <div id="pbnavDock">
-    <button class="grip" aria-label="Open navigation menu" aria-controls="pbnavNexus"><span>⌃</span> Menu</button>
+    <button class="grip" aria-label="Open navigation menu" aria-controls="pbnavNexus"><span>⌃</span></button>
     <button id="pbnavMin" aria-label="Minimize navigation">⌄</button>
     <pb-orb-nav></pb-orb-nav>
   </div>
@@ -4491,7 +4491,7 @@ class PBOrbNav extends HTMLElement {
     const root = this.attachShadow({mode:'open'});
     root.innerHTML = `<style>
       :host{display:block;position:fixed;inset:auto 0 8px;max-width:460px;margin:auto;z-index:100;--mint:#37edca;--copper:#ffac62;pointer-events:none}
-      nav{position:relative;height:104px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+      nav{position:relative;height:108px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
       button{position:absolute;pointer-events:auto;background:transparent;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
       button:focus-visible{outline:2px solid white;outline-offset:2px;border-radius:16px}
       .orb{top:11px;left:50%;width:78px;height:71px;margin-left:-39px;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:19px;
@@ -4538,7 +4538,7 @@ class PBOrbNav extends HTMLElement {
       .display{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:none;gap:10px;align-items:center;color:#b8d1db;font:700 11px monospace;filter:drop-shadow(0 1px 3px black) drop-shadow(0 0 4px black)}
       .position{color:var(--mint)}.lights{display:flex;gap:4px;transform:skewX(-20deg)}
       .lights i{width:10px;height:5px;background:#597784}.lights .lit{background:var(--mint);box-shadow:0 0 7px #37edcaaa}
-      .orb-active{position:absolute;left:50%;top:86px;transform:translateX(-50%);font:800 11px/1 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#cdeee6;white-space:nowrap;pointer-events:none;text-shadow:0 1px 2px #000,0 0 5px #000,0 0 9px #000}
+      .orb-active{position:absolute;left:50%;top:96px;transform:translateX(-50%);font:800 11px/1 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#cdeee6;white-space:nowrap;pointer-events:none;text-shadow:0 1px 2px #000,0 0 5px #000,0 0 9px #000}
       output{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
       @media(prefers-reduced-motion:reduce){.dial:before{transform:none}.dial em{display:none}b:before{transform:rotate(var(--notch))}}
     </style><nav aria-label="Main navigation">
