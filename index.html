@@ -951,7 +951,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         ['MOTH','Hunt down the cards you’re missing in the marketplace, or sell your spares. So—what are you chasing?']
       ];
       if(i<4){say(lines[i][0],lines[i][1]);prev('SKIP INTRO',4);action('NEXT',i+1)}
-      if(i===4){say('MOTH','Let’s get you a binder of your own. Takes a few seconds and it’s free.');prev('BACK',3);
+      if(i===4){say('MOTH','Let’s get you a binder of your own. Free and quick — and we’re on iOS and Android too.');prev('BACK',3);
         action('CREATE MY ACCOUNT',pbSignup);action('LOOK AROUND FIRST',pbDismiss);action('SIGN IN',pbLogin)}
       if(advance)advance.focus({preventScroll:true});
     }
@@ -4390,6 +4390,588 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       <span class="mobile-nav-badge" id="mobileAdminNavBadge" style="display:none">0</span>
     </button>
   </div>
+
+
+  <!-- ===== PathBinder orb + Nexus mobile nav (scoped #pbOrbNav; replaces #mobileNav at <=900px) ===== -->
+  <!-- Verified in harness; drives showPage()/openScanCard()/setMobileNav(). HTML is network-only -> no sw bump. -->
+<style id="pbOrbNavStyles">
+  /* ==================================================================
+     #pbOrbNav — PORTABLE WIDGET. Everything below is scoped to #pbOrbNav
+     (or its shadow component) so nothing leaks into the host app.
+     ================================================================== */
+  #pbOrbNav{position:fixed;inset:0;z-index:9999;pointer-events:none;
+    --mint:#54ebd0;--copper:#efa467;--safe:env(safe-area-inset-bottom,0px);
+    font:600 11px 'Space Mono',monospace;color:#d4e4e6}
+  #pbOrbNav *{box-sizing:border-box}
+  #pbOrbNav button{font:inherit;cursor:pointer;border:0;background:none;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  #pbOrbNav button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+
+  #pbnavDock,#pbnavRestore,#pbnavNexus{position:absolute;left:0;right:0;touch-action:none;user-select:none;-webkit-user-select:none;transition:opacity .19s,transform .25s ease-out,visibility .25s}
+  #pbnavDock{bottom:var(--safe);height:194px;z-index:2;pointer-events:none}
+  #pbOrbNav pb-orb-nav{position:absolute;bottom:7px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
+  #pbOrbNav .grip,#pbnavMin,#pbnavRestore,#pbOrbNav .collapse{touch-action:none;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:auto}
+  #pbOrbNav .grip{width:150px;margin:0 auto;color:#9fc0c2;letter-spacing:1.4px;text-transform:uppercase}
+  #pbOrbNav .grip span,#pbnavMin,#pbOrbNav .collapse span{font:20px system-ui;line-height:1}
+  #pbOrbNav .grip span{transform:translateY(3px);color:var(--mint)}
+  #pbnavMin{position:absolute;right:6px;top:0;width:50px;color:#a8c5c9}
+  #pbnavRestore{bottom:var(--safe);margin:auto;width:140px;height:50px}
+  #pbnavRestore:after{content:'';width:50px;height:4px;border-radius:4px;background:var(--mint)}
+  #pbnavRestore:before{content:'';position:absolute;top:10px;width:7px;height:7px;border:solid var(--mint);border-width:2px 2px 0 0;transform:rotate(-45deg)}
+  #pbOrbNav:not([data-mode="compact"]) #pbnavDock,
+  #pbOrbNav:not([data-mode="mini"]) #pbnavRestore{opacity:0;visibility:hidden;transform:translateY(105%);pointer-events:none}
+
+  #pbnavNexus{inset:0;display:flex;flex-direction:column;z-index:4;pointer-events:auto;padding-bottom:calc(16px + var(--safe));
+    background:radial-gradient(circle at 50% 40%,#081216c2 24%,#0812164a 96%),url('dashboard.webp') center/cover no-repeat,#081216}
+  #pbOrbNav:not([data-mode="full"]) #pbnavNexus{visibility:hidden;opacity:0;pointer-events:none;transform:translateY(12%)}
+  #pbOrbNav .pbnav-title{font:600 11px 'Space Mono',monospace;text-transform:uppercase;letter-spacing:3px;font-size:15px;color:#9fc0c2}
+  #pbOrbNav .pull{position:relative;touch-action:none;min-height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;padding-top:calc(10px + env(safe-area-inset-top,0px))}
+  #pbOrbNav .handle{position:absolute;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:44px;height:4px;background:#719798;border-radius:3px}
+  #pbOrbNav .collapse{color:#d7edd5;font-size:13px;text-transform:uppercase;letter-spacing:1px}
+  #pbOrbNav .wheel{position:relative;flex:1;min-height:0;container-type:size;touch-action:none;overflow:hidden;isolation:isolate}
+  #pbOrbNav .wheel-art{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100%,80cqh,460px);height:auto;pointer-events:none}
+  #pbOrbNav .spin,#pbOrbNav .ticks{transform-origin:200px 260px}
+  #pbOrbNav .node{position:absolute;left:50%;top:50%;width:min(43cqw,31cqh,176px);aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-radius:50%;font:700 clamp(12px,3.2cqh,19px) system-ui;letter-spacing:.4px;background:radial-gradient(circle at 45% 20%,#16373e,#071a1e 76%);color:#b5d6d5;box-shadow:inset 0 0 0 1px #547678,0 4px 16px #0008;will-change:transform,opacity}
+  #pbOrbNav .node:before{content:'';position:absolute;inset:-5px;border-radius:50%;background:repeating-conic-gradient(from -28deg,currentColor 0 56deg,transparent 56deg 72deg);transform:rotate(var(--arc,0deg));will-change:transform;mask:radial-gradient(closest-side,transparent 96%,black 97%);-webkit-mask:radial-gradient(closest-side,transparent 96%,black 97%)}
+  #pbOrbNav .node[data-slot="0"]{color:var(--mint);box-shadow:0 0 24px #38e8c947,inset 0 0 18px #1e797955}
+  #pbOrbNav .node .nicon{width:38%;height:38%;object-fit:contain;pointer-events:none}
+  #pbOrbNav .node-badge{position:absolute;top:18%;right:24%;width:13px;height:13px;border-radius:50%;background:var(--copper);border:2px solid #0a1a1f;box-shadow:0 0 8px var(--copper)}
+  #pbOrbNav .node small{font:11px system-ui;text-transform:none;letter-spacing:0;color:#a0bcbe}
+  #pbOrbNav .arrow{position:absolute;right:6%;top:50%;width:46px;height:46px;color:var(--copper);font-size:26px;z-index:8;background:none}
+  #pbOrbNav .arrow.prev{transform:translateY(-155%)}
+  #pbOrbNav .arrow.next{transform:translateY(55%)}
+  #pbOrbNav .counter{font:600 12px 'Space Mono',monospace;color:var(--mint);letter-spacing:2px}
+  @container (max-height:390px){#pbOrbNav .node small{display:none}#pbOrbNav .node{font-size:11px}}
+  #pbOrbNav .pbnav-foot{text-align:center}
+  #pbOrbNav .dot{width:34px;height:38px;padding:0;background:none}
+  #pbOrbNav .dot:before{content:'';display:inline-block;width:13px;height:5px;background:#476266;transform:skewX(-20deg)}
+  #pbOrbNav .dot.active:before{background:var(--mint)}
+  #pbOrbNav .hint{font:600 10px 'Space Mono',monospace;letter-spacing:.35px;text-transform:none;color:#92a9b0}
+  @media (max-height:480px){#pbOrbNav .node .nicon,#pbOrbNav .node small{display:none}#pbOrbNav .node{font-size:10px}}
+  @media (prefers-reduced-motion:reduce){#pbOrbNav *{transition:none!important}}
+  /* ---- mobile-only gating: desktop keeps the sidebar; old #mobileNav kept (hidden) as 1-flip rollback ---- */
+  #pbOrbNav{display:none}
+  @media (max-width:900px){
+    #mobileNav{display:none!important}
+    #pbOrbNav{display:block}
+    .page{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}
+  }
+</style>
+
+<div id="pbOrbNav" data-mode="compact" aria-label="Primary navigation">
+  <section id="pbnavNexus" aria-label="Navigation menu" inert></section>
+  <div id="pbnavDock">
+    <button class="grip" aria-label="Open navigation menu" aria-controls="pbnavNexus"><span>⌃</span> Menu</button>
+    <button id="pbnavMin" aria-label="Minimize navigation">⌄</button>
+    <pb-orb-nav></pb-orb-nav>
+  </div>
+  <button id="pbnavRestore" aria-label="Restore navigation" inert></button>
+</div>
+
+  <script id="pbOrbNavComponent">
+function pbNavVerticalStep(dy,dx){dx=dx||0;return Math.abs(dy)>=18&&Math.abs(dy)>Math.abs(dx)?-Math.sign(dy):0;}
+class PBOrbNav extends HTMLElement {
+  #items = [];
+  #pos = 0;
+  #active = 0;
+  #drag;
+  #swiped = false;
+  #frame = 0;
+  #goal = 0;
+
+  #buttons = [];
+  #lights = [];
+  #dial;
+  #pulse;
+  #lastStop;
+  #step() { return Math.max(64,Math.min(112, (this.clientWidth - 162) / 2, this.clientWidth * .273)); }
+  #wrap(i) { return ((i % this.#items.length) + this.#items.length) % this.#items.length; }
+  #resize = new ResizeObserver(() => this.#paint());
+  constructor() {
+    super();
+    const root = this.attachShadow({mode:'open'});
+    root.innerHTML = `<style>
+      :host{display:block;position:fixed;inset:auto 0 8px;max-width:460px;margin:auto;z-index:100;--mint:#37edca;--copper:#ffac62;pointer-events:none}
+      nav{position:relative;height:138px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+      button{position:absolute;pointer-events:auto;background:transparent;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+      button:focus-visible{outline:2px solid white;outline-offset:2px;border-radius:16px}
+      .orb{top:11px;left:50%;width:78px;height:105px;margin-left:-39px;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:19px;
+        color:#e3f2fa;color:color-mix(in srgb,#e3f2fa,var(--mint) var(--focus));font:800 10px/15px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.35px;
+        text-shadow:0 1px 2px #000,0 0 5px #000,0 0 9px #000}
+      b{box-sizing:border-box;position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;transform:translateY(var(--lift)) scale(var(--size));
+        font:bold 22px monospace;color:var(--copper);color:color-mix(in srgb,var(--copper),#bafff4 var(--focus));
+        background:repeating-linear-gradient(transparent 0 2px,#0002 2px 3px),radial-gradient(circle at 42% 18%,#254657,#081a25 74%);
+        border:0;box-shadow:0 7px 14px #000a,inset 0 2px 8px #32d6bf33,0 0 16px rgb(55 237 202 / var(--glow))}
+      /* The outer clock remains centered. The broken rims travel with the orbs. */
+      .dial{pointer-events:none;position:absolute;left:50%;top:47px;width:88px;height:88px;
+        transform:translate(-50%,-50%);border-radius:50%;filter:drop-shadow(0 1px 3px #02080c)}
+      .dial:before,.dial i{content:"";position:absolute;inset:0;border-radius:50%;
+        mask:radial-gradient(closest-side,transparent 90%,#000 92%);
+        -webkit-mask:radial-gradient(closest-side,transparent 90%,#000 92%)}
+      .dial:before{transform:rotate(var(--spin));background:repeating-conic-gradient(from -1deg,#8cd5cf 0 2deg,transparent 2deg 7.5deg)}
+      .dial i{transform:rotate(var(--spin));background:conic-gradient(from -5deg,var(--copper) 0 10deg,transparent 10deg);
+        mask:radial-gradient(closest-side,transparent 83%,#000 85%);
+        -webkit-mask:radial-gradient(closest-side,transparent 83%,#000 85%)}
+      .dial em{position:absolute;inset:1px;border-radius:50%;opacity:0;border:1px solid var(--mint);
+        box-shadow:0 0 9px var(--mint),inset 0 0 8px var(--mint)}
+      b:before,b:after{content:"";position:absolute;pointer-events:none;border-radius:50%}
+      /* The gap between adjacent arcs is centered on the dial hand at rest. */
+      b:before{inset:-1px;transform:rotate(var(--rim));color:#82aeb1;
+        color:color-mix(in srgb,#82aeb1,var(--mint) var(--focus));
+        background:repeating-conic-gradient(transparent 0deg 7deg,currentColor 7deg 65deg,transparent 65deg 72deg);
+        mask:radial-gradient(closest-side,transparent 91%,#000 93%);
+        -webkit-mask:radial-gradient(closest-side,transparent 91%,#000 93%)}
+      /* This copper index has a fixed bearing per destination. */
+      b:after{inset:-2px;transform:rotate(var(--notch));
+        background:conic-gradient(from -4deg,var(--copper) 0 8deg,transparent 8deg);
+        mask:radial-gradient(closest-side,transparent 78%,#000 80%);
+        -webkit-mask:radial-gradient(closest-side,transparent 78%,#000 80%)}
+      img{width:36px;height:36px;object-fit:contain;pointer-events:none}
+      /* Unread/notification dot on an orb (e.g. a pending trade on Account). */
+      .badge{position:absolute;top:-1px;right:-1px;width:11px;height:11px;border-radius:50%;
+        background:var(--copper);border:2px solid #0a1a1f;box-shadow:0 0 7px var(--copper);pointer-events:none}
+      [aria-current]:after{content:"";position:absolute;bottom:-4px;width:14px;height:2px;
+        border-radius:2px;background:var(--copper);box-shadow:0 0 4px #000}
+      .turn{z-index:3;top:28px;width:44px;height:54px;display:grid;place-items:center;color:var(--copper)}
+      .prev{left:0}.next{right:0}.prev svg{transform:scaleX(-1)}
+      .turn svg{width:22px;filter:drop-shadow(0 2px 2px #000) drop-shadow(0 0 4px #000);pointer-events:none}
+      .turn path:first-child{opacity:.6}.turn:active{scale:.9}.turn:hover{color:var(--mint)}
+      .display{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;color:#b8d1db;font:700 11px monospace;filter:drop-shadow(0 1px 3px black) drop-shadow(0 0 4px black)}
+      .position{color:var(--mint)}.lights{display:flex;gap:4px;transform:skewX(-20deg)}
+      .lights i{width:10px;height:5px;background:#597784}.lights .lit{background:var(--mint);box-shadow:0 0 7px #37edcaaa}
+      output{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+      @media(prefers-reduced-motion:reduce){.dial:before{transform:none}.dial em{display:none}b:before{transform:rotate(var(--notch))}}
+    </style><nav aria-label="Main navigation">
+      <div class="dial" aria-hidden="true"><i></i><em></em></div>
+      <button type="button" class="turn prev" aria-label="Browse previous destination"></button>
+      <div class="display" aria-hidden="true"><span class="position"></span><div class="lights"></div><span class="total"></span></div>
+      <button type="button" class="turn next" aria-label="Browse next destination"></button>
+      <output aria-live="polite"></output></nav>`;
+    this.#dial=root.querySelector('.dial');
+    const nav = root.querySelector('nav');
+    for (const [selector,dir] of [['.prev',-1],['.next',1]]) {
+      const arrow=root.querySelector(selector);
+      arrow.innerHTML='<svg viewBox="0 0 24 16" fill="currentColor" aria-hidden="true"><path d="M1 0h4v3h3v3h3v4H8v3H5v3H1v-4h3V9h3V7H4V4H1z"/><path d="M11 0h4v3h3v3h3v4h-3v3h-3v3h-4v-4h3V9h3V7h-3V4h-3z"/></svg>';
+      arrow.onclick=e=>{
+        if(!this.#items.length || (this.#swiped && e.detail>0))return;
+        this.#snap(this.#goal+dir);
+      };
+    }
+    nav.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0 || this.#drag || !this.#items.length) return;
+      this.#swiped=false;
+      
+      (e.target?.closest?.('button')||nav).setPointerCapture(e.pointerId);
+      this.#stop();
+      this.#drag = {id:e.pointerId, x:e.clientX, y:e.clientY??0, start:this.#pos, last:e.clientX, time:e.timeStamp, v:0, moved:false};
+    };
+    nav.onpointermove = e => {
+      const d = this.#drag;
+      if (!d || d.id !== e.pointerId) return;
+      const dx=e.clientX-d.x,dy=(e.clientY??0)-d.y;
+      if(!d.moved && Math.max(Math.abs(dx),Math.abs(dy))<7)return;
+      d.vertical=Math.abs(dy)>Math.abs(dx);
+      if (!d.moved) { nav.setPointerCapture(d.id); d.moved=true; this.#swiped=true; }
+      if(d.vertical){
+        this.#pos=d.start; d.v=0; d.last=e.clientX;d.time=e.timeStamp;this.#paint();return;
+      }
+      const dt = e.timeStamp-d.time;
+      if (dt>0) {
+        d.v = .35*d.v + .65*(d.last-e.clientX)/this.#step()/Math.max(dt,8);
+        d.last=e.clientX; d.time=e.timeStamp;
+      }
+      this.#pos=d.start+(d.x-e.clientX)/this.#step();
+      this.#paint();
+    };
+    nav.onpointerup = nav.onpointercancel = nav.onlostpointercapture = e => {
+      // A touch may transfer implicit capture from a child to the nav.
+      if(e.type==='lostpointercapture' && e.target!==nav && nav.hasPointerCapture?.(e.pointerId)) return;
+      const d=this.#drag;
+      if (!d || d.id!==e.pointerId) return;
+      this.#drag=null;
+      const dx=e.clientX-d.x,dy=(e.clientY??0)-d.y;
+      const delta=pbNavVerticalStep(dy,dx);
+      if(e.type!=='pointerup'||delta||Math.abs(dy)>Math.abs(dx)){
+        this.#swiped=d.moved||Math.hypot(dx,dy)>7;
+        this.jump(Math.round(d.start));
+        if(e.type==='pointerup'&&delta)this.dispatchEvent(new CustomEvent('orb-level',{detail:delta}));
+        return;
+      }
+      const fling = d.moved && e.type==='pointerup' && e.timeStamp-d.time<85 ? d.v*150 : 0;
+      this.#snap(Math.round(this.#pos+Math.max(-5,Math.min(5,fling))));
+    };
+    nav.onkeydown=e=>{
+      if(this.#drag || !['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      e.preventDefault();
+      if(e.key==='Home'||e.key==='End') this.center(e.key==='Home'?0:this.#items.length-1);
+      else this.#snap(this.#goal+(e.key==='ArrowRight'?1:-1));
+    };
+  }
+  connectedCallback(){this.#resize.observe(this);this.#paint()}
+  disconnectedCallback(){this.#resize.disconnect();this.#stop();this.#drag=null;this.#pos=this.#goal}
+  set items(list){
+    if(!Array.isArray(list)||list.length<3)throw Error('Supply at least three destinations');
+    this.#stop();this.#drag=null;
+    this.#lastStop=undefined;this.#items=list.slice();this.#pos=this.#goal=this.#active=0;
+    this.shadowRoot.querySelector('.total').textContent=String(list.length).padStart(2,'0');
+    const lights=this.shadowRoot.querySelector('.lights');
+    lights.textContent='';
+    this.#lights=list.map(()=>{const light=document.createElement('i'); lights.append(light); return light});
+    this.#buttons.forEach(b=>b.remove());
+    this.#buttons=list.map((item,i)=>{
+      const b=document.createElement('button');
+      b.type='button'; b.className='orb';
+      const art=document.createElement('b');
+      art.setAttribute('aria-hidden','true');
+      if(item.art){
+        art.innerHTML='<svg width="31" height="31" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">'+item.art+'</svg>';
+      }else if(item.icon){
+        const img=new Image();img.alt='';img.draggable=false;
+        img.onerror=()=>art.textContent=item.label[0];
+        img.src=item.icon;art.append(img);
+      }else art.textContent=item.label[0];
+      b.append(art,document.createTextNode(item.label));
+      if(item.badge){const dot=document.createElement('i');dot.className='badge';dot.setAttribute('aria-hidden','true');art.append(dot);}
+      b.onclick=e=>{
+        if(this.#swiped && e.detail>0) return;
+        this.center(i);
+        if(this.dispatchEvent(new CustomEvent('orb-select',{detail:item,bubbles:true,cancelable:true}))){
+          this.#active=i;this.#paint();
+          if(item.href) location.assign(item.href);
+        }
+      };
+      this.shadowRoot.querySelector('nav').append(b);
+      return b;
+    });
+    this.#paint();
+  }
+  browse(dir){this.#snap(this.#goal+dir)}
+  get centerIndex(){return this.#wrap(Math.round(this.#pos))}
+  jump(i){
+    this.#stop();this.#pos=this.#goal=this.#wrap(i);this.#paint();
+  }
+  set activeId(id){
+    const i=this.#items.findIndex(item=>item.id===id);
+    if(i<0)return;
+    this.#active=i;this.center(i);this.#paint();
+  }
+  center(i){
+    const n=this.#items.length;
+    this.#snap(i+n*Math.round((this.#pos-i)/n));
+  }
+  #stop(){this.#pulse?.cancel();cancelAnimationFrame(this.#frame);this.#frame=0}
+  #snap(target){
+    this.#stop();this.#goal=target;
+    const start=this.#pos, distance=target-start, time=performance.now();
+    const duration=this.reduced||matchMedia('(prefers-reduced-motion: reduce)').matches||!distance?0:300+Math.min(530,Math.abs(distance)*125);
+    const tick=now=>{
+      const t=duration?Math.min(1,Math.max(0,(now-time)/duration)):1;
+      this.#pos=start+distance*(1-(1-t)**2);
+      if(t<1)this.#frame=requestAnimationFrame(tick);
+      else{
+        this.#frame=0;
+        if(duration && Math.abs(distance)>.04){
+          this.#pulse=this.shadowRoot.querySelector('.dial em').animate?.([
+            {opacity:0,transform:'scale(.95)'},
+            {opacity:.64,transform:'scale(1)',offset:.25},
+            {opacity:0,transform:'scale(1.14)'}
+          ],{duration:290,easing:'ease-out'});
+        }
+        this.#pos=this.#goal=this.#wrap(target);
+        this.shadowRoot.querySelector('output').textContent=this.#items[this.#goal].label+', '+(this.#goal+1)+' of '+this.#items.length;
+      }
+      this.#paint();
+    };
+    tick(time);
+  }
+  #paint(){
+    const n=this.#items.length, mid=Math.round(this.#pos),step=this.#step();
+    if(!n)return;
+    this.shadowRoot.querySelector('.position').textContent=String(this.#wrap(mid)+1).padStart(2,'0');
+    // A rightward slide decreases pos. Positive CSS rotation is clockwise.
+    // Use the same bearing for the pointer and arc gaps, including across zero.
+    const bearing=index=>60-360*index/n;
+    const spin=bearing(this.#pos)+'deg';
+    this.#dial.style.setProperty('--spin',spin);
+    const stop=this.#wrap(mid);
+    if(stop!==this.#lastStop){
+      const previous=this.#lastStop;
+      this.#lastStop=stop;
+      if(previous!==undefined)this.dispatchEvent(new CustomEvent('orb-tick',{detail:this.#items[stop]}));
+    }
+    const focused=this.shadowRoot.activeElement;
+    this.#buttons.forEach((b,i)=>{
+      this.#lights[i].classList.toggle('lit',i===this.#wrap(mid));
+      const offset=this.#wrap(i-mid+1)-1;
+      const x=mid+offset-this.#pos, a=Math.abs(x);
+      b.style.visibility=offset>1?'hidden':'visible';
+      b.style.opacity=Math.min(1,Math.max(0,(1.5-a)*2));
+      // Each neighboring pair trades emphasis continuously across one stop.
+      const weight=(1+Math.cos(Math.PI*Math.min(1,a)))/2;
+      b.style.transform='translate3d('+x*step+'px,0,0)';
+      b.style.setProperty('--size',String(1+.25*weight));
+      b.style.setProperty('--lift',(-7*weight)+'px');
+      b.style.setProperty('--notch',bearing(i)+'deg');
+      b.style.setProperty('--rim',spin);
+      b.style.setProperty('--focus',(weight*100)+'%');
+      b.style.setProperty('--glow',String(.42*weight));
+
+      b.style.pointerEvents=a>1.28?'none':'auto';
+      b.classList.toggle('center',offset===0);
+
+      b.tabIndex=offset===0?0:-1;
+      if(i===this.#active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    });
+    if(this.#buttons.includes(focused) && n && focused!==this.#buttons[this.#wrap(mid)]) this.#buttons[this.#wrap(mid)].focus({preventScroll:true});
+  }
+}
+if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav);
+  </script>
+
+  <script id="pbOrbNavController">
+(function(){
+  'use strict';
+  // PathBinder destinations. `action:'scan'` opens the scanner instead of a page.
+  const NAV=[
+    {id:'collection',label:'Binder', img:'icons/my_binder.svg',     sub:'Your collection'},
+    {id:'scan',      label:'Scan',   img:'icons/add_card.svg',      sub:'Identify a card', action:'scan'},
+    {id:'sets',      label:'Sets',   img:'icons/sets.svg',          sub:'Track completion'},
+    {id:'browse',    label:'Market', img:'icons/marketplace.svg',   sub:'Buy & sell'},
+    {id:'fairTrade', label:'Trade',  img:'icons/trade_analyzer.svg',sub:'Analyze a trade'},
+    {id:'account',   label:'Account',img:'icons/dashboard.svg',     sub:'Dashboard & tools'}
+  ];
+
+  const root=document.getElementById('pbOrbNav');
+  const nexus=document.getElementById('pbnavNexus');
+  const dock=document.getElementById('pbnavDock');
+  const restore=document.getElementById('pbnavRestore');
+  const orbs=root.querySelector('pb-orb-nav');
+  const levels=['mini','compact','full'];
+  let mode='compact',active=0;
+
+  // Shared with the orb component (defined globally in its script, since the
+  // component calls it from its own pointer handlers across the script boundary).
+  const verticalStep=window.pbNavVerticalStep;
+  function nextLevel(m,delta){return levels[Math.max(0,Math.min(2,levels.indexOf(m)+Math.sign(delta)))];}
+
+  function setMode(next){
+    if(!levels.includes(next))return;
+    const wasFull=mode==='full';
+    const focusMoved=[nexus,dock,restore].some(el=>el.contains(document.activeElement));
+    mode=next;root.dataset.mode=mode;
+    for(const [name,el] of [['full',nexus],['compact',dock],['mini',restore]])el.inert=mode!==name;
+    try{document.body.style.overflow=mode==='full'?'hidden':'';}catch(_){}
+    if(mode==='full'){
+      active=orbs.centerIndex;updateWheel();
+      const n0=nexus.querySelector('[data-slot="0"]');if(n0)n0.focus({preventScroll:true});
+    }else{
+      if(wasFull){cancelAnimationFrame(frame);frame=0;orbs.jump(active);}
+      if(focusMoved){const f=(mode==='mini'?restore:root.querySelector('.grip'));if(f)f.focus({preventScroll:true});}
+    }
+  }
+  function shiftMode(delta){setMode(nextLevel(mode,delta));}
+
+  // ---- app wiring: a destination was chosen ----
+  function go(item){
+    if(!item)return;
+    if(mode!=='compact')setMode('compact');
+    if(item.action==='scan'){ if(window.openScanCard)window.openScanCard(); return; }
+    active=NAV.findIndex(m=>m.id===item.id);
+    orbs.activeId=item.id;
+    if(window.showPage)window.showPage(item.id);
+    if(window.setMobileNav)window.setMobileNav(item.id);
+  }
+  function openDestination(id){ go(NAV.find(m=>m.id===id)); }
+
+  function bindSurface(el){
+    let drag=null,ignore=false;
+    el.addEventListener('pointerdown',e=>{
+      if(e.button!==0||!e.isPrimary||drag||e.target===orbs)return;
+      ignore=false;drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+      (e.target.closest('button')||el).setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointercancel',()=>{drag=null;ignore=true;});
+    el.addEventListener('pointerup',e=>{
+      if(!drag||e.pointerId!==drag.id)return;
+      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag=null;
+      ignore=Math.hypot(dx,dy)>9;
+      const delta=verticalStep(dy,dx);
+      if(delta&&!(mode==='full'&&delta>0))shiftMode(delta);
+    });
+    el.addEventListener('click',e=>{
+      if(e.target!==orbs&&ignore&&e.detail){e.preventDefault();e.stopImmediatePropagation();ignore=false;}
+    },true);
+  }
+
+  // ---- wheel (full mode) ----
+  let position=0,goal=0,frame=0;
+  const wrapIndex=i=>((i%NAV.length)+NAV.length)%NAV.length;
+  function wheelArt(){return `<svg class="wheel-art" viewBox="0 0 400 520" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs><radialGradient id="wing"><stop stop-color="#389c99" stop-opacity=".5"/><stop offset="1" stop-color="#0b3237" stop-opacity=".08"/></radialGradient><linearGradient id="copper" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#674634"/><stop offset=".4" stop-color="#c29062"/><stop offset=".7" stop-color="#704d3c"/><stop offset="1" stop-color="#d2a079"/></linearGradient></defs><circle cx="200" cy="260" r="151" fill="none" stroke="#1c4549" stroke-width="1"/><g class="ticks"><circle cx="200" cy="260" r="159" fill="none" stroke="#64cdbe" stroke-width="5" stroke-dasharray="1.6 8.39" opacity=".72"/><circle cx="200" cy="260" r="159" fill="none" stroke="#e5a973" stroke-width="10" stroke-dasharray="3 46.95"/></g><g class="spin"><circle cx="200" cy="260" r="145" fill="none" stroke="url(#copper)" stroke-width="6" stroke-dasharray="72 42 35 79" stroke-opacity=".9"/><circle cx="200" cy="260" r="121" fill="none" stroke="#357c7e" stroke-width="8" stroke-dasharray="32 16 72 70" stroke-opacity=".6"/></g><path d="M0 117Q113 200 145 169Q200 139 255 169Q287 200 400 117Q306 212 304 260Q306 308 400 403Q287 320 255 351Q200 381 145 351Q113 320 0 403Q94 308 96 260Q94 212 0 117Z" fill="url(#wing)" stroke="#2e8586" stroke-width="1.2"/><path d="M35 260H82M318 260H365M61 249V271M339 249V271" stroke="#69d4ca" stroke-width="1.3" opacity=".8"/><circle cx="200" cy="260" r="104" fill="#061418" stroke="#316064" stroke-width="2"/></svg>`;}
+  function spacing(){const h=nexus.querySelector('.wheel').clientHeight||520;return Math.min(h*.305,184);}
+  function renderHome(){
+    nexus.innerHTML=`<header class="pull"><span class="pbnav-title">Menu</span><span class="handle" aria-hidden="true"></span><button class="collapse">Close <span>⌄</span></button></header>
+      <div class="wheel">${wheelArt()}${NAV.map((m,i)=>`<button class="node" data-i="${i}" aria-label="Open ${m.label}"><img class="nicon" src="${m.img}" alt="" aria-hidden="true">${m.badge?'<i class="node-badge" aria-hidden="true"></i>':''}<span>${m.label}</span><small>${m.sub}</small></button>`).join('')}
+      <button class="arrow prev" aria-label="Previous destination">⌃</button><button class="arrow next" aria-label="Next destination">⌄</button></div>
+      <footer class="pbnav-foot"><div class="counter"></div>${NAV.map((m,i)=>`<button class="dot" data-jump="${i}" aria-label="Select ${m.label}"></button>`).join('')}
+      <div class="hint">Scroll vertically · Pull the handle down to close</div></footer>`;
+    nexus.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.dataset.i!==undefined)openDestination(NAV[Number(b.dataset.i)].id);
+      if(b.dataset.jump!==undefined)settle(Number(b.dataset.jump)+NAV.length*Math.round((position-Number(b.dataset.jump))/NAV.length));
+      if(b.matches('.prev'))step(-1);
+      if(b.matches('.next'))step(1);
+    });
+    nexus.querySelector('.collapse').onclick=()=>shiftMode(-1);
+    bindSurface(nexus.querySelector('.pull'));
+    updateWheel();
+  }
+  function paintWheel(){
+    const n=NAV.length,space=spacing();
+    active=wrapIndex(Math.round(position));
+    // inner dial spins +angle; node arcs counter-rotate (-angle) for a geared feel
+    const angle=matchMedia('(prefers-reduced-motion: reduce)').matches?0:position*36;
+    nexus.querySelectorAll('.node').forEach((el,i)=>{
+      const offset=i-position-n*Math.round((i-position)/n);
+      const distance=Math.abs(offset);
+      const emphasis=(1+Math.cos(Math.min(distance,1)*Math.PI))/2;
+      el.style.transform='translate(-50%,-50%) translateY('+(offset*space)+'px) scale('+(.68+.32*emphasis)+')';
+      el.style.opacity=String(Math.max(0,Math.min(1,(1.54-distance)*2))*(.82+.18*emphasis));
+      el.style.zIndex=String(5-Math.round(distance));
+      el.style.pointerEvents=distance<1.35?'auto':'none';
+      el.dataset.slot=String(Math.round(offset));
+      el.tabIndex=distance<1.35?0:-1;
+      el.setAttribute('aria-hidden',String(distance>=1.35));
+      if(i===active)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current');
+      el.style.setProperty('--arc',(-angle)+'deg');
+    });
+    nexus.querySelectorAll('.dot').forEach((el,i)=>{
+      el.classList.toggle('active',i===active);
+      el.setAttribute('aria-pressed',String(i===active));
+    });
+    nexus.querySelector('.counter').textContent=String(active+1).padStart(2,'0')+' / '+String(n).padStart(2,'0');
+    nexus.querySelector('.spin').style.transform='rotate('+angle+'deg)';
+    nexus.querySelector('.ticks').style.transform='rotate('+(-2*angle)+'deg)';
+  }
+  function updateWheel(){cancelAnimationFrame(frame);frame=0;goal=position=active;paintWheel();}
+  function settle(target){
+    cancelAnimationFrame(frame);goal=target;
+    const start=position,change=goal-start,begin=performance.now();
+    const duration=!change||matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.min(510,220+Math.abs(change)*100);
+    function draw(t){
+      const k=duration?Math.min(1,(t-begin)/duration):1;
+      position=start+change*(1-(1-k)**3);paintWheel();
+      if(k<1)frame=requestAnimationFrame(draw);
+      else{frame=0;orbs.jump(active);
+        if(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('.node')){const n0=nexus.querySelector('[data-slot="0"]');if(n0)n0.focus({preventScroll:true});}}
+    }
+    draw(begin);
+  }
+  function step(d){settle(goal+d);}
+  function bindWheel(){
+    const wheel=nexus.querySelector('.wheel');
+    let drag=null,block=false;
+    wheel.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0||drag)return;
+      block=false;cancelAnimationFrame(frame);frame=0;
+      drag={id:e.pointerId,y:e.clientY,x:e.clientX,pos:position};
+      (e.target.closest('button')||wheel).setPointerCapture(e.pointerId);
+    });
+    wheel.addEventListener('pointermove',e=>{
+      if(!drag||e.pointerId!==drag.id)return;
+      const dy=drag.y-e.clientY,dx=drag.x-e.clientX;
+      if(Math.hypot(dx,dy)>7)block=true;
+      if(!block||Math.abs(dy)<Math.abs(dx))return;
+      position=drag.pos+dy/spacing();paintWheel();
+    });
+    function release(e){
+      if(!drag||drag.id!==e.pointerId)return;
+      const dy=drag.y-e.clientY,dx=drag.x-e.clientX;const start=drag.pos;drag=null;
+      block=block||Math.hypot(dx,dy)>7;
+      if(e.type!=='pointerup'||!verticalStep(dy,dx)){settle(Math.round(start));return;}
+      const travel=dy/spacing();const target=Math.round(start+travel);
+      settle(target===Math.round(start)?target+Math.sign(dy):target);
+    }
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])wheel.addEventListener(ev,release);
+    wheel.addEventListener('click',e=>{if(block&&e.detail){e.preventDefault();e.stopImmediatePropagation();block=false;}},true);
+    new ResizeObserver(()=>{if(mode==='full')paintWheel();}).observe(wheel);
+  }
+
+  // ---- install ----
+  function install(){
+    orbs.items=NAV.map(m=>({id:m.id,label:m.label,icon:m.img,badge:m.badge}));
+    orbs.addEventListener('orb-select',e=>openDestination(e.detail.id));
+    orbs.addEventListener('orb-level',e=>shiftMode(e.detail));
+    bindSurface(dock);bindSurface(restore);
+    document.getElementById('pbnavMin').onclick=()=>shiftMode(-1);
+    root.querySelector('.grip').onclick=()=>shiftMode(1);
+    restore.onclick=()=>shiftMode(1);
+    renderHome();bindWheel();
+
+    // trackpad wheel: only hijack when the pointer is actually over the widget
+    // (pointer-events:none in compact means wheel only lands here over the dock
+    // or when the nexus is open) — never steal the app's scroll.
+    let last=-Infinity,amount=0,locked=false,axis='',lastStep=-Infinity;
+    root.addEventListener('wheel',e=>{
+      if(e.ctrlKey)return;
+      if(!(mode==='full'||dock.contains(e.target)||restore.contains(e.target)))return;
+      e.preventDefault();
+      const vertical=Math.abs(e.deltaY)>Math.abs(e.deltaX);
+      const delta=(vertical?e.deltaY:e.deltaX)*(e.deltaMode?24:1);
+      if(e.timeStamp-last>180){locked=false;amount=0;axis='';}
+      last=e.timeStamp;
+      if(mode==='full'&&!locked){
+        if(!vertical||e.timeStamp-lastStep<175)return;
+        if(amount*delta<0)amount=0;amount+=delta;
+        if(Math.abs(amount)>=32){step(Math.sign(amount));amount=0;lastStep=e.timeStamp;}
+        return;
+      }
+      if(locked)return;
+      if(axis!==vertical||amount*delta<0)amount=0;
+      axis=vertical;amount+=delta;
+      if(Math.abs(amount)<24)return;
+      locked=true;
+      if(vertical)shiftMode(-Math.sign(amount));
+      else if(mode==='compact')orbs.browse(Math.sign(amount));
+    },{passive:false});
+
+    // keyboard: GATED so it never hijacks the app's global keys. Only acts when
+    // the nexus is open, or focus is inside the widget. Escape only closes when
+    // the widget is actually expanded (so the app's own Esc still works elsewhere).
+    document.addEventListener('keydown',e=>{
+      if(e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey)return;
+      const tag=(document.activeElement&&document.activeElement.tagName)||'';
+      if(/INPUT|SELECT|TEXTAREA/.test(tag))return;
+      const engaged=mode==='full'||root.contains(document.activeElement);
+      if(e.key==='Escape'){ if(mode!=='compact'){e.preventDefault();shiftMode(-1);} return; }
+      if(!engaged)return;
+      if(['ArrowUp','ArrowDown'].includes(e.key)){
+        e.preventDefault();
+        if(mode==='full'){step(e.key==='ArrowUp'?-1:1);return;}
+        if(!e.repeat)shiftMode(e.key==='ArrowUp'?1:-1);
+      }else if(mode==='compact'&&['ArrowLeft','ArrowRight'].includes(e.key)){
+        e.preventDefault();orbs.browse(e.key==='ArrowLeft'?-1:1);
+      }else if(mode==='full'&&e.key==='Enter'&&tag!=='BUTTON'){
+        e.preventDefault();openDestination(NAV[active].id);
+      }
+    });
+
+    setMode('compact');
+  }
+
+  // Keep the orb in sync when the app navigates by any other means (deep links,
+  // the sidebar on desktop, programmatic showPage). Wrap setMobileNav, the call
+  // every page switch already makes — no pb-app.js edit (stays no-sw-bump).
+  function wrapSync(){
+    const orig=window.setMobileNav;
+    window.setMobileNav=function(p){
+      try{orig&&orig.apply(this,arguments);}catch(_){}
+      try{ if(NAV.some(m=>m.id===p)) orbs.activeId=p; }catch(_){}
+    };
+  }
+
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{install();wrapSync();});
+  else {install();wrapSync();}
+})();
+  </script>
 
   <!-- ── CARD SCANNER JS ── -->
   <script type="module">
