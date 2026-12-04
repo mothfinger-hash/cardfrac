@@ -4407,7 +4407,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbOrbNav button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 
   #pbnavDock,#pbnavRestore,#pbnavNexus{position:absolute;left:0;right:0;touch-action:none;user-select:none;-webkit-user-select:none;transition:opacity .19s,transform .25s ease-out,visibility .25s}
-  #pbnavDock{bottom:var(--safe);height:176px;z-index:2;pointer-events:none}
+  #pbnavDock{bottom:var(--safe);height:160px;z-index:2;pointer-events:none}
   #pbOrbNav pb-orb-nav{position:absolute;bottom:7px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
   #pbOrbNav .grip,#pbnavMin,#pbnavRestore,#pbOrbNav .collapse{touch-action:none;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:auto}
   #pbOrbNav .grip{width:150px;margin:0 auto;color:#9fc0c2;letter-spacing:1.4px;text-transform:uppercase}
@@ -4453,7 +4453,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   @media (max-width:900px){
     #mobileNav{display:none!important}
     #pbOrbNav{display:block}
-    .page{padding-bottom:calc(132px + env(safe-area-inset-bottom,0px))!important}
+    .page{padding-bottom:calc(116px + env(safe-area-inset-bottom,0px))!important}
   }
 </style>
 
@@ -4491,10 +4491,10 @@ class PBOrbNav extends HTMLElement {
     const root = this.attachShadow({mode:'open'});
     root.innerHTML = `<style>
       :host{display:block;position:fixed;inset:auto 0 8px;max-width:460px;margin:auto;z-index:100;--mint:#37edca;--copper:#ffac62;pointer-events:none}
-      nav{position:relative;height:120px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+      nav{position:relative;height:104px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
       button{position:absolute;pointer-events:auto;background:transparent;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
       button:focus-visible{outline:2px solid white;outline-offset:2px;border-radius:16px}
-      .orb{top:11px;left:50%;width:78px;height:105px;margin-left:-39px;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:19px;
+      .orb{top:11px;left:50%;width:78px;height:71px;margin-left:-39px;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:19px;
         color:#e3f2fa;color:color-mix(in srgb,#e3f2fa,var(--mint) var(--focus));font:800 10px/15px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.35px;
         text-shadow:0 1px 2px #000,0 0 5px #000,0 0 9px #000}
       b{box-sizing:border-box;position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;transform:translateY(var(--lift)) scale(var(--size));
@@ -4538,12 +4538,14 @@ class PBOrbNav extends HTMLElement {
       .display{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:none;gap:10px;align-items:center;color:#b8d1db;font:700 11px monospace;filter:drop-shadow(0 1px 3px black) drop-shadow(0 0 4px black)}
       .position{color:var(--mint)}.lights{display:flex;gap:4px;transform:skewX(-20deg)}
       .lights i{width:10px;height:5px;background:#597784}.lights .lit{background:var(--mint);box-shadow:0 0 7px #37edcaaa}
+      .orb-active{position:absolute;left:50%;top:86px;transform:translateX(-50%);font:800 11px/1 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#cdeee6;white-space:nowrap;pointer-events:none;text-shadow:0 1px 2px #000,0 0 5px #000,0 0 9px #000}
       output{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
       @media(prefers-reduced-motion:reduce){.dial:before{transform:none}.dial em{display:none}b:before{transform:rotate(var(--notch))}}
     </style><nav aria-label="Main navigation">
       <div class="dial" aria-hidden="true"><i></i><em></em></div>
       <button type="button" class="turn prev" aria-label="Browse previous destination"></button>
       <div class="display" aria-hidden="true"><span class="position"></span><div class="lights"></div><span class="total"></span></div>
+      <div class="orb-active" aria-hidden="true"></div>
       <button type="button" class="turn next" aria-label="Browse next destination"></button>
       <output aria-live="polite"></output></nav>`;
     this.#dial=root.querySelector('.dial');
@@ -4629,7 +4631,7 @@ class PBOrbNav extends HTMLElement {
         img.onerror=()=>art.textContent=item.label[0];
         img.src=item.icon;art.append(img);
       }else art.textContent=item.label[0];
-      b.append(art,document.createTextNode(item.label));
+      b.setAttribute('aria-label',item.label);b.append(art);
       if(item.badge){const dot=document.createElement('i');dot.className='badge';dot.setAttribute('aria-hidden','true');art.append(dot);}
       b.onclick=e=>{
         if(this.#swiped && e.detail>0) return;
@@ -4687,6 +4689,7 @@ class PBOrbNav extends HTMLElement {
     const n=this.#items.length, mid=Math.round(this.#pos),step=this.#step();
     if(!n)return;
     this.shadowRoot.querySelector('.position').textContent=String(this.#wrap(mid)+1).padStart(2,'0');
+    this.shadowRoot.querySelector('.orb-active').textContent=this.#items[this.#wrap(mid)].label;
     // A rightward slide decreases pos. Positive CSS rotation is clockwise.
     // Use the same bearing for the pointer and arc gaps, including across zero.
     const bearing=index=>60-360*index/n;
