@@ -4407,7 +4407,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbOrbNav button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 
   #pbnavDock,#pbnavRestore,#pbnavNexus{position:absolute;left:0;right:0;touch-action:none;user-select:none;-webkit-user-select:none;transition:opacity .19s,transform .25s ease-out,visibility .25s}
-  #pbnavDock{bottom:var(--safe);height:194px;z-index:2;pointer-events:none}
+  #pbnavDock{bottom:var(--safe);height:176px;z-index:2;pointer-events:none}
   #pbOrbNav pb-orb-nav{position:absolute;bottom:7px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
   #pbOrbNav .grip,#pbnavMin,#pbnavRestore,#pbOrbNav .collapse{touch-action:none;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:auto}
   #pbOrbNav .grip{width:150px;margin:0 auto;color:#9fc0c2;letter-spacing:1.4px;text-transform:uppercase}
@@ -4453,7 +4453,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   @media (max-width:900px){
     #mobileNav{display:none!important}
     #pbOrbNav{display:block}
-    .page{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}
+    .page{padding-bottom:calc(132px + env(safe-area-inset-bottom,0px))!important}
   }
 </style>
 
@@ -4491,7 +4491,7 @@ class PBOrbNav extends HTMLElement {
     const root = this.attachShadow({mode:'open'});
     root.innerHTML = `<style>
       :host{display:block;position:fixed;inset:auto 0 8px;max-width:460px;margin:auto;z-index:100;--mint:#37edca;--copper:#ffac62;pointer-events:none}
-      nav{position:relative;height:138px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+      nav{position:relative;height:120px;margin-bottom:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
       button{position:absolute;pointer-events:auto;background:transparent;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
       button:focus-visible{outline:2px solid white;outline-offset:2px;border-radius:16px}
       .orb{top:11px;left:50%;width:78px;height:105px;margin-left:-39px;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:19px;
@@ -4535,7 +4535,7 @@ class PBOrbNav extends HTMLElement {
       .prev{left:0}.next{right:0}.prev svg{transform:scaleX(-1)}
       .turn svg{width:22px;filter:drop-shadow(0 2px 2px #000) drop-shadow(0 0 4px #000);pointer-events:none}
       .turn path:first-child{opacity:.6}.turn:active{scale:.9}.turn:hover{color:var(--mint)}
-      .display{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;color:#b8d1db;font:700 11px monospace;filter:drop-shadow(0 1px 3px black) drop-shadow(0 0 4px black)}
+      .display{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:none;gap:10px;align-items:center;color:#b8d1db;font:700 11px monospace;filter:drop-shadow(0 1px 3px black) drop-shadow(0 0 4px black)}
       .position{color:var(--mint)}.lights{display:flex;gap:4px;transform:skewX(-20deg)}
       .lights i{width:10px;height:5px;background:#597784}.lights .lit{background:var(--mint);box-shadow:0 0 7px #37edcaaa}
       output{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -4811,8 +4811,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     nexus.innerHTML=`<header class="pull"><span class="pbnav-title">Menu</span><span class="handle" aria-hidden="true"></span><button class="collapse">Close <span>⌄</span></button></header>
       <div class="wheel">${wheelArt()}${NAV.map((m,i)=>`<button class="node" data-i="${i}" aria-label="Open ${m.label}"><img class="nicon" src="${m.img}" alt="" aria-hidden="true">${m.badge?'<i class="node-badge" aria-hidden="true"></i>':''}<span>${m.label}</span><small>${m.sub}</small></button>`).join('')}
       <button class="arrow prev" aria-label="Previous destination">⌃</button><button class="arrow next" aria-label="Next destination">⌄</button></div>
-      <footer class="pbnav-foot"><div class="counter"></div>${NAV.map((m,i)=>`<button class="dot" data-jump="${i}" aria-label="Select ${m.label}"></button>`).join('')}
-      <div class="hint">Scroll vertically · Pull the handle down to close</div></footer>`;
+      <footer class="pbnav-foot"><div class="hint">Scroll vertically · Pull the handle down to close</div></footer>`;
     nexus.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.dataset.i!==undefined)openDestination(NAV[Number(b.dataset.i)].id);
@@ -4843,11 +4842,6 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
       if(i===active)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current');
       el.style.setProperty('--arc',(-angle)+'deg');
     });
-    nexus.querySelectorAll('.dot').forEach((el,i)=>{
-      el.classList.toggle('active',i===active);
-      el.setAttribute('aria-pressed',String(i===active));
-    });
-    nexus.querySelector('.counter').textContent=String(active+1).padStart(2,'0')+' / '+String(n).padStart(2,'0');
     nexus.querySelector('.spin').style.transform='rotate('+angle+'deg)';
     nexus.querySelector('.ticks').style.transform='rotate('+(-2*angle)+'deg)';
   }
