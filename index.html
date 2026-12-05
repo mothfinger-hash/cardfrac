@@ -829,7 +829,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbOnboard .pbob-scene:after{content:'';background:linear-gradient(#001c2266,transparent 13%,transparent 72%,#001c229c 94%,#001c22ee);z-index:-1}
   #pbOnboard button,#pbOnboard a{color:inherit;background:none;border:0;text-decoration:none;cursor:pointer;font:inherit;padding:0;touch-action:manipulation}
   #pbOnboard button:focus-visible,#pbOnboard a:focus-visible{outline:3px solid #85dfbd;outline-offset:6px}
-  #pbOnboard nav{position:absolute;right:clamp(16px,2.5vw,46px);top:max(20px,3.5vh,env(safe-area-inset-top));display:flex;gap:12px;z-index:5}
+  /* Neutralize the global sidebar nav{} rule (bg/width/height/left/bottom/border) that otherwise paints a ~200px full-height panel over the scene; display:flex!important also beats the ≤900px nav{display:none} so the sound/fullscreen buttons survive on mobile. */
+  #pbOnboard nav{position:absolute;left:auto;bottom:auto;right:clamp(16px,2.5vw,46px);top:max(20px,3.5vh,env(safe-area-inset-top));width:auto;height:auto;padding:0;background:transparent!important;border:0;overflow:visible;flex-direction:row;display:flex!important;gap:12px;z-index:5}
   #pbOnboard nav button{display:grid;place-items:center;width:42px;height:42px;background:#001c22cc;box-shadow:inset 0 0 0 2px #d7edd588,0 3px #001c22}
   #pbOnboard nav svg{width:24px;fill:currentColor}
   #pbOnboard nav button:hover,#pbOnboard nav button[aria-pressed=true]{color:#80dfbd;box-shadow:inset 0 0 0 2px}
