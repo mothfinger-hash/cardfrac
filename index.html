@@ -4410,13 +4410,11 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbnavDock{bottom:var(--safe);height:160px;z-index:2;pointer-events:none}
   #pbOrbNav pb-orb-nav{position:absolute;bottom:1px;left:0;right:0;pointer-events:auto;--copper:#efa467;--mint:#54ebd0}
   /* single PB-logo orb (replaces the carousel); tap opens the Nexus */
+  /* transparent tap target: no disc/window behind the logo, just a copper glow on the mark itself */
   #pbOrbNav .pb-logo{position:absolute;left:0;right:0;bottom:8px;margin:0 auto;width:72px;height:72px;border-radius:50%!important;
-    display:grid;place-items:center;pointer-events:auto;border:0;padding:0;
-    background:repeating-linear-gradient(transparent 0 2px,#0002 2px 3px),radial-gradient(circle at 42% 20%,#24454f,#07171c 76%);
-    box-shadow:0 7px 16px #000a,inset 0 2px 8px #2fd6bf22,0 0 22px 3px rgba(239,164,103,.55),0 0 9px rgba(239,164,103,.85)}
-  #pbOrbNav .pb-logo:before{content:'';position:absolute;inset:-2px;border-radius:50%;pointer-events:none;
-    box-shadow:inset 0 0 0 1px rgba(239,164,103,.55),0 0 15px 1px rgba(239,164,103,.4)}
-  #pbOrbNav .pb-logo-glyph{width:62%;height:62%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 1px 2px #000)}
+    display:grid;place-items:center;pointer-events:auto;border:0;padding:0;background:none!important;box-shadow:none!important}
+  #pbOrbNav .pb-logo-glyph{width:66%;height:66%;object-fit:contain;pointer-events:none;
+    filter:drop-shadow(0 0 7px rgba(239,164,103,.6)) drop-shadow(0 0 3px rgba(239,164,103,.9)) drop-shadow(0 1px 2px #000)}
   #pbOrbNav .pb-logo:active{scale:.94}
   #pbOrbNav .grip,#pbnavMin,#pbnavRestore,#pbOrbNav .collapse{touch-action:none;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;pointer-events:auto}
   #pbOrbNav .grip{width:150px;margin:0 auto;color:#9fc0c2;letter-spacing:1.4px;text-transform:uppercase}
@@ -4441,16 +4439,24 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbOrbNav .spin,#pbOrbNav .ticks{transform-origin:200px 260px}
   #pbOrbNav .node{position:absolute;left:50%;top:50%;width:min(43cqw,31cqh,176px);aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-radius:50%;font:700 clamp(12px,3.2cqh,19px) system-ui;letter-spacing:.4px;background:radial-gradient(circle at 45% 20%,#16373e,#071a1e 76%);color:#b5d6d5;box-shadow:inset 0 0 0 1px #547678,0 4px 16px #0008;will-change:transform,opacity}
   #pbOrbNav .node:before{content:'';position:absolute;inset:-5px;border-radius:50%;background:repeating-conic-gradient(from -28deg,currentColor 0 56deg,transparent 56deg 72deg);transform:rotate(var(--arc,0deg));will-change:transform;mask:radial-gradient(closest-side,transparent 96%,black 97%);-webkit-mask:radial-gradient(closest-side,transparent 96%,black 97%)}
-  #pbOrbNav .node[data-slot="0"]{color:var(--mint);box-shadow:0 0 24px #38e8c947,inset 0 0 18px #1e797955}
+  #pbOrbNav .node.lit{color:var(--mint);box-shadow:0 0 24px #38e8c947,inset 0 0 18px #1e797955}
   #pbOrbNav .node .nicon{width:38%;height:38%;object-fit:contain;pointer-events:none}
   #pbOrbNav .node-badge{position:absolute;top:18%;right:24%;width:13px;height:13px;border-radius:50%;background:var(--copper);border:2px solid #0a1a1f;box-shadow:0 0 8px var(--copper)}
   #pbOrbNav .node small{font:11px system-ui;text-transform:none;letter-spacing:0;color:#a0bcbe}
+  /* radial-dial layer: hub + orbit rings/spokes/plates, revealed as the wheel folds in */
+  #pbOrbNav #orbit{position:absolute;left:50%;top:50%;width:300px;height:auto;transform:translate(-50%,-50%);overflow:visible;opacity:0;pointer-events:none;z-index:-1}
+  #pbOrbNav .core{position:absolute;left:50%;top:50%;width:60px;aspect-ratio:1;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;background:radial-gradient(#123d3d,#071b21 74%);color:var(--mint);box-shadow:inset 0 0 0 1px #3f8680,0 0 25px #27ddbd1a;font:700 15px 'Space Mono',monospace;letter-spacing:1px;opacity:0;pointer-events:none;z-index:0}
+  #pbOrbNav .core:after{content:'';position:absolute;inset:-8px;border-radius:50%;color:var(--copper);transform:rotate(var(--angle,0deg));background:repeating-conic-gradient(from -28deg,currentColor 0 56deg,transparent 56deg 72deg);mask:radial-gradient(closest-side,transparent 95%,black 96%);-webkit-mask:radial-gradient(closest-side,transparent 95%,black 96%)}
+  #pbOrbNav .pbnav-choice{display:inline-flex;padding:4px;border:1px solid #325058;border-radius:28px;background:#061013cc;gap:3px}
+  #pbOrbNav .pbnav-choice button{display:flex;justify-content:center;align-items:center;gap:8px;width:116px;min-height:44px;border-radius:24px!important;font:650 13px 'Space Mono',monospace;color:#a3bfc1;background:none}
+  #pbOrbNav .pbnav-choice svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7}
+  #pbOrbNav .pbnav-choice [aria-pressed=true]{color:var(--mint);background:#133433;box-shadow:inset 0 0 0 1px #38766d}
   #pbOrbNav .arrow{position:absolute;right:6%;top:50%;width:46px;height:46px;color:var(--copper);font-size:26px;z-index:8;background:none}
   #pbOrbNav .arrow.prev{transform:translateY(-155%)}
   #pbOrbNav .arrow.next{transform:translateY(55%)}
   #pbOrbNav .counter{font:600 12px 'Space Mono',monospace;color:var(--mint);letter-spacing:2px}
   @container (max-height:390px){#pbOrbNav .node small{display:none}#pbOrbNav .node{font-size:11px}}
-  #pbOrbNav .pbnav-foot{text-align:center}
+  #pbOrbNav .pbnav-foot{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center}
   #pbOrbNav .dot{width:34px;height:38px;padding:0;background:none}
   #pbOrbNav .dot:before{content:'';display:inline-block;width:13px;height:5px;background:#476266;transform:skewX(-20deg)}
   #pbOrbNav .dot.active:before{background:var(--mint)}
@@ -4775,7 +4781,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     try{document.body.style.overflow=mode==='full'?'hidden':'';}catch(_){}
     if(mode==='full'){
       updateWheel();
-      const n0=nexus.querySelector('[data-slot="0"]');if(n0)n0.focus({preventScroll:true});
+      const c=nodes[active];if(c)c.focus({preventScroll:true});
     }else{
       if(wasFull){cancelAnimationFrame(frame);frame=0;orbs.jump(active);}
       if(focusMoved){const f=(mode==='mini'?restore:root.querySelector('.pb-logo'));if(f)f.focus({preventScroll:true});}
@@ -4816,90 +4822,179 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   }
 
   // ---- wheel (full mode) ----
-  let position=0,goal=0,frame=0;
+  // position = wheel scroll (fractional index); progress = 0 (wheel) .. 1 (radial dial).
+  const NKEY='pathbinder.nexus.layout';
+  let position=0,goal=0,frame=0,selected=0,progress=0,changing=false;
+  let radial=false; try{radial=localStorage.getItem(NKEY)==='radial';}catch(_){ }
+  progress=Number(radial);
+  // node/art refs, populated once by renderHome()
+  let nodes=[],art=null,orbit=null,core=null,segments=[],rings=[null,null],arrows=[],g=null;
   const wrapIndex=i=>((i%NAV.length)+NAV.length)%NAV.length;
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const ease=x=>{x=clamp(x);return x*x*(3-2*x);};
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   function wheelArt(){return `<svg class="wheel-art" viewBox="0 0 400 520" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs><radialGradient id="wing"><stop stop-color="#389c99" stop-opacity=".5"/><stop offset="1" stop-color="#0b3237" stop-opacity=".08"/></radialGradient><linearGradient id="copper" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#674634"/><stop offset=".4" stop-color="#c29062"/><stop offset=".7" stop-color="#704d3c"/><stop offset="1" stop-color="#d2a079"/></linearGradient></defs><circle cx="200" cy="260" r="151" fill="none" stroke="#1c4549" stroke-width="1"/><g class="ticks"><circle cx="200" cy="260" r="159" fill="none" stroke="#64cdbe" stroke-width="5" stroke-dasharray="1.6 8.39" opacity=".72"/><circle cx="200" cy="260" r="159" fill="none" stroke="#e5a973" stroke-width="10" stroke-dasharray="3 46.95"/></g><g class="spin"><circle cx="200" cy="260" r="145" fill="none" stroke="url(#copper)" stroke-width="6" stroke-dasharray="72 42 35 79" stroke-opacity=".9"/><circle cx="200" cy="260" r="121" fill="none" stroke="#357c7e" stroke-width="8" stroke-dasharray="32 16 72 70" stroke-opacity=".6"/></g><path d="M0 117Q113 200 145 169Q200 139 255 169Q287 200 400 117Q306 212 304 260Q306 308 400 403Q287 320 255 351Q200 381 145 351Q113 320 0 403Q94 308 96 260Q94 212 0 117Z" fill="url(#wing)" stroke="#2e8586" stroke-width="1.2"/><path d="M35 260H82M318 260H365M61 249V271M339 249V271" stroke="#69d4ca" stroke-width="1.3" opacity=".8"/><circle cx="200" cy="260" r="104" fill="#061418" stroke="#316064" stroke-width="2"/></svg>`;}
-  function spacing(){const h=nexus.querySelector('.wheel').clientHeight||520;return Math.min(h*.305,184);}
+  function geometry(w,h){const base=Math.min(w,h),r=base*.344;
+    return {radius:r,diameter:Math.min(127,base*.274),big:Math.min(w*.43,h*.314,176),gap:Math.min(h*.306,184)};}
+  // Each destination owns a fixed clock position in the radial dial; only wheel ordering scrolls.
+  function pose(i,p,t,gg){
+    const n=NAV.length,off=i-p-n*Math.round((i-p)/n),dist=Math.abs(off);
+    const focus=(1+Math.cos(Math.PI*Math.min(1,dist)))/2;
+    const startSize=gg.big*(.68+.32*focus);
+    const fold=ease(t/.38),deploy=ease((t-.33-i*.026)/.48),lock=ease((t-.85)/.15);
+    const angle=i*2*Math.PI/n-Math.PI/2-.72*(1-deploy);
+    const r=gg.radius*(.22*fold+.82*deploy-.04*lock);
+    const size=mix(mix(startSize,gg.diameter*.32,fold),gg.diameter,deploy);
+    const alpha=clamp((1.52-dist)*2)*(.82+.18*focus);
+    return {x:r*Math.cos(angle),y:off*gg.gap*(1-fold)+r*Math.sin(angle),
+      size,alpha:mix(alpha,1,ease((t-.22)/.23)),dist,focus};
+  }
+  function measure(){
+    const st=nexus.querySelector('.wheel');if(!st)return;
+    const w=st.clientWidth,h=st.clientHeight;if(!w||!h)return;
+    g=geometry(w,h);
+    if(orbit)orbit.style.width=3*g.radius+'px';
+    if(core){core.style.width=g.radius*.47+'px';core.style.fontSize=Math.min(19,g.radius*.132)+'px';}
+  }
+  function animate(ms,run,end){
+    cancelAnimationFrame(frame);
+    if(reduceMotion()||!ms){run(1);end();return;}
+    const begin=performance.now();
+    (function draw(now){
+      const k=clamp((now-begin)/ms);run(k);
+      if(k<1)frame=requestAnimationFrame(draw);else{frame=0;end();}
+    })(performance.now());
+  }
+  function labels(){
+    const wb=nexus.querySelector('#pbnavWheelBtn'),rb=nexus.querySelector('#pbnavRadialBtn'),hint=nexus.querySelector('.hint');
+    if(wb)wb.setAttribute('aria-pressed',String(!radial));
+    if(rb)rb.setAttribute('aria-pressed',String(radial));
+    if(hint)hint.textContent=radial?'Tap any destination to open it':'Scroll vertically · tap an orb to open';
+  }
   function renderHome(){
+    const n=NAV.length;
+    const spokes=Array.from({length:n},(_,i)=>`<g transform="rotate(${i*360/n})"><path d="M0 -26V-91" stroke="#36746f" stroke-width="1.2"/><path d="M-4 -45L0 -49L4 -45" fill="none" stroke="#eda567" stroke-width="1.8"/><path d="M-10 -68H10" stroke="#36746f" stroke-width="1.5"/></g>`).join('');
+    const plates=NAV.map(()=>`<g class="plate"><path d="M-35 -60L-27 -66H27L35 -60L31 -55H-31Z" fill="#113937" stroke="#40857b" stroke-width="1"/><path d="M-22 -61H-7M7 -61H22" stroke="#67dfc9" stroke-width="2"/><path d="M-3 -61L0 -64L3 -61L0 -58Z" fill="#efab72"/></g>`).join('');
     nexus.innerHTML=`<header class="pull"><span class="pbnav-title">Menu</span><span class="handle" aria-hidden="true"></span><button class="collapse">Close <span>⌄</span></button></header>
-      <div class="wheel">${wheelArt()}${NAV.map((m,i)=>`<button class="node" data-i="${i}" aria-label="Open ${m.label}"><img class="nicon" src="${m.img}" alt="" aria-hidden="true">${m.badge?'<i class="node-badge" aria-hidden="true"></i>':''}<span>${m.label}</span><small>${m.sub}</small></button>`).join('')}
+      <div class="wheel">${wheelArt()}<svg id="orbit" viewBox="-150 -150 300 300" aria-hidden="true"><circle r="100" fill="none" stroke="#316360" stroke-width="1"/><circle r="107" fill="none" stroke="#54817e" stroke-width="4" stroke-dasharray="1 4.602"/><circle r="115" fill="none" stroke="#ba8258" stroke-width="2.5" stroke-dasharray="34 110.513" transform="rotate(5)"/>${spokes}${plates}</svg><div class="core" aria-hidden="true">PB</div>
+      ${NAV.map((m,i)=>`<button class="node" data-i="${i}" aria-label="Open ${m.label}"><img class="nicon" src="${m.img}" alt="" aria-hidden="true">${m.badge?'<i class="node-badge" aria-hidden="true"></i>':''}<span>${m.label}</span><small>${m.sub}</small></button>`).join('')}
       <button class="arrow prev" aria-label="Previous destination">⌃</button><button class="arrow next" aria-label="Next destination">⌄</button></div>
-      <footer class="pbnav-foot"><div class="hint">Scroll vertically · Pull the handle down to close</div></footer>`;
-    nexus.addEventListener('click',e=>{
-      const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.i!==undefined)openDestination(NAV[Number(b.dataset.i)].id);
-      if(b.dataset.jump!==undefined)settle(Number(b.dataset.jump)+NAV.length*Math.round((position-Number(b.dataset.jump))/NAV.length));
-      if(b.matches('.prev'))step(-1);
-      if(b.matches('.next'))step(1);
-    });
+      <footer class="pbnav-foot">
+        <div class="pbnav-choice" role="group" aria-label="Menu layout">
+          <button id="pbnavWheelBtn" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M9 4h6M9 20h6"/></svg>Wheel</button>
+          <button id="pbnavRadialBtn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="2"/><circle cx="4" cy="10" r="2"/><circle cx="20" cy="10" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="19" r="2"/></svg>Radial</button>
+        </div>
+        <div class="hint"></div>
+      </footer>`;
+    nodes=[...nexus.querySelectorAll('.node')];
+    art=nexus.querySelector('.wheel-art');orbit=nexus.querySelector('#orbit');core=nexus.querySelector('.core');
+    segments=[...nexus.querySelectorAll('.plate')];
+    rings=[nexus.querySelector('.spin'),nexus.querySelector('.ticks')];
+    arrows=[...nexus.querySelectorAll('.arrow')];
     nexus.querySelector('.collapse').onclick=()=>shiftMode(-1);
+    nexus.querySelector('#pbnavWheelBtn').onclick=()=>changeView(false);
+    nexus.querySelector('#pbnavRadialBtn').onclick=()=>changeView(true);
     bindSurface(nexus.querySelector('.pull'));
+    bindWheel();
     updateWheel();
   }
-  function paintWheel(){
-    const n=NAV.length,space=spacing();
-    active=wrapIndex(Math.round(position));
-    // inner dial spins +angle; node arcs counter-rotate (-angle) for a geared feel
-    const angle=matchMedia('(prefers-reduced-motion: reduce)').matches?0:position*36;
-    nexus.querySelectorAll('.node').forEach((el,i)=>{
-      const offset=i-position-n*Math.round((i-position)/n);
-      const distance=Math.abs(offset);
-      const emphasis=(1+Math.cos(Math.min(distance,1)*Math.PI))/2;
-      el.style.transform='translate(-50%,-50%) translateY('+(offset*space)+'px) scale('+(.68+.32*emphasis)+')';
-      el.style.opacity=String(Math.max(0,Math.min(1,(1.54-distance)*2))*(.82+.18*emphasis));
-      el.style.zIndex=String(5-Math.round(distance));
-      el.style.pointerEvents=distance<1.35?'auto':'none';
-      el.dataset.slot=String(Math.round(offset));
-      el.tabIndex=distance<1.35?0:-1;
-      el.setAttribute('aria-hidden',String(distance>=1.35));
-      if(i===active)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current');
-      el.style.setProperty('--arc',(-angle)+'deg');
+  function paint(){
+    if(!g)return;
+    const t=progress,fold=ease(t/.45),spread=ease((t-.29)/.65),reduce=reduceMotion();
+    const angle=reduce?0:position*36;
+    if(art){art.style.opacity=String(1-fold);art.style.transform='translate(-50%,-50%) scale('+(1-.57*fold)+')';}
+    if(rings[0])rings[0].style.transform='rotate('+(angle+fold*105)+'deg)';
+    if(rings[1])rings[1].style.transform='rotate('+(-2*angle-fold*140)+'deg)';
+    if(orbit){orbit.style.opacity=String(spread);orbit.style.transform='translate(-50%,-50%) rotate('+(-42*(1-spread))+'deg) scale('+(.28+.72*spread)+')';}
+    segments.forEach((part,i)=>{
+      const seat=ease((t-.26-i*.035)/.49);
+      part.style.transform='rotate('+(72*i+28*(1-seat))+'deg) translateY('+(35-30*seat)+'px)';
+      part.style.opacity=String(.85*seat);
     });
-    nexus.querySelector('.spin').style.transform='rotate('+angle+'deg)';
-    nexus.querySelector('.ticks').style.transform='rotate('+(-2*angle)+'deg)';
+    if(core){core.style.opacity=String(spread);core.style.setProperty('--angle',spread*144+'deg');core.style.transform='translate(-50%,-50%) scale('+spread+')';}
+    active=wrapIndex(Math.round(position));
+    const marked=radial?selected:active;
+    nodes.forEach((node,i)=>{
+      const a=pose(i,position,t,g),visible=radial||a.dist<1.35;
+      node.style.width='160px';
+      node.style.transform='translate(-50%,-50%) translate3d('+a.x+'px,'+a.y+'px,0) scale('+(a.size/160)+')';
+      node.style.opacity=String(a.alpha);
+      node.style.zIndex=String(5-Math.round(a.dist));
+      node.style.pointerEvents=(visible&&!changing)?'auto':'none';
+      node.style.setProperty('--arc',((reduce?0:position*18)*(1-spread)+spread*144)+'deg');
+      const sm=node.querySelector('small');if(sm)sm.hidden=t>.13||g.big<124;
+      node.tabIndex=visible?0:-1;
+      node.setAttribute('aria-hidden',String(!visible));
+      node.classList.toggle('lit',i===marked);
+      if(i===marked)node.setAttribute('aria-current','true');else node.removeAttribute('aria-current');
+    });
+    arrows.forEach(b=>{b.hidden=radial||changing;});
   }
-  function updateWheel(){cancelAnimationFrame(frame);frame=0;goal=position=active;paintWheel();}
+  function updateWheel(){
+    cancelAnimationFrame(frame);frame=0;changing=false;
+    selected=active;position=goal=active;progress=Number(radial);
+    measure();labels();paint();
+  }
+  // Animated morph between the two layouts. Keeps the lit/centered destination consistent
+  // across the switch so the transition reads as one object reconfiguring.
+  function changeView(next){
+    if(next===radial||changing)return;
+    const from=progress,target=Number(next),start=position;
+    radial=next;changing=true;labels();
+    try{localStorage.setItem(NKEY,next?'radial':'wheel');}catch(_){ }
+    if(next){selected=wrapIndex(Math.round(position));goal=Math.round(position);}
+    else{goal=selected+NAV.length*Math.round((position-selected)/NAV.length);}
+    animate(760*Math.abs(target-from),k=>{
+      position=mix(start,goal,ease(k*3));progress=mix(from,target,k);paint();
+    },()=>{changing=false;position=goal;active=wrapIndex(goal);paint();
+      const c=nodes[radial?selected:active];
+      if(c&&document.activeElement&&document.activeElement.matches&&document.activeElement.matches('.node'))c.focus({preventScroll:true});});
+  }
   function settle(target){
+    if(radial||changing)return;
     cancelAnimationFrame(frame);goal=target;
-    const start=position,change=goal-start,begin=performance.now();
-    const duration=!change||matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.min(510,220+Math.abs(change)*100);
-    function draw(t){
-      const k=duration?Math.min(1,(t-begin)/duration):1;
-      position=start+change*(1-(1-k)**3);paintWheel();
-      if(k<1)frame=requestAnimationFrame(draw);
-      else{frame=0;orbs.jump(active);
-        if(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('.node')){const n0=nexus.querySelector('[data-slot="0"]');if(n0)n0.focus({preventScroll:true});}}
-    }
-    draw(begin);
+    const start=position,change=goal-start;
+    animate(!change?0:Math.min(510,220+Math.abs(change)*100),k=>{
+      position=start+change*(1-(1-k)**3);paint();
+    },()=>{active=wrapIndex(goal);
+      if(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('.node')){const c=nodes[wrapIndex(goal)];if(c)c.focus({preventScroll:true});}});
   }
   function step(d){settle(goal+d);}
   function bindWheel(){
-    const wheel=nexus.querySelector('.wheel');
+    const stage=nexus.querySelector('.wheel');if(!stage)return;
     let drag=null,block=false;
-    wheel.addEventListener('pointerdown',e=>{
-      if(!e.isPrimary||e.button!==0||drag)return;
-      block=false;cancelAnimationFrame(frame);frame=0;
+    stage.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      block=changing;
+      if(radial||changing||e.target.closest('.arrow'))return;
+      cancelAnimationFrame(frame);frame=0;
       drag={id:e.pointerId,y:e.clientY,x:e.clientX,pos:position};
-      (e.target.closest('button')||wheel).setPointerCapture(e.pointerId);
+      (e.target.closest('button')||stage).setPointerCapture(e.pointerId);
     });
-    wheel.addEventListener('pointermove',e=>{
-      if(!drag||e.pointerId!==drag.id)return;
-      const dy=drag.y-e.clientY,dx=drag.x-e.clientX;
-      if(Math.hypot(dx,dy)>7)block=true;
-      if(!block||Math.abs(dy)<Math.abs(dx))return;
-      position=drag.pos+dy/spacing();paintWheel();
+    stage.addEventListener('pointermove',e=>{
+      if(!drag||e.pointerId!==drag.id||!g)return;
+      const dy=drag.y-e.clientY;
+      if(Math.hypot(dy,e.clientX-drag.x)>7)block=true;
+      if(!block)return;
+      position=drag.pos+dy/g.gap;paint();
     });
     function release(e){
       if(!drag||drag.id!==e.pointerId)return;
-      const dy=drag.y-e.clientY,dx=drag.x-e.clientX;const start=drag.pos;drag=null;
-      block=block||Math.hypot(dx,dy)>7;
-      if(e.type!=='pointerup'||!verticalStep(dy,dx)){settle(Math.round(start));return;}
-      const travel=dy/spacing();const target=Math.round(start+travel);
-      settle(target===Math.round(start)?target+Math.sign(dy):target);
+      const start=drag.pos,dy=drag.y-e.clientY;drag=null;
+      block=block||Math.abs(dy)>7;
+      let to=Math.round(start);
+      if(g&&e.type==='pointerup'&&Math.abs(dy)>18){const end=Math.round(start+dy/g.gap);to=end===to?to+Math.sign(dy):end;}
+      settle(to);
     }
-    for(const ev of ['pointerup','pointercancel','lostpointercapture'])wheel.addEventListener(ev,release);
-    wheel.addEventListener('click',e=>{if(block&&e.detail){e.preventDefault();e.stopImmediatePropagation();block=false;}},true);
-    new ResizeObserver(()=>{if(mode==='full')paintWheel();}).observe(wheel);
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(ev,release);
+    stage.addEventListener('click',e=>{
+      const b=e.target.closest('button');
+      if(!b||changing||(block&&e.detail))return;
+      if(b.dataset.i!==undefined){openDestination(NAV[Number(b.dataset.i)].id);return;}
+      if(b.matches('.prev'))step(-1);else if(b.matches('.next'))step(1);
+    });
+    new ResizeObserver(()=>{if(mode==='full'){measure();paint();}}).observe(stage);
   }
 
   // ---- install ----
@@ -4907,7 +5002,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     bindSurface(dock);bindSurface(restore);
     root.querySelector('.pb-logo').onclick=()=>shiftMode(1);
     restore.onclick=()=>shiftMode(1);
-    renderHome();bindWheel();
+    renderHome();
 
     // trackpad wheel: only hijack when the pointer is actually over the widget
     // (pointer-events:none in compact means wheel only lands here over the dock
@@ -4922,7 +5017,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
       if(e.timeStamp-last>180){locked=false;amount=0;axis='';}
       last=e.timeStamp;
       if(mode==='full'&&!locked){
-        if(!vertical||e.timeStamp-lastStep<175)return;
+        if(radial||!vertical||e.timeStamp-lastStep<175)return;
         if(amount*delta<0)amount=0;amount+=delta;
         if(Math.abs(amount)>=32){step(Math.sign(amount));amount=0;lastStep=e.timeStamp;}
         return;
@@ -4945,12 +5040,16 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
       const engaged=mode==='full'||root.contains(document.activeElement);
       if(e.key==='Escape'){ if(mode!=='compact'){e.preventDefault();shiftMode(-1);} return; }
       if(!engaged)return;
-      if(['ArrowUp','ArrowDown'].includes(e.key)){
-        e.preventDefault();
-        if(mode==='full'){step(e.key==='ArrowUp'?-1:1);return;}
-        if(!e.repeat)shiftMode(e.key==='ArrowUp'?1:-1);
+      if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
+        if(mode==='full'){
+          if(e.target.closest('.pbnav-choice'))return;
+          if(radial){e.preventDefault();selected=wrapIndex(selected+((e.key==='ArrowDown'||e.key==='ArrowRight')?1:-1));paint();const c=nodes[selected];if(c)c.focus({preventScroll:true});return;}
+          if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();step(e.key==='ArrowUp'?-1:1);}
+          return;
+        }
+        if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(!e.repeat)shiftMode(e.key==='ArrowUp'?1:-1);}
       }else if(mode==='full'&&e.key==='Enter'&&tag!=='BUTTON'){
-        e.preventDefault();openDestination(NAV[active].id);
+        e.preventDefault();openDestination(NAV[radial?selected:active].id);
       }
     });
 
