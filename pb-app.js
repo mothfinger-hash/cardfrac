@@ -2631,6 +2631,7 @@ function _loadAdmin(){
       }
       if (pageId === 'fairTrade') { ftInitPage(); }
       if (pageId === 'sets') { loadSetsPage(); }
+      if (pageId === 'callIt') { try { _ensureCallIt(); } catch (_) {} }
       if (pageId === 'avatar') {
         // Editor opens to the user's working draft (auto-saved on
         // every tweak) so unfinished edits aren't lost. The displayed
@@ -31590,6 +31591,20 @@ function _loadAdmin(){
       var s = document.createElement('script');
       s.id = 'pb-mastery-js'; s.src = '/pb-mastery.js'; s.defer = true;
       s.onload = _pbFlushMastery;
+      document.head.appendChild(s);
+    }
+
+    // Call It (market-prediction game) — lazy module, same pattern as
+    // _ensureMastery. Loads /pb-callit.js the first time the Call It page is
+    // opened, then hands off to PBCallIt.open() to render + refresh live data.
+    // Re-entrant: navigating back to the page re-opens (re-fetches movers +
+    // the user's open calls) so prices stay current.
+    function _ensureCallIt() {
+      if (window.PBCallIt) { try { window.PBCallIt.open(); } catch (_) {} return; }
+      if (document.getElementById('pb-callit-js')) return;   // load in flight
+      var s = document.createElement('script');
+      s.id = 'pb-callit-js'; s.src = '/pb-callit.js'; s.defer = true;
+      s.onload = function () { try { window.PBCallIt.open(); } catch (_) {} };
       document.head.appendChild(s);
     }
 
