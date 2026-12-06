@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v691';
+const CACHE = 'pathbinder-v692';
 
 const PRECACHE = [
   '/offline.html',
@@ -640,6 +640,14 @@ const PRECACHE = [
   // Square-style grid of active listings. Only loads when the user
   // activates the My Store tab.
   '/pb-store.js',
+  // /pb-mastery.js — lazy-loaded "Set Mastered" celebration + flex card.
+  // Loads the first time a set detail opens. Precached so the first
+  // completion of a return visit fires instantly.
+  '/pb-mastery.js',
+  // Mascot sprites for the Set Mastered moment (celebrate pose). Other
+  // poses in /sprites/ cache on first use via the generic image handler.
+  '/sprites/duffalo-celebrate.webp',
+  '/sprites/moth-celebrate.webp',
   'https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap'
 ];
 
