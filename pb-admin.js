@@ -875,7 +875,7 @@ function _pbInjectAdminMarkup(){
           ? '<span style="color:var(--muted);font-size:.7rem">Cannot ban admins</span>'
           : (u.is_banned
               ? '<button type="button" onclick="adminUnbanUser(\'' + u.id + '\')" style="padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:\'Space Mono\',monospace;font-size:.7rem;cursor:pointer">Unban</button>'
-              : '<button type="button" onclick="adminBanUser(\'' + u.id + '\',\'' + (u.username || u.email || '').replace(/\'/g,"\\'") + '\')" style="padding:6px 12px;border:1px solid var(--red);background:transparent;color:var(--red);font-family:\'Space Mono\',monospace;font-size:.7rem;cursor:pointer">Ban</button>');
+              : '<button type="button" onclick="adminBanUser(\'' + _escJsAttr(u.id) + '\',\'' + _escJsAttr(u.username || u.email) + '\')" style="padding:6px 12px;border:1px solid var(--red);background:transparent;color:var(--red);font-family:\'Space Mono\',monospace;font-size:.7rem;cursor:pointer">Ban</button>');
         return ''
           + '<div style="padding:10px 14px;border:1px solid var(--border);background:var(--surface2);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">'
           +   '<div style="flex:1;min-width:220px">'
@@ -1123,7 +1123,7 @@ function _pbInjectAdminMarkup(){
         return `<div style="display:flex;align-items:center;gap:12px;padding:8px 10px;border:1px solid rgba(255,60,60,.2);background:rgba(0,0,0,.2)">
           <div style="flex:1;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.65rem;color:var(--text)">${label}</div>
           <div style="font-size:.6rem;color:var(--muted);white-space:nowrap">${n} card${n !== 1 ? 's' : ''}</div>
-          <button onclick="adminClearUserCollection('${p.id}','${label.replace(/'/g,"\\'")}',${n})"
+          <button onclick="adminClearUserCollection('${_escJsAttr(p.id)}','${_escJsAttr(label)}',${n})"
             ${n === 0 ? 'disabled' : ''}
             style="font-family:'Space Mono','Share Tech Mono',monospace;font-size:.55rem;letter-spacing:.06em;padding:4px 10px;border:1px solid rgba(255,60,60,.5);background:transparent;color:rgba(255,100,100,.85);cursor:${n===0?'not-allowed':'pointer'};opacity:${n===0?'.4':'1'};white-space:nowrap;transition:all .15s"
             onmouseover="if(${n}>0){this.style.background='rgba(255,60,60,.12)'}" onmouseout="this.style.background='transparent'">
