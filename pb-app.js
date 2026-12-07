@@ -25884,10 +25884,12 @@ function _loadAdmin(){
     var _ftSyncDebounce = null;
 
     function _ftGenSessionId() {
-      // 6-char code (no 0/O/1/I confusion), prefixed with "TR"
+      // 6-char code (no 0/O/1/I confusion), prefixed with "TR".
+      // crypto RNG so a live trade code can't be guessed from Math.random state.
       var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       var id = 'TR';
-      for (var i = 0; i < 4; i++) id += chars[Math.floor(Math.random() * chars.length)];
+      var buf = crypto.getRandomValues(new Uint32Array(4));
+      for (var i = 0; i < 4; i++) id += chars[buf[i] % chars.length];
       return id;
     }
 
@@ -28730,7 +28732,7 @@ function _loadAdmin(){
       // was skipped when both sides happened to be ready locally — that
       // left the OTHER side stuck on "Waiting for..." forever because
       // they never received the update that I'd confirmed. Always push.
-      var readyId = _ftFlipSessionId || ('ready_' + Date.now() + '_' + Math.random().toString(36).slice(2,6));
+      var readyId = _ftFlipSessionId || ('ready_' + Date.now() + '_' + crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
       _ftFlipSessionId = readyId;
       var payload = { phase: 'ready', ready_a: _ftFlipReadyA, ready_b: _ftFlipReadyB, id: readyId };
       try {
