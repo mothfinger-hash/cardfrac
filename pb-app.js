@@ -4256,7 +4256,7 @@ function _loadAdmin(){
           // text-decoration: underline + accent color on hover so the
           // line clearly reads as a link.
           var _renderTradeCardLine = function(c, arrow) {
-            var nameAttr = String(c.name || '').replace(/'/g, "\\'");
+            var nameAttr = _escJsAttr(c.name);
             var line = arrow + ' ' + _escHtml(c.name)
               + (c.qty > 1 ? ' ×' + c.qty : '')
               + (c.avg ? ' · $' + Number(c.avg).toFixed(2) : '');
@@ -8699,11 +8699,11 @@ function _loadAdmin(){
       var priceLine = curVal > 0
         ? '<div style="font-size:1.1rem;font-weight:700;color:var(--green);margin-top:6px">$' + curVal.toFixed(2) + '</div>'
         : '';
-      var safeName = (card.name || '').replace(/'/g, "\\'");
-      var safeSet  = (card.set_name || '').replace(/'/g, "\\'");
-      var safeNum  = card.card_number || '';
-      var safeImg  = (card.image_url || '').replace(/'/g, "\\'");
-      var safeRar  = (card.rarity || '').replace(/'/g, "\\'");
+      var safeName = _escJsAttr(card.name);
+      var safeSet  = _escJsAttr(card.set_name);
+      var safeNum  = _escJsAttr(card.card_number);
+      var safeImg  = _escJsAttr(card.image_url);
+      var safeRar  = _escJsAttr(card.rarity);
 
       var sheet = document.createElement('div');
       sheet.id = 'moversCardSheet';
@@ -8778,7 +8778,7 @@ function _loadAdmin(){
           ? '(' + sign + c.deltaPct.toFixed(1) + '%)'
           : '(' + sign + '$' + Math.abs(c.delta).toFixed(2) + ')';
         // Escape the catalog_id for safe inline onclick attribute use.
-        const safeId = String(c.id || '').replace(/'/g, "\\'");
+        const safeId = _escJsAttr(c.id);
         return `<div onclick="openMoversCardDetail('${safeId}')" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer;transition:background-color .12s" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
           <div style="overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0">
             <span style="font-size:.75rem;color:var(--text)">${name}</span>
@@ -19478,7 +19478,7 @@ function _loadAdmin(){
         : ['en-' + pokemontcgId, pokemontcgId];
       try {
         // Fetch ALL matching catalog rows in one round-trip (in.<list>).
-        const inList = '(' + candidates.map(function(c){ return '"' + c.replace(/"/g,'\\"') + '"'; }).join(',') + ')';
+        const inList = '(' + candidates.map(function(c){ return '"' + c.replace(/\\/g,'\\\\').replace(/"/g,'\\"') + '"'; }).join(',') + ')';
         const catRes = await sb.from('catalog')
           .select('id, current_value, pricecharting_id, price_source_url, tcgplayer_url')
           .filter('id', 'in', inList);
@@ -19490,7 +19490,7 @@ function _loadAdmin(){
         // Also pull any card_prices rows attached to any of the
         // matched catalog ids — both sources, all rows.
         const catalogIds = catRows.map(function(r){ return r.id; });
-        const cpInList   = '(' + catalogIds.map(function(c){ return '"' + c.replace(/"/g,'\\"') + '"'; }).join(',') + ')';
+        const cpInList   = '(' + catalogIds.map(function(c){ return '"' + c.replace(/\\/g,'\\\\').replace(/"/g,'\\"') + '"'; }).join(',') + ')';
         const cpRes = await sb.from('card_prices')
           .select('catalog_id, source, value, source_url, recorded_at')
           .filter('catalog_id', 'in', cpInList);
@@ -23515,10 +23515,19 @@ function _loadAdmin(){
         return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
       });
     }
-    // Safe for use as a JS-string literal embedded inside an HTML onclick attr.
-    // Strips backslash, both quote types, angle brackets, and any newlines.
+    // Escape a string for safe interpolation inside a single-quoted JS
+    // string that itself lives inside a double-quoted HTML attribute
+    // (e.g. onclick="fn('${value}')"). Escapes & first (so we don't
+    // double-encode the &quot; we add), backslash, apostrophe (JS-escaped
+    // so it survives HTML-attribute decoding), and double quote (HTML
+    // entity so it can't close the surrounding attribute).
     function _escJsAttr(s) {
-      return String(s || '').replace(/[\\'"<>\n\r]/g, '');
+      if (s === null || s === undefined) return '';
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;');
     }
 
     async function adminToggleBetaHistory(testerId) {
@@ -27925,7 +27934,7 @@ function _loadAdmin(){
 
     function _escHtml(str) {
       if (!str) return '';
-      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
     function _escAttr(str) {
       if (!str) return '';
@@ -27942,14 +27951,16 @@ function _loadAdmin(){
     function _escJsAttr(str) {
       if (str === null || str === undefined) return '';
       // Order matters:
-      // 1. Backslash first so we don't re-escape escapes we add below.
-      // 2. Apostrophes become JS-escaped (\'), surviving HTML decoding
+      // 1. Ampersands FIRST, before we introduce the &quot; entity below,
+      //    so a literal & in the input becomes &amp; without us then
+      //    double-encoding our own &quot; into &amp;quot;.
+      // 2. Backslash next so we don't re-escape escapes we add below.
+      // 3. Apostrophes become JS-escaped (\'), surviving HTML decoding
       //    into a valid escape inside the single-quoted JS string.
-      // 3. Double quotes become HTML entities so they don't close the
+      // 4. Double quotes become HTML entities so they don't close the
       //    surrounding double-quoted HTML attribute.
-      // 4. Ampersands last so we don't disturb the &quot; entity above
-      //    on the way through (would turn &quot; → &amp;quot;).
       return String(str)
+        .replace(/&/g, '&amp;')
         .replace(/\\/g, '\\\\')
         .replace(/'/g, "\\'")
         .replace(/"/g, '&quot;');
@@ -31455,7 +31466,7 @@ function _loadAdmin(){
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid var(--copper);background:var(--copper-glow);color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
                 onmouseover="this.style.background='rgba(184,115,51,.32)'" onmouseout="this.style.background='var(--copper-glow)'">ADD CARD</button>
             </div>
-            <button onclick="document.getElementById('setCardDetailSheet').remove();openAddToWishlistModal({cardName:'${(card.name||'').replace(/'/g,"\\'").replace(/"/g,'\\"')}',setName:'${(card.set_name||'').replace(/'/g,"\\'").replace(/"/g,'\\"')}',cardNumber:'${card.card_number||''}',cardImageUrl:'${card.image_url||''}',rarity:'${card.rarity||''}'})"
+            <button onclick="document.getElementById('setCardDetailSheet').remove();openAddToWishlistModal({cardName:'${_escJsAttr(card.name)}',setName:'${_escJsAttr(card.set_name)}',cardNumber:'${_escJsAttr(card.card_number)}',cardImageUrl:'${_escJsAttr(card.image_url)}',rarity:'${_escJsAttr(card.rarity)}'})"
               style="width:100%;padding:7px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
               onmouseover="this.style.borderColor='var(--copper)';this.style.background='var(--copper-glow)'" onmouseout="this.style.borderColor='var(--copper-dim)';this.style.background='transparent'">♡ ADD TO WISHLIST</button>
           </div>` : `<div style="text-align:center;padding:16px;color:var(--muted);font-size:.68rem;letter-spacing:.08em">SIGN IN TO ADD CARDS</div>`}
