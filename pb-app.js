@@ -28094,7 +28094,11 @@ function _loadAdmin(){
     // host starts 4xx-ing hotlinks.
     window._brokenImgHost = function _brokenImgHost(url) {
       if (!url || typeof url !== 'string') return false;
-      return url.indexOf('tcgplayer-cdn.tcgplayer.com') !== -1;
+      // Match the actual host, not a substring: a URL that merely contains
+      // "tcgplayer-cdn.tcgplayer.com" in a path or query must not count.
+      var h = '';
+      try { h = new URL(url, location.href).hostname.toLowerCase(); } catch (_) { return false; }
+      return h === 'tcgplayer-cdn.tcgplayer.com';
     };
 
     // Per-game card-back placeholders for catalog cards with no image. Upload

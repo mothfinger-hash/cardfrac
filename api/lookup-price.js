@@ -145,10 +145,14 @@ async function lookupFromUrl(url, grade) {
   try {
     const html = await fetchUrl(url);
     if (!html || html.length < 500) return null;
-    if (url.includes('pricecharting.com')) return parsePriceChartingHtml(html, grade);
+    // Dispatch on the real host, not a substring: a URL like
+    // "https://evil.test/pricecharting.com" must not be parsed as PriceCharting.
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch (_) { host = ''; }
+    if (host === 'pricecharting.com' || host.endsWith('.pricecharting.com')) return parsePriceChartingHtml(html, grade);
 
     // TCGPlayer — __NEXT_DATA__ JSON
-    if (url.includes('tcgplayer.com')) {
+    if (host === 'tcgplayer.com' || host.endsWith('.tcgplayer.com')) {
       const nextMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
       if (nextMatch) {
         try {

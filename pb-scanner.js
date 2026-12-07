@@ -4143,10 +4143,10 @@
         // Skip "XからXX進化" (evolves-from text): "ゴーストから進化"
         if (/から進化/.test(line)) continue;
         // Accept lines that contain kanji/kana and are reasonably sized
-        if (/[　-鿿぀-ヿ]/.test(line) && line.length >= 3 && line.length <= 35) {
+        if (/[　-鿿]/.test(line) && line.length >= 3 && line.length <= 35) {
           // Strip trailing ASCII noise that OCR appends (e.g. "メガゲンガー CX3500" → "メガゲンガー")
           // Preserve known name suffixes: "ex", "GX", "V", "VMAX", "VSTAR" handled by keeping whole line if short
-          const cjkPrefix = line.match(/^([　-鿿一-鿿぀-ヿ豈-﫿ｦ-ﾟ・ー～「」。、]+)/);
+          const cjkPrefix = line.match(/^([　-鿿豈-﫿ｦ-ﾟ・ー～「」。、]+)/);
           if (cjkPrefix && cjkPrefix[1].length >= 2) return cjkPrefix[1].trim();
           return line;
         }
