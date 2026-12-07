@@ -60,6 +60,9 @@ concurrency:
   group: backfill-card-photo-variants
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   backfill:
     runs-on: self-hosted
