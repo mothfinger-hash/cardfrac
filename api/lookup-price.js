@@ -34,8 +34,27 @@ function extractNumber(str) {
   return isNaN(n) || n <= 0 ? null : n;
 }
 
+// SSRF guard: only these hosts may be fetched server-side. The POST `url`
+// is caller-supplied and fetchUrl follows redirects, so the initial URL and
+// every redirect hop are checked against this allowlist. PriceCharting and
+// TCGplayer are the only sources the parsers below understand, so this
+// removes no functionality — any other host returned null already.
+function hostAllowed(u) {
+  let host;
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol !== 'https:') return false;
+    host = parsed.hostname.toLowerCase();
+  } catch (_) {
+    return false;
+  }
+  return host === 'pricecharting.com' || host.endsWith('.pricecharting.com')
+      || host === 'tcgplayer.com'     || host.endsWith('.tcgplayer.com');
+}
+
 function fetchUrl(url) {
   return new Promise((resolve, reject) => {
+    if (!hostAllowed(url)) return reject(new Error('Host not allowed'));
     const req = https.get(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -44,7 +63,11 @@ function fetchUrl(url) {
       }
     }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        return fetchUrl(res.headers.location).then(resolve).catch(reject);
+        let next;
+        try { next = new URL(res.headers.location, url).href; }
+        catch (_) { return reject(new Error('Bad redirect location')); }
+        if (!hostAllowed(next)) return reject(new Error('Redirect host not allowed'));
+        return fetchUrl(next).then(resolve).catch(reject);
       }
       let body = '';
       res.on('data', chunk => body += chunk);
