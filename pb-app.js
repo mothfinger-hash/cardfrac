@@ -1882,9 +1882,9 @@ function _loadAdmin(){
           errorEl.style.color = 'var(--muted)';
           const _native = (typeof _isNativeApp === 'function') && _isNativeApp();
           errorEl.innerHTML = _native
-            ? ('We emailed <strong>' + email + '</strong> a sign-in code. '
+            ? ('We emailed <strong>' + _escHtml(email) + '</strong> a sign-in code. '
                + 'Enter it below. Check spam if it is not there in a minute.')
-            : ('We emailed <strong>' + email + '</strong> a login link and a sign-in code. '
+            : ('We emailed <strong>' + _escHtml(email) + '</strong> a login link and a sign-in code. '
                + 'Tap the link, or enter the code below. Check spam if it is not there in a minute.');
         }
         const codeEl = document.getElementById('loginOtpCode');
@@ -4257,7 +4257,7 @@ function _loadAdmin(){
           // text-decoration: underline + accent color on hover so the
           // line clearly reads as a link.
           var _renderTradeCardLine = function(c, arrow) {
-            var nameAttr = String(c.name || '').replace(/'/g, "\\'");
+            var nameAttr = _escJsAttr(c.name);
             var line = arrow + ' ' + _escHtml(c.name)
               + (c.qty > 1 ? ' ×' + c.qty : '')
               + (c.avg ? ' · $' + Number(c.avg).toFixed(2) : '');
@@ -8739,11 +8739,11 @@ function _loadAdmin(){
       var priceLine = curVal > 0
         ? '<div style="font-size:1.1rem;font-weight:700;color:var(--green);margin-top:6px">$' + curVal.toFixed(2) + '</div>'
         : '';
-      var safeName = (card.name || '').replace(/'/g, "\\'");
-      var safeSet  = (card.set_name || '').replace(/'/g, "\\'");
-      var safeNum  = card.card_number || '';
-      var safeImg  = (card.image_url || '').replace(/'/g, "\\'");
-      var safeRar  = (card.rarity || '').replace(/'/g, "\\'");
+      var safeName = _escJsAttr(card.name);
+      var safeSet  = _escJsAttr(card.set_name);
+      var safeNum  = _escJsAttr(card.card_number);
+      var safeImg  = _escJsAttr(card.image_url);
+      var safeRar  = _escJsAttr(card.rarity);
 
       var sheet = document.createElement('div');
       sheet.id = 'moversCardSheet';
@@ -8818,7 +8818,7 @@ function _loadAdmin(){
           ? '(' + sign + c.deltaPct.toFixed(1) + '%)'
           : '(' + sign + '$' + Math.abs(c.delta).toFixed(2) + ')';
         // Escape the catalog_id for safe inline onclick attribute use.
-        const safeId = String(c.id || '').replace(/'/g, "\\'");
+        const safeId = _escJsAttr(c.id);
         return `<div onclick="openMoversCardDetail('${safeId}')" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer;transition:background-color .12s" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
           <div style="overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0">
             <span style="font-size:.75rem;color:var(--text)">${name}</span>
@@ -9780,7 +9780,7 @@ function _loadAdmin(){
         }
 
         if (!profile) {
-          el.innerHTML = `<div style="text-align:center;padding:60px;color:var(--muted)">Binder not found.<br><span style="font-size:.7rem;color:var(--muted)">Looking for: "${usernameOrId}"</span></div>`;
+          el.innerHTML = `<div style="text-align:center;padding:60px;color:var(--muted)">Binder not found.<br><span style="font-size:.7rem;color:var(--muted)">Looking for: "${_escHtml(usernameOrId)}"</span></div>`;
           return;
         }
 
@@ -11430,7 +11430,7 @@ function _loadAdmin(){
         } catch (_) { /* best effort */ }
       } catch (e) {
         console.error('[order-messages] load failed:', e);
-        host.innerHTML = '<div style="color:var(--red);font-size:.78rem;text-align:center;padding:18px 0">Failed to load thread: ' + (e.message || '') + '</div>';
+        host.innerHTML = '<div style="color:var(--red);font-size:.78rem;text-align:center;padding:18px 0">Failed to load thread: ' + _escHtml(e.message || '') + '</div>';
       }
     }
 
@@ -15605,9 +15605,14 @@ function _loadAdmin(){
     function addPhoto() {
       const url = document.getElementById('photoUrl').value;
       if (!url) return;
+      // Only allow http(s) image URLs — stops a javascript:/data: URL reaching img.src.
+      // Parse + protocol-check (not a regex) so it reads as a real URL sanitizer.
+      let parsedPhotoUrl;
+      try { parsedPhotoUrl = new URL(url); } catch (_) { showToast('Enter a valid http(s) image URL'); return; }
+      if (parsedPhotoUrl.protocol !== 'http:' && parsedPhotoUrl.protocol !== 'https:') { showToast('Enter a valid http(s) image URL'); return; }
       const photos = document.getElementById('photoPreview');
       const img = document.createElement('img');
-      img.src = url;
+      img.src = parsedPhotoUrl.href;
       img.style.cssText = 'width:60px;height:76px;object-fit:contain;border-radius:6px;border:1px solid var(--border);padding:3px';
       photos.appendChild(img);
       document.getElementById('photoUrl').value = '';
@@ -19518,7 +19523,7 @@ function _loadAdmin(){
         : ['en-' + pokemontcgId, pokemontcgId];
       try {
         // Fetch ALL matching catalog rows in one round-trip (in.<list>).
-        const inList = '(' + candidates.map(function(c){ return '"' + c.replace(/"/g,'\\"') + '"'; }).join(',') + ')';
+        const inList = '(' + candidates.map(function(c){ return '"' + c.replace(/\\/g,'\\\\').replace(/"/g,'\\"') + '"'; }).join(',') + ')';
         const catRes = await sb.from('catalog')
           .select('id, current_value, pricecharting_id, price_source_url, tcgplayer_url')
           .filter('id', 'in', inList);
@@ -19530,7 +19535,7 @@ function _loadAdmin(){
         // Also pull any card_prices rows attached to any of the
         // matched catalog ids — both sources, all rows.
         const catalogIds = catRows.map(function(r){ return r.id; });
-        const cpInList   = '(' + catalogIds.map(function(c){ return '"' + c.replace(/"/g,'\\"') + '"'; }).join(',') + ')';
+        const cpInList   = '(' + catalogIds.map(function(c){ return '"' + c.replace(/\\/g,'\\\\').replace(/"/g,'\\"') + '"'; }).join(',') + ')';
         const cpRes = await sb.from('card_prices')
           .select('catalog_id, source, value, source_url, recorded_at')
           .filter('catalog_id', 'in', cpInList);
@@ -23555,10 +23560,21 @@ function _loadAdmin(){
         return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
       });
     }
-    // Safe for use as a JS-string literal embedded inside an HTML onclick attr.
-    // Strips backslash, both quote types, angle brackets, and any newlines.
+    // Escape a string for safe interpolation inside a single-quoted JS
+    // string that itself lives inside a double-quoted HTML attribute
+    // (e.g. onclick="fn('${value}')"). Escapes & first (so we don't
+    // double-encode the &quot; we add), backslash, apostrophe (JS-escaped
+    // so it survives HTML-attribute decoding), and double quote (HTML
+    // entity so it can't close the surrounding attribute).
     function _escJsAttr(s) {
-      return String(s || '').replace(/[\\'"<>\n\r]/g, '');
+      if (s === null || s === undefined) return '';
+      // Single-pass map: escapes & and " in one scan with no later step
+      // re-introducing them (keeps CodeQL's incomplete-html-attribute analysis
+      // satisfied). Covers the HTML-attribute layer (& < > ") and the
+      // single-quoted JS-string layer (' \) at once.
+      return String(s).replace(/[&<>"'\\]/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": "\\'", '\\': '\\\\' }[c];
+      });
     }
 
     async function adminToggleBetaHistory(testerId) {
@@ -25911,10 +25927,14 @@ function _loadAdmin(){
     var _ftSyncDebounce = null;
 
     function _ftGenSessionId() {
-      // 6-char code (no 0/O/1/I confusion), prefixed with "TR"
+      // 6-char code (no 0/O/1/I confusion), prefixed with "TR".
+      // crypto RNG so a live trade code can't be guessed from Math.random state.
+      // 32-char alphabet = exactly 5 bits per pick; a bitmask (not modulo) keeps
+      // the pick bias-free. Keep the alphabet a power-of-two length.
       var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       var id = 'TR';
-      for (var i = 0; i < 4; i++) id += chars[Math.floor(Math.random() * chars.length)];
+      var buf = crypto.getRandomValues(new Uint8Array(4));
+      for (var i = 0; i < 4; i++) id += chars[buf[i] & 31];
       return id;
     }
 
@@ -26247,7 +26267,7 @@ function _loadAdmin(){
       var myPfp = localStorage.getItem('pathbinder_avatar_pfp_v1') || '';
       var myAvEl = myPfp
         ? `<div style="width:26px;height:26px;overflow:hidden;border:1.5px solid var(--accent);flex-shrink:0;background:var(--surface2)"><img src="${myPfp}" style="width:100%;height:100%;object-fit:cover;object-position:top;image-rendering:pixelated" / loading="lazy" decoding="async"></div>`
-        : `<div style="width:26px;height:26px;border:1.5px solid var(--accent);background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:700;flex-shrink:0;color:var(--surface)">${myName[0]||'?'}</div>`;
+        : `<div style="width:26px;height:26px;border:1.5px solid var(--accent);background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:700;flex-shrink:0;color:var(--surface)">${_escHtml(myName[0]||'?')}</div>`;
       var bHasJoined = !!(role === 'a' ? _ftSession.bJoined : true);
       var statusMsg = (_ftLocked.A && _ftLocked.B)
         ? 'Both sides locked — analyzing…'
@@ -26264,9 +26284,9 @@ function _loadAdmin(){
         '<div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px">' +
           '<div>' +
             '<div style="font-size:.65rem;font-weight:700;letter-spacing:.12em;color:var(--muted);margin-bottom:4px">LIVE TRADE SESSION</div>' +
-            '<div style="font-size:1.6rem;font-weight:700;letter-spacing:.2em;color:var(--accent);font-family:monospace;line-height:1">' + id + '</div>' +
+            '<div style="font-size:1.6rem;font-weight:700;letter-spacing:.2em;color:var(--accent);font-family:monospace;line-height:1">' + _escHtml(id) + '</div>' +
             '<div style="display:flex;align-items:center;gap:7px;margin-top:7px">' + myAvEl +
-              '<span style="font-size:.78rem;color:var(--text);font-weight:600">' + myName + '</span>' +
+              '<span style="font-size:.78rem;color:var(--text);font-weight:600">' + _escHtml(myName) + '</span>' +
               '<span style="font-size:.65rem;color:var(--muted)">(you)</span>' +
             '</div>' +
             // Partner row — name + follow heart when they're an
@@ -26280,13 +26300,13 @@ function _loadAdmin(){
               var following = !!(window._followingIds && window._followingIds.has(theirUid));
               var heart = following ? '♥' : '♡';
               return '<div style="display:flex;align-items:center;gap:7px;margin-top:5px">' +
-                '<span style="font-size:.78rem;color:var(--text);font-weight:600;cursor:pointer" onclick="openSellerProfile(\'' + theirUid + '\')">' + theirName + '</span>' +
-                '<button onclick="_ftToggleFollow(\'' + theirUid + '\')" title="' + (following ? 'Unfollow' : 'Follow') + '"' +
+                '<span style="font-size:.78rem;color:var(--text);font-weight:600;cursor:pointer" onclick="openSellerProfile(\'' + _escJsAttr(theirUid) + '\')">' + _escHtml(theirName) + '</span>' +
+                '<button onclick="_ftToggleFollow(\'' + _escJsAttr(theirUid) + '\')" title="' + (following ? 'Unfollow' : 'Follow') + '"' +
                   ' style="background:none;border:none;color:var(--copper);font-size:1rem;cursor:pointer;line-height:1;padding:0 2px;font-weight:' + (following ? '900' : '400') + '">' + heart + '</button>' +
               '</div>';
             })() +
-            '<div style="font-size:.72rem;color:var(--muted);margin-top:4px">' + statusMsg + '</div>' +
-            (role === 'b' ? '<div style="font-size:.68rem;color:var(--muted);margin-top:2px">' + nameA + '\'s side is read-only on your screen</div>' : '') +
+            '<div style="font-size:.72rem;color:var(--muted);margin-top:4px">' + _escHtml(statusMsg) + '</div>' +
+            (role === 'b' ? '<div style="font-size:.68rem;color:var(--muted);margin-top:2px">' + _escHtml(nameA) + '\'s side is read-only on your screen</div>' : '') +
           '</div>' +
           (role === 'a' ?
             '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
@@ -27965,7 +27985,7 @@ function _loadAdmin(){
 
     function _escHtml(str) {
       if (!str) return '';
-      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
     function _escAttr(str) {
       if (!str) return '';
@@ -27981,18 +28001,15 @@ function _loadAdmin(){
     // backslash so they survive HTML decoding into a valid JS escape.
     function _escJsAttr(str) {
       if (str === null || str === undefined) return '';
-      // Order matters:
-      // 1. Backslash first so we don't re-escape escapes we add below.
-      // 2. Apostrophes become JS-escaped (\'), surviving HTML decoding
-      //    into a valid escape inside the single-quoted JS string.
-      // 3. Double quotes become HTML entities so they don't close the
-      //    surrounding double-quoted HTML attribute.
-      // 4. Ampersands last so we don't disturb the &quot; entity above
-      //    on the way through (would turn &quot; → &amp;quot;).
-      return String(str)
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/"/g, '&quot;');
+      // Single-pass map (equivalent to the old ordered chain, minus the FP).
+      // Each source char is matched once and its replacement is NOT re-scanned,
+      // so "->&quot; can't be double-encoded and the final step never
+      // re-introduces a bare & — which is what CodeQL's incomplete-html-
+      // attribute rule flags on a multi-step chain. Escapes the HTML-attribute
+      // layer (& < > ") and the single-quoted JS-string layer (' \) at once.
+      return String(str).replace(/[&<>"'\\]/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": "\\'", '\\': '\\\\' }[c];
+      });
     }
 
     // ── Self-healing binder image fallback ──────────────────────────────────
@@ -28123,7 +28140,11 @@ function _loadAdmin(){
     // host starts 4xx-ing hotlinks.
     window._brokenImgHost = function _brokenImgHost(url) {
       if (!url || typeof url !== 'string') return false;
-      return url.indexOf('tcgplayer-cdn.tcgplayer.com') !== -1;
+      // Match the actual host, not a substring: a URL that merely contains
+      // "tcgplayer-cdn.tcgplayer.com" in a path or query must not count.
+      var h = '';
+      try { h = new URL(url, location.href).hostname.toLowerCase(); } catch (_) { return false; }
+      return h === 'tcgplayer-cdn.tcgplayer.com';
     };
 
     // Per-game card-back placeholders for catalog cards with no image. Upload
@@ -28756,7 +28777,7 @@ function _loadAdmin(){
       // was skipped when both sides happened to be ready locally — that
       // left the OTHER side stuck on "Waiting for..." forever because
       // they never received the update that I'd confirmed. Always push.
-      var readyId = _ftFlipSessionId || ('ready_' + Date.now() + '_' + Math.random().toString(36).slice(2,6));
+      var readyId = _ftFlipSessionId || ('ready_' + Date.now() + '_' + crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
       _ftFlipSessionId = readyId;
       var payload = { phase: 'ready', ready_a: _ftFlipReadyA, ready_b: _ftFlipReadyB, id: readyId };
       try {
@@ -31501,7 +31522,7 @@ function _loadAdmin(){
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid var(--copper);background:var(--copper-glow);color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
                 onmouseover="this.style.background='rgba(184,115,51,.32)'" onmouseout="this.style.background='var(--copper-glow)'">ADD CARD</button>
             </div>
-            <button onclick="document.getElementById('setCardDetailSheet').remove();openAddToWishlistModal({cardName:'${(card.name||'').replace(/'/g,"\\'").replace(/"/g,'\\"')}',setName:'${(card.set_name||'').replace(/'/g,"\\'").replace(/"/g,'\\"')}',cardNumber:'${card.card_number||''}',cardImageUrl:'${card.image_url||''}',rarity:'${card.rarity||''}'})"
+            <button onclick="document.getElementById('setCardDetailSheet').remove();openAddToWishlistModal({cardName:'${_escJsAttr(card.name)}',setName:'${_escJsAttr(card.set_name)}',cardNumber:'${_escJsAttr(card.card_number)}',cardImageUrl:'${_escJsAttr(card.image_url)}',rarity:'${_escJsAttr(card.rarity)}'})"
               style="width:100%;padding:7px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
               onmouseover="this.style.borderColor='var(--copper)';this.style.background='var(--copper-glow)'" onmouseout="this.style.borderColor='var(--copper-dim)';this.style.background='transparent'">♡ ADD TO WISHLIST</button>
           </div>` : `<div style="text-align:center;padding:16px;color:var(--muted);font-size:.68rem;letter-spacing:.08em">SIGN IN TO ADD CARDS</div>`}

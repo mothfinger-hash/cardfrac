@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v693';
+const CACHE = 'pathbinder-v699';
 
 const PRECACHE = [
   '/offline.html',
@@ -795,9 +795,9 @@ self.addEventListener('fetch', e => {
   }
 
   if (
-    url.hostname.includes('supabase.co') ||
-    url.hostname.includes('api.pokemontcg.io') ||
-    url.hostname.includes('pricecharting.com') ||
+    _pbHostMatch(url.hostname, 'supabase.co') ||
+    _pbHostMatch(url.hostname, 'api.pokemontcg.io') ||
+    _pbHostMatch(url.hostname, 'pricecharting.com') ||
     url.pathname.startsWith('/api/') ||
     e.request.method !== 'GET'
   ) {

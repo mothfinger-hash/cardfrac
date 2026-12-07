@@ -154,7 +154,7 @@
     var metaEl = document.getElementById('prizeMeta');
     var labEl  = document.getElementById('prizeCdLabel');
     var cdEl   = document.getElementById('prizeCountdown');
-    function esc(s){ return String(s == null ? '' : s).replace(/[<>&]/g, function(c){ return ({'<':'&lt;','>':'&gt;','&':'&amp;'})[c]; }); }
+    function esc(s){ return String(s == null ? '' : s).replace(/[<>&"']/g, function(c){ return ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]; }); }
 
     var cdTimer = null;
     function startCountdown(targetMs, label){

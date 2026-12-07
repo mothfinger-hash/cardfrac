@@ -65,6 +65,9 @@ on:
           - 'false'
           - 'true'
 
+permissions:
+  contents: read
+
 jobs:
   # Resolve which games to run into a JSON array the matrix consumes.
   # Scheduled runs (no input) and an explicit 'all' fan out to all three;

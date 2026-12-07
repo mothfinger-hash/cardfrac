@@ -34,8 +34,27 @@ function extractNumber(str) {
   return isNaN(n) || n <= 0 ? null : n;
 }
 
+// SSRF guard: only these hosts may be fetched server-side. The POST `url`
+// is caller-supplied and fetchUrl follows redirects, so the initial URL and
+// every redirect hop are checked against this allowlist. PriceCharting and
+// TCGplayer are the only sources the parsers below understand, so this
+// removes no functionality — any other host returned null already.
+function hostAllowed(u) {
+  let host;
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol !== 'https:') return false;
+    host = parsed.hostname.toLowerCase();
+  } catch (_) {
+    return false;
+  }
+  return host === 'pricecharting.com' || host.endsWith('.pricecharting.com')
+      || host === 'tcgplayer.com'     || host.endsWith('.tcgplayer.com');
+}
+
 function fetchUrl(url) {
   return new Promise((resolve, reject) => {
+    if (!hostAllowed(url)) return reject(new Error('Host not allowed'));
     const req = https.get(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -44,7 +63,11 @@ function fetchUrl(url) {
       }
     }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        return fetchUrl(res.headers.location).then(resolve).catch(reject);
+        let next;
+        try { next = new URL(res.headers.location, url).href; }
+        catch (_) { return reject(new Error('Bad redirect location')); }
+        if (!hostAllowed(next)) return reject(new Error('Redirect host not allowed'));
+        return fetchUrl(next).then(resolve).catch(reject);
       }
       let body = '';
       res.on('data', chunk => body += chunk);
@@ -145,10 +168,14 @@ async function lookupFromUrl(url, grade) {
   try {
     const html = await fetchUrl(url);
     if (!html || html.length < 500) return null;
-    if (url.includes('pricecharting.com')) return parsePriceChartingHtml(html, grade);
+    // Dispatch on the real host, not a substring: a URL like
+    // "https://evil.test/pricecharting.com" must not be parsed as PriceCharting.
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch (_) { host = ''; }
+    if (host === 'pricecharting.com' || host.endsWith('.pricecharting.com')) return parsePriceChartingHtml(html, grade);
 
     // TCGPlayer — __NEXT_DATA__ JSON
-    if (url.includes('tcgplayer.com')) {
+    if (host === 'tcgplayer.com' || host.endsWith('.tcgplayer.com')) {
       const nextMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
       if (nextMatch) {
         try {

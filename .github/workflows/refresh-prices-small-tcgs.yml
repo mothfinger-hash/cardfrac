@@ -105,6 +105,9 @@ on:
           - 'false'
           - 'true'
 
+permissions:
+  contents: read
+
 jobs:
   refresh:
     runs-on: self-hosted

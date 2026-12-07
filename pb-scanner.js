@@ -2661,7 +2661,7 @@
                  Mark N Sold modal itself). -->
           <div style="display:flex;flex-direction:column;gap:8px">
             ${window._posSaleMode ? `
-              <button onclick="document.getElementById('scanPreviewSheet').remove();confirmScanMatch('${m.id}','${(m.name||'').replace(/'/g,"\\'")}')"
+              <button onclick="document.getElementById('scanPreviewSheet').remove();confirmScanMatch('${_escJsAttr(m.id)}','${_escJsAttr(m.name)}')"
                 style="width:100%;padding:14px;background:var(--copper);color:var(--surface);border:1px solid var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.82rem;font-weight:700;cursor:pointer;letter-spacing:.08em;transition:opacity .12s;box-shadow:0 0 18px var(--copper-glow)"
                 onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">
                 RECORD SALE
@@ -2678,13 +2678,13 @@
                     style="padding:0 12px;height:100%;border:none;background:transparent;color:var(--accent);font-size:1rem;font-weight:700;cursor:pointer;line-height:1"
                     aria-label="Increase quantity">+</button>
                 </div>
-                <button onclick="document.getElementById('scanPreviewSheet').remove();confirmScanMatch('${m.id}','${(m.name||'').replace(/'/g,"\\'")}')"
+                <button onclick="document.getElementById('scanPreviewSheet').remove();confirmScanMatch('${_escJsAttr(m.id)}','${_escJsAttr(m.name)}')"
                   style="flex:1;padding:11px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.74rem;font-weight:700;cursor:pointer;letter-spacing:.06em;transition:opacity .12s"
                   onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">
                   ADD TO COLLECTION
                 </button>
               </div>
-              <button onclick="document.getElementById('scanPreviewSheet').remove();openAddToWishlistModal({cardName:'${(m.name||'').replace(/'/g,"\\'")}',setName:'${(m.set_name||'').replace(/'/g,"\\'")}',cardNumber:'${m.card_number||''}',cardImageUrl:'${m.image_url||''}',rarity:'${m.rarity||''}'})"
+              <button onclick="document.getElementById('scanPreviewSheet').remove();openAddToWishlistModal({cardName:'${_escJsAttr(m.name)}',setName:'${_escJsAttr(m.set_name)}',cardNumber:'${_escJsAttr(m.card_number)}',cardImageUrl:'${_escJsAttr(m.image_url)}',rarity:'${_escJsAttr(m.rarity)}'})"
                 style="width:100%;padding:9px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;letter-spacing:.06em;transition:all .15s"
                 onmouseover="this.style.borderColor='var(--copper)';this.style.background='var(--copper-glow)'" onmouseout="this.style.borderColor='var(--copper-dim)';this.style.background='transparent'">
                 ADD TO WISHLIST
@@ -3248,7 +3248,7 @@
         if (!out) return;
         out.innerHTML = (data || []).map(m => {
           const setInfo = [m.set_name, m.card_number ? `#${m.card_number}` : '', m.rarity].filter(Boolean).join(' · ');
-          return `<div class="scan-match-card" onclick="confirmScanMatch('${m.id}','${(m.name||'').replace(/'/g,"\\'")}')">
+          return `<div class="scan-match-card" onclick="confirmScanMatch('${_escJsAttr(m.id)}','${_escJsAttr(m.name)}')">
             <img class="scan-match-thumb" src="${m.image_url||''}" alt="${m.name}" onerror="this.style.display='none'" loading="lazy" decoding="async">
             <div class="scan-match-info">
               <div class="scan-match-name">${m.name}</div>
@@ -4143,10 +4143,10 @@
         // Skip "XからXX進化" (evolves-from text): "ゴーストから進化"
         if (/から進化/.test(line)) continue;
         // Accept lines that contain kanji/kana and are reasonably sized
-        if (/[　-鿿぀-ヿ]/.test(line) && line.length >= 3 && line.length <= 35) {
+        if (/[　-鿿]/.test(line) && line.length >= 3 && line.length <= 35) {
           // Strip trailing ASCII noise that OCR appends (e.g. "メガゲンガー CX3500" → "メガゲンガー")
           // Preserve known name suffixes: "ex", "GX", "V", "VMAX", "VSTAR" handled by keeping whole line if short
-          const cjkPrefix = line.match(/^([　-鿿一-鿿぀-ヿ豈-﫿ｦ-ﾟ・ー～「」。、]+)/);
+          const cjkPrefix = line.match(/^([　-鿿豈-﫿ｦ-ﾟ・ー～「」。、]+)/);
           if (cjkPrefix && cjkPrefix[1].length >= 2) return cjkPrefix[1].trim();
           return line;
         }

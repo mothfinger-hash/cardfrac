@@ -53,6 +53,9 @@ on:
         required: false
         default: 'no'
 
+permissions:
+  contents: read
+
 jobs:
   enrich:
     runs-on: self-hosted
