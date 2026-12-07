@@ -52,6 +52,12 @@
   var _loading = false;
   var _submitting = false;
   var _booted = false;
+  // ── Phase 2 state ───────────────────────────────────────────────
+  var _view = 'play';     // 'play' | 'board'
+  var _recent = [];       // the user's recently resolved calls (won/lost/void)
+  var _board = [];        // leaderboard rows for the current season
+  var _my = null;         // the current user's leaderboard row (rank/points/record)
+  var _boardLoading = false;
 
   // ── tiny helpers ────────────────────────────────────────────────
   function el(id) { return document.getElementById(id); }
@@ -195,7 +201,52 @@
         'background-size:400% 100%;animation:pbciShimmer 1.4s ease infinite}',
       '@keyframes pbciShimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}',
       '@keyframes pbciPop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}',
-      '.pbci-pop{animation:pbciPop .4s ease}'
+      '.pbci-pop{animation:pbciPop .4s ease}',
+
+      // ── Phase 2: tabs / stats strip / recent results / leaderboard ──
+      '.pbci-tabs{display:flex;gap:6px;max-width:320px;margin:0 auto 22px;padding:5px;' +
+        'border:1px solid var(--surface2);border-radius:999px;background:var(--surface)}',
+      ".pbci-tab{flex:1;padding:9px 10px;border:none;border-radius:999px;background:transparent;" +
+        "cursor:pointer;color:var(--muted);font-family:'Orbitron',monospace;font-weight:700;" +
+        "font-size:12px;letter-spacing:.1em;transition:color .12s,background .12s}",
+      '.pbci-tab.sel{background:var(--accent);color:#04120e}',
+
+      '.pbci-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:22px}',
+      '.pbci-stat{padding:12px 8px;border:1px solid var(--surface2);background:var(--surface);' +
+        'border-radius:12px;text-align:center}',
+      ".pbci-stat b{display:block;font-family:'Orbitron',monospace;font-size:18px;font-weight:800;" +
+        'color:var(--text);line-height:1.1}',
+      '.pbci-stat small{display:block;margin-top:4px;font-size:10px;letter-spacing:.08em;' +
+        'color:var(--muted);text-transform:uppercase}',
+      '.pbci-stat.pos b{color:var(--green,#1ac7a0)}',
+      '.pbci-stat.neg b{color:var(--red,#ff6363)}',
+      '@media(max-width:420px){.pbci-stat b{font-size:16px}.pbci-stat small{font-size:9px}}',
+
+      '.pbci-reshead{margin:16px 0 8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;' +
+        'color:var(--muted);border-top:1px solid var(--surface2);padding-top:14px}',
+      '.pbci-res{font-size:11px;font-weight:800;letter-spacing:.08em;padding:3px 8px;' +
+        'border-radius:6px;display:inline-block}',
+      '.pbci-res.won{color:var(--green,#1ac7a0);background:rgba(26,199,160,.14)}',
+      '.pbci-res.lost{color:var(--red,#ff6363);background:rgba(255,99,99,.12)}',
+      '.pbci-res.void{color:var(--muted);background:var(--surface2)}',
+
+      '.pbci-lb{display:flex;flex-direction:column;gap:7px}',
+      '.pbci-lbrow{display:flex;align-items:center;gap:12px;padding:9px 12px;' +
+        'border:1px solid var(--surface2);background:var(--surface);border-radius:12px}',
+      '.pbci-lbrow.me{border-color:var(--accent);background:rgba(60,187,155,.10)}',
+      ".pbci-lbrank{flex:0 0 28px;text-align:center;font-family:'Orbitron',monospace;" +
+        'font-weight:800;font-size:15px;color:var(--muted)}',
+      '.pbci-lbrow.top .pbci-lbrank{color:var(--copper)}',
+      '.pbci-lbav{flex:0 0 auto;width:34px;height:34px;border-radius:50%;object-fit:cover;' +
+        'background:var(--surface2);border:1px solid var(--surface2)}',
+      '.pbci-lbname{flex:1;min-width:0;font-weight:700;font-size:13px;color:var(--text);' +
+        'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.pbci-lbname small{display:block;font-weight:400;font-size:10px;color:var(--muted);' +
+        'letter-spacing:.04em;margin-top:1px}',
+      ".pbci-lbpts{flex:0 0 auto;text-align:right;font-family:'Orbitron',monospace;" +
+        'font-weight:800;font-size:15px;color:var(--text)}',
+      ".pbci-lbpts small{display:block;font-family:'Space Mono',monospace;font-weight:400;" +
+        'font-size:10px;color:var(--muted);letter-spacing:.02em;margin-top:1px}'
     ].join('\n');
     var st = document.createElement('style');
     st.id = 'pb-callit-styles';
@@ -245,6 +296,45 @@
     });
   }
 
+  // Phase 2: the user's recently resolved calls (won/lost/void).
+  async function loadRecentResolved() {
+    try {
+      var res = await sb.from('card_calls')
+        .select('id,api_card_id,card_name,side,entry_price,resolved_price,status,points_awarded,resolved_at')
+        .in('status', ['won', 'lost', 'void'])
+        .order('resolved_at', { ascending: false })
+        .limit(8);
+      if (!res || res.error || !Array.isArray(res.data)) return [];
+      return res.data;
+    } catch (_) { return []; }
+  }
+
+  // Phase 2: season-scoped public leaderboard (aggregate view — rollups only).
+  async function loadLeaderboard(seasonStr) {
+    try {
+      var res = await sb.from('call_it_leaderboard')
+        .select('user_id,display_name,username,avatar_url,points,wins,losses,win_pct,rank')
+        .eq('season', seasonStr)
+        .order('rank', { ascending: true })
+        .limit(50);
+      if (!res || res.error || !Array.isArray(res.data)) return [];
+      return res.data;
+    } catch (_) { return []; }
+  }
+
+  // Phase 2: just this user's leaderboard row (so their rank shows even below
+  // the top 50). Null until they have a resolved call this season.
+  async function loadMyStats(seasonStr) {
+    try {
+      if (typeof currentUser === 'undefined' || !currentUser) return null;
+      var res = await sb.from('call_it_leaderboard')
+        .select('points,wins,losses,win_pct,rank')
+        .eq('season', seasonStr).eq('user_id', currentUser.id).maybeSingle();
+      if (!res || res.error) return null;
+      return res.data || null;
+    } catch (_) { return null; }
+  }
+
   // ── derived ─────────────────────────────────────────────────────
   function openIdSet() {
     var s = {};
@@ -271,14 +361,86 @@
             'Points, not payouts — bragging rights only.</p>' +
           '<span class="pbci-season">SEASON ' + esc(season()) + '</span>' +
         '</header>' +
-        '<section class="pbci-stage" id="pbciStage"></section>' +
-        '<section class="pbci-open">' +
-          '<h2>Your open calls <span class="c" id="pbciOpenCount"></span></h2>' +
-          '<div class="pbci-calls" id="pbciCalls"></div>' +
-        '</section>' +
+        '<div class="pbci-tabs">' +
+          '<button type="button" class="pbci-tab' + (_view === 'play' ? ' sel' : '') +
+            '" onclick="PBCallIt._tab(\'play\')">PLAY</button>' +
+          '<button type="button" class="pbci-tab' + (_view === 'board' ? ' sel' : '') +
+            '" onclick="PBCallIt._tab(\'board\')">LEADERBOARD</button>' +
+        '</div>' +
+        '<div id="pbciView"></div>' +
       '</div>';
+    renderView();
+  }
+
+  function renderView() {
+    var host = el('pbciView');
+    if (!host) return;
+    if (_view === 'board') {
+      host.innerHTML = '<section class="pbci-lb" id="pbciBoard"></section>';
+      renderBoard();
+      return;
+    }
+    host.innerHTML =
+      '<div id="pbciStatsStrip"></div>' +
+      '<section class="pbci-stage" id="pbciStage"></section>' +
+      '<section class="pbci-open">' +
+        '<h2>Your calls <span class="c" id="pbciOpenCount"></span></h2>' +
+        '<div class="pbci-calls" id="pbciCalls"></div>' +
+      '</section>';
+    renderStatsStrip();
     renderStage();
     renderOpen();
+  }
+
+  // Your season rollup (shown on PLAY once you have a resolved call).
+  function renderStatsStrip() {
+    var host = el('pbciStatsStrip');
+    if (!host) return;
+    var m = _my;
+    if (!m || (!m.wins && !m.losses)) { host.innerHTML = ''; return; }
+    var pts = m.points || 0;
+    var ptsCls = pts > 0 ? ' pos' : (pts < 0 ? ' neg' : '');
+    host.innerHTML =
+      '<div class="pbci-strip">' +
+        '<div class="pbci-stat"><b>#' + (m.rank || '—') + '</b><small>Season rank</small></div>' +
+        '<div class="pbci-stat' + ptsCls + '"><b>' + (pts > 0 ? '+' : '') + pts + '</b><small>Points</small></div>' +
+        '<div class="pbci-stat"><b>' + (m.wins || 0) + '–' + (m.losses || 0) + '</b><small>Record</small></div>' +
+        '<div class="pbci-stat"><b>' + (m.win_pct != null ? m.win_pct + '%' : '—') + '</b><small>Win rate</small></div>' +
+      '</div>';
+  }
+
+  // Season-scoped leaderboard (current season).
+  function renderBoard() {
+    var host = el('pbciBoard');
+    if (!host) return;
+    if (_boardLoading) { host.innerHTML = '<div class="pbci-skeleton" style="height:220px"></div>'; return; }
+    if (!_board.length) {
+      host.innerHTML =
+        '<div class="pbci-empty">' +
+          '<img src="' + SPRITES + 'moth-sleep.webp" alt="" onerror="this.style.display=\'none\'">' +
+          '<div>No ranked callers yet this season. Lock some calls — once they resolve after 7 days, ' +
+          'the board fills in.</div>' +
+        '</div>';
+      return;
+    }
+    var myId = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : null;
+    host.innerHTML = _board.map(function (r) {
+      var me = myId && r.user_id === myId;
+      var top = (r.rank || 99) <= 3;
+      var name = r.display_name || r.username || 'Caller';
+      var pts = r.points || 0;
+      return '<div class="pbci-lbrow' + (me ? ' me' : '') + (top ? ' top' : '') + '">' +
+        '<div class="pbci-lbrank">' + r.rank + '</div>' +
+        (r.avatar_url
+          ? '<img class="pbci-lbav" src="' + esc(r.avatar_url) + '" alt="" onerror="this.style.visibility=\'hidden\'">'
+          : '<div class="pbci-lbav"></div>') +
+        '<div class="pbci-lbname">' + esc(name) +
+          '<small>' + (me ? 'you · ' : '') + (r.wins || 0) + 'W · ' + (r.losses || 0) + 'L</small>' +
+        '</div>' +
+        '<div class="pbci-lbpts">' + (pts > 0 ? '+' : '') + pts +
+          '<small>' + (r.win_pct != null ? r.win_pct + '% win' : '') + '</small></div>' +
+      '</div>';
+    }).join('');
   }
 
   function renderStage() {
@@ -357,34 +519,64 @@
     if (!wrap) return;
     if (cnt) cnt.textContent = _open.length ? '(' + _open.length + ')' : '';
 
-    if (!_open.length) {
+    var html = '';
+
+    if (_open.length) {
+      html += _open.map(function (c) {
+        var d = daysLeft(c.resolve_at);
+        var bull = c.side === 'bull';
+        return '<div class="pbci-call">' +
+          '<img src="" alt="" data-cid="' + esc(c.api_card_id) + '" onerror="this.style.visibility=\'hidden\'">' +
+          '<div class="cc">' +
+            '<div class="cn">' + esc(c.card_name || c.api_card_id) + '</div>' +
+            '<div class="cm">' +
+              '<span class="pbci-sidebadge ' + (bull ? 'bull' : 'bear') + '">' +
+                (bull ? 'BULL' : 'BEAR') + '</span> ' +
+              'entry ' + money(c.entry_price) + ' · ' + (c.points_stake || 0) + ' pts' +
+            '</div>' +
+          '</div>' +
+          '<div class="cr">' +
+            '<div class="d">' + (d === 0 ? 'Resolving' : d + 'd') + '</div>' +
+            '<div class="s pbci-locked">✓ LOCKED</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    if (_recent.length) {
+      html += '<div class="pbci-reshead">Recent results</div>';
+      html += _recent.map(function (c) {
+        var bull = c.side === 'bull';
+        var r = c.status;   // 'won' | 'lost' | 'void'
+        var pa = c.points_awarded || 0;
+        return '<div class="pbci-call">' +
+          '<img src="" alt="" data-cid="' + esc(c.api_card_id) + '" onerror="this.style.visibility=\'hidden\'">' +
+          '<div class="cc">' +
+            '<div class="cn">' + esc(c.card_name || c.api_card_id) + '</div>' +
+            '<div class="cm">' +
+              '<span class="pbci-sidebadge ' + (bull ? 'bull' : 'bear') + '">' +
+                (bull ? 'BULL' : 'BEAR') + '</span> ' +
+              money(c.entry_price) + ' &rarr; ' + money(c.resolved_price) +
+            '</div>' +
+          '</div>' +
+          '<div class="cr">' +
+            '<div class="pbci-res ' + r + '">' +
+              (r === 'won' ? 'WON' : r === 'lost' ? 'LOST' : 'VOID') + '</div>' +
+            '<div class="s">' + (pa > 0 ? '+' + pa : pa) + ' pts</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    if (!html) {
       wrap.innerHTML =
         '<div class="pbci-empty">' +
           '<img src="' + SPRITES + 'moth-point.webp" alt="" onerror="this.style.display=\'none\'">' +
-          '<div>No open calls yet — make your first prediction above.</div>' +
+          '<div>No calls yet — make your first prediction above.</div>' +
         '</div>';
       return;
     }
-
-    wrap.innerHTML = _open.map(function (c) {
-      var d = daysLeft(c.resolve_at);
-      var bull = c.side === 'bull';
-      return '<div class="pbci-call">' +
-        '<img src="" alt="" data-cid="' + esc(c.api_card_id) + '" onerror="this.style.visibility=\'hidden\'">' +
-        '<div class="cc">' +
-          '<div class="cn">' + esc(c.card_name || c.api_card_id) + '</div>' +
-          '<div class="cm">' +
-            '<span class="pbci-sidebadge ' + (bull ? 'bull' : 'bear') + '">' +
-              (bull ? 'BULL' : 'BEAR') + '</span> ' +
-            'entry ' + money(c.entry_price) + ' · ' + (c.points_stake || 0) + ' pts' +
-          '</div>' +
-        '</div>' +
-        '<div class="cr">' +
-          '<div class="d">' + (d === 0 ? 'Resolving' : d + 'd') + '</div>' +
-          '<div class="s pbci-locked">✓ LOCKED</div>' +
-        '</div>' +
-      '</div>';
-    }).join('');
+    wrap.innerHTML = html;
 
     // Fill thumbnails from the featured pool when we have the image handy
     // (avoids an extra catalog round-trip for Phase 1). Cards not in the
@@ -413,6 +605,22 @@
     _qi = (_qi + 1) % _queue.length;
     _side = null;
     renderStage();
+  }
+
+  function tab(v) {
+    _view = (v === 'board') ? 'board' : 'play';
+    if (typeof _pbHaptic === 'function') _pbHaptic('light');
+    render();
+    // Lazy-load the board the first time it is opened.
+    if (_view === 'board' && !_board.length && !_boardLoading) {
+      _boardLoading = true;
+      renderBoard();
+      loadLeaderboard(season()).then(function (rows) {
+        _board = rows || [];
+        _boardLoading = false;
+        if (_view === 'board') renderBoard();
+      });
+    }
   }
 
   async function lock() {
@@ -488,9 +696,13 @@
     _side = null;
     render();
 
-    var results = await Promise.all([loadMovers(), loadOpenCalls()]);
+    var results = await Promise.all([
+      loadMovers(), loadOpenCalls(), loadRecentResolved(), loadMyStats(season())
+    ]);
     var movers = results[0] || [];
     _open = results[1] || [];
+    _recent = results[2] || [];
+    _my = results[3] || null;
     rebuildQueue(movers);
     _loading = false;
     _booted = true;
@@ -502,6 +714,7 @@
     _side: pickSide,
     _conv: pickConv,
     _skip: skip,
-    _lock: lock
+    _lock: lock,
+    _tab: tab
   };
 })();
