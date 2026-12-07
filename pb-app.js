@@ -24428,6 +24428,7 @@ function _loadAdmin(){
         +   '<div><span style="color:var(--text);font-weight:700">' + activeListings + '</span> active listing' + (activeListings === 1 ? '' : 's') + '</div>'
         +   (rating > 0 ? '<div><span style="color:var(--gold)">★</span> <span style="color:var(--text);font-weight:700">' + rating.toFixed(1) + '</span></div>' : '')
         +   '<div id="profileContribStat_' + sellerId + '" style="display:none"></div>'
+        +   '<div id="profileCallItStat_' + sellerId + '" style="display:none"></div>'
         + '</div>'
         + (isVS && effectiveBio
             ? '<div style="font-size:.78rem;color:var(--text);line-height:1.5;margin-bottom:10px;padding:10px 12px;background:var(--surface2);border-radius:var(--r-sm,6px)">' + _escHtml(effectiveBio) + '</div>'
@@ -24448,6 +24449,7 @@ function _loadAdmin(){
       // Catalog photo contribution stat. Async-loaded so it doesn't
       // block the modal paint. Hidden until we know the count is > 0.
       setTimeout(function() { _fillProfileContribStat(sellerId); }, 0);
+      setTimeout(function() { _fillProfileCallItStat(sellerId); }, 0);
     }
 
     // Counts approved catalog image contributions for a user and
@@ -24478,6 +24480,37 @@ function _loadAdmin(){
           + '</div>';
       } catch (e) {
         console.warn('[profile contrib stat] failed:', e);
+      }
+    }
+
+    // Call It (prediction game) season standing. Same async, hidden-until-
+    // present pattern as the contribution stat above. Reads the PUBLIC
+    // aggregate leaderboard view (rollups only — never a raw card_calls row,
+    // which stays private under own-row RLS), so any viewer can see any
+    // user's rank. No row (no resolved calls this season) => stays hidden.
+    // Season string must match SQL call_it_season(): YYYY-QN.
+    async function _fillProfileCallItStat(sellerId) {
+      try {
+        const slot = document.getElementById('profileCallItStat_' + sellerId);
+        if (!slot) return;
+        const now = new Date();
+        const seasonStr = now.getFullYear() + '-Q' + (Math.floor(now.getMonth() / 3) + 1);
+        const r = await sb.from('call_it_leaderboard')
+          .select('rank,wins,losses')
+          .eq('season', seasonStr)
+          .eq('user_id', sellerId)
+          .maybeSingle();
+        if (!r || r.error || !r.data) return; // stay hidden
+        const rank = r.data.rank || 0;
+        if (!rank) return;
+        slot.style.display = '';
+        slot.innerHTML = ''
+          + '<div title="Call It — season ' + seasonStr + ' standing">'
+          +   'Call It <span style="color:var(--accent);font-weight:700">#' + rank + '</span>'
+          +   ' · ' + (r.data.wins || 0) + '-' + (r.data.losses || 0)
+          + '</div>';
+      } catch (e) {
+        console.warn('[profile call-it stat] failed:', e);
       }
     }
 
