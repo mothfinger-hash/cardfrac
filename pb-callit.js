@@ -58,6 +58,7 @@
   var _board = [];        // leaderboard rows for the current season
   var _my = null;         // the current user's leaderboard row (rank/points/record)
   var _boardLoading = false;
+  var _resultBanner = null; // one-shot win/loss reaction for newly-resolved calls
 
   // ── tiny helpers ────────────────────────────────────────────────
   function el(id) { return document.getElementById(id); }
@@ -94,6 +95,31 @@
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
   var ARROW_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
+
+  // ── mascot reactions ────────────────────────────────────────────
+  // Selection reactions: the stage mascot + prompt react to the call being
+  // composed. Pose + line depend on BOTH side (bull/bear) and conviction
+  // (Hunch/Confident/All-in), so picking different options feels different.
+  // All poses below exist in /sprites/ (moth-<pose>.webp).
+  var REACT = {
+    bull: [
+      { pose: 'point',     line: 'A hunch it climbs? Noted.' },
+      { pose: 'point',     line: 'Confident it rises — I see it too.' },
+      { pose: 'celebrate', line: 'All-in on the moon. Bold.' }
+    ],
+    bear: [
+      { pose: 'confused',   line: 'A hunch it dips? Interesting.' },
+      { pose: 'suspicious', line: 'Fading the move. Respect.' },
+      { pose: 'suspicious', line: 'All-in on the fall. Ice cold.' }
+    ]
+  };
+  function reactionFor(side, conv) {
+    if (side !== 'bull' && side !== 'bear') {
+      return { pose: 'inspect', line: LINES[Math.floor(Math.random() * LINES.length)] };
+    }
+    var i = Math.min(Math.max(conv | 0, 1), 3) - 1;
+    return REACT[side][i];
+  }
 
   // ── styles ──────────────────────────────────────────────────────
   function injectStyles() {
@@ -246,7 +272,22 @@
       ".pbci-lbpts{flex:0 0 auto;text-align:right;font-family:'Orbitron',monospace;" +
         'font-weight:800;font-size:15px;color:var(--text)}',
       ".pbci-lbpts small{display:block;font-family:'Space Mono',monospace;font-weight:400;" +
-        'font-size:10px;color:var(--muted);letter-spacing:.02em;margin-top:1px}'
+        'font-size:10px;color:var(--muted);letter-spacing:.02em;margin-top:1px}',
+
+      // ── Phase 2.1: win/loss result banner + free-loss tag ──
+      '.pbci-result{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:18px;' +
+        'border:1px solid var(--surface2);background:var(--surface);border-radius:14px;' +
+        'position:relative;animation:pbciPop .4s ease}',
+      '.pbci-result.win{border-color:rgba(26,199,160,.5);background:rgba(26,199,160,.08)}',
+      '.pbci-result.loss{border-color:rgba(255,99,99,.45);background:rgba(255,99,99,.07)}',
+      '.pbci-result-m{width:52px;height:52px;object-fit:contain;flex:0 0 auto}',
+      '.pbci-result-tx{flex:1;min-width:0}',
+      ".pbci-result-tx b{display:block;font-family:'Orbitron',monospace;font-size:14px;" +
+        'color:var(--text);line-height:1.2}',
+      '.pbci-result-tx span{display:block;font-size:12px;color:var(--muted);margin-top:3px}',
+      '.pbci-result-x{position:absolute;top:6px;right:9px;background:none;border:none;' +
+        'color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 2px}',
+      '.pbci-free{color:var(--accent);font-weight:700;letter-spacing:.08em}'
     ].join('\n');
     var st = document.createElement('style');
     st.id = 'pb-callit-styles';
@@ -335,6 +376,67 @@
     } catch (_) { return null; }
   }
 
+  // ── win/loss reaction (newly-resolved calls since last visit) ────
+  var SEEN_KEY = 'pb_callit_seen_resolved';
+  function newlyResolved() {
+    var last = '';
+    try { last = localStorage.getItem(SEEN_KEY) || ''; } catch (_) {}
+    return _recent.filter(function (c) {
+      return c.resolved_at && String(c.resolved_at) > last;
+    });
+  }
+  function markResolvedSeen() {
+    try {
+      var max = '';
+      _recent.forEach(function (c) {
+        if (c.resolved_at && String(c.resolved_at) > max) max = String(c.resolved_at);
+      });
+      if (max) localStorage.setItem(SEEN_KEY, max);
+    } catch (_) {}
+  }
+  // Build the one-shot reaction from the batch of newly-resolved calls.
+  // Pose varies with the outcome so wins and losses feel different, and
+  // a weekly freebie (forgiven loss) gets its own relieved beat.
+  function buildResultReaction() {
+    var news = newlyResolved();
+    if (!news.length) return null;
+    var net = 0, wins = 0, losses = 0, voids = 0, freebies = 0, best = 0;
+    news.forEach(function (c) {
+      var pa = Number(c.points_awarded) || 0;
+      net += pa;
+      if (c.status === 'won') { wins++; if (pa > best) best = pa; }
+      else if (c.status === 'lost') { losses++; if (pa === 0) freebies++; }
+      else voids++;
+    });
+    if (wins && net > 0) {
+      return {
+        tone: 'win',
+        pose: best >= 300 ? 'rare-pull' : (wins > 1 ? 'celebrate' : 'reward'),
+        head: wins > 1 ? ('You called ' + wins + ' right!') : 'You called it!',
+        sub: '+' + net + ' pts' + (losses ? ' · ' + losses + ' miss' + (losses > 1 ? 'es' : '') : '')
+      };
+    }
+    if (net < 0) {
+      var lossPoses = ['crying', 'frustrated', 'embarrassed'];
+      return {
+        tone: 'loss',
+        pose: lossPoses[Math.min(Math.max(losses, 1), lossPoses.length) - 1] || 'frustrated',
+        head: 'The market fought back.',
+        sub: net + ' pts' + (freebies ? ' · ' + freebies + ' freebie used' : '')
+      };
+    }
+    // net is zero: a saved freebie, a pure-void batch, or wins and losses that cancel.
+    if (freebies) {
+      return { tone: 'neutral', pose: 'embarrassed', head: 'Saved by your free loss.',
+               sub: '0 pts — weekly freebie used' };
+    }
+    if (voids && !wins && !losses) {
+      return { tone: 'neutral', pose: 'confused', head: 'No read this time.',
+               sub: 'Prices held — no points moved' };
+    }
+    return { tone: 'neutral', pose: 'inspect', head: 'Called it even.', sub: '0 pts' };
+  }
+
   // ── derived ─────────────────────────────────────────────────────
   function openIdSet() {
     var s = {};
@@ -380,7 +482,18 @@
       renderBoard();
       return;
     }
+    var rr = _resultBanner;
+    _resultBanner = null;   // one-shot: show on the first PLAY render after open()
     host.innerHTML =
+      (rr
+        ? '<div class="pbci-result ' + rr.tone + '" id="pbciResult">' +
+            spriteImg(rr.pose, 'pbci-result-m') +
+            '<div class="pbci-result-tx"><b>' + esc(rr.head) + '</b>' +
+              '<span>' + esc(rr.sub) + '</span></div>' +
+            '<button type="button" class="pbci-result-x" onclick="PBCallIt._seenResult()" ' +
+              'aria-label="Dismiss">&times;</button>' +
+          '</div>'
+        : '') +
       '<div id="pbciStatsStrip"></div>' +
       '<section class="pbci-stage" id="pbciStage"></section>' +
       '<section class="pbci-open">' +
@@ -464,7 +577,8 @@
     }
 
     var up = card.direction === 'up';
-    var line = LINES[Math.floor(Math.random() * LINES.length)];
+    var react = reactionFor(_side, _conv);
+    var line = react.line;
     var stake = STAKES.find(function (s) { return s.conv === _conv; }) || STAKES[0];
 
     stage.innerHTML =
@@ -510,7 +624,7 @@
           '<button type="button" class="pbci-skip" onclick="PBCallIt._skip()">Skip this card ›</button>' +
         '</div>' +
       '</div>' +
-      spriteImg('inspect', 'pbci-mascot');
+      spriteImg(react.pose, 'pbci-mascot' + (_side ? ' pbci-pop' : ''));
   }
 
   function renderOpen() {
@@ -562,7 +676,8 @@
           '<div class="cr">' +
             '<div class="pbci-res ' + r + '">' +
               (r === 'won' ? 'WON' : r === 'lost' ? 'LOST' : 'VOID') + '</div>' +
-            '<div class="s">' + (pa > 0 ? '+' + pa : pa) + ' pts</div>' +
+            '<div class="s' + (r === 'lost' && pa === 0 ? ' pbci-free' : '') + '">' +
+              (r === 'lost' && pa === 0 ? 'FREE' : (pa > 0 ? '+' + pa : pa) + ' pts') + '</div>' +
           '</div>' +
         '</div>';
       }).join('');
@@ -605,6 +720,10 @@
     _qi = (_qi + 1) % _queue.length;
     _side = null;
     renderStage();
+  }
+  function seenResult() {
+    var b = el('pbciResult');
+    if (b && b.parentNode) b.parentNode.removeChild(b);
   }
 
   function tab(v) {
@@ -703,6 +822,8 @@
     _open = results[1] || [];
     _recent = results[2] || [];
     _my = results[3] || null;
+    _resultBanner = buildResultReaction();   // one-shot win/loss reaction
+    markResolvedSeen();                       // mark this batch seen (once per batch)
     rebuildQueue(movers);
     _loading = false;
     _booted = true;
@@ -715,6 +836,7 @@
     _conv: pickConv,
     _skip: skip,
     _lock: lock,
-    _tab: tab
+    _tab: tab,
+    _seenResult: seenResult
   };
 })();
