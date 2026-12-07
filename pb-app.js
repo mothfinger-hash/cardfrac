@@ -1882,9 +1882,9 @@ function _loadAdmin(){
           errorEl.style.color = 'var(--muted)';
           const _native = (typeof _isNativeApp === 'function') && _isNativeApp();
           errorEl.innerHTML = _native
-            ? ('We emailed <strong>' + email + '</strong> a sign-in code. '
+            ? ('We emailed <strong>' + _escHtml(email) + '</strong> a sign-in code. '
                + 'Enter it below. Check spam if it is not there in a minute.')
-            : ('We emailed <strong>' + email + '</strong> a login link and a sign-in code. '
+            : ('We emailed <strong>' + _escHtml(email) + '</strong> a login link and a sign-in code. '
                + 'Tap the link, or enter the code below. Check spam if it is not there in a minute.');
         }
         const codeEl = document.getElementById('loginOtpCode');
@@ -9740,7 +9740,7 @@ function _loadAdmin(){
         }
 
         if (!profile) {
-          el.innerHTML = `<div style="text-align:center;padding:60px;color:var(--muted)">Binder not found.<br><span style="font-size:.7rem;color:var(--muted)">Looking for: "${usernameOrId}"</span></div>`;
+          el.innerHTML = `<div style="text-align:center;padding:60px;color:var(--muted)">Binder not found.<br><span style="font-size:.7rem;color:var(--muted)">Looking for: "${_escHtml(usernameOrId)}"</span></div>`;
           return;
         }
 
@@ -11390,7 +11390,7 @@ function _loadAdmin(){
         } catch (_) { /* best effort */ }
       } catch (e) {
         console.error('[order-messages] load failed:', e);
-        host.innerHTML = '<div style="color:var(--red);font-size:.78rem;text-align:center;padding:18px 0">Failed to load thread: ' + (e.message || '') + '</div>';
+        host.innerHTML = '<div style="color:var(--red);font-size:.78rem;text-align:center;padding:18px 0">Failed to load thread: ' + _escHtml(e.message || '') + '</div>';
       }
     }
 
@@ -15565,6 +15565,8 @@ function _loadAdmin(){
     function addPhoto() {
       const url = document.getElementById('photoUrl').value;
       if (!url) return;
+      // Only allow web image URLs — stops a javascript:/data: URL reaching img.src.
+      if (!/^https?:\/\//i.test(url)) { showToast('Enter a valid http(s) image URL'); return; }
       const photos = document.getElementById('photoPreview');
       const img = document.createElement('img');
       img.src = url;
@@ -23523,11 +23525,13 @@ function _loadAdmin(){
     // entity so it can't close the surrounding attribute).
     function _escJsAttr(s) {
       if (s === null || s === undefined) return '';
-      return String(s)
-        .replace(/&/g, '&amp;')
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/"/g, '&quot;');
+      // Single-pass map: escapes & and " in one scan with no later step
+      // re-introducing them (keeps CodeQL's incomplete-html-attribute analysis
+      // satisfied). Covers the HTML-attribute layer (& < > ") and the
+      // single-quoted JS-string layer (' \) at once.
+      return String(s).replace(/[&<>"'\\]/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": "\\'", '\\': '\\\\' }[c];
+      });
     }
 
     async function adminToggleBetaHistory(testerId) {
@@ -26216,7 +26220,7 @@ function _loadAdmin(){
       var myPfp = localStorage.getItem('pathbinder_avatar_pfp_v1') || '';
       var myAvEl = myPfp
         ? `<div style="width:26px;height:26px;overflow:hidden;border:1.5px solid var(--accent);flex-shrink:0;background:var(--surface2)"><img src="${myPfp}" style="width:100%;height:100%;object-fit:cover;object-position:top;image-rendering:pixelated" / loading="lazy" decoding="async"></div>`
-        : `<div style="width:26px;height:26px;border:1.5px solid var(--accent);background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:700;flex-shrink:0;color:var(--surface)">${myName[0]||'?'}</div>`;
+        : `<div style="width:26px;height:26px;border:1.5px solid var(--accent);background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:700;flex-shrink:0;color:var(--surface)">${_escHtml(myName[0]||'?')}</div>`;
       var bHasJoined = !!(role === 'a' ? _ftSession.bJoined : true);
       var statusMsg = (_ftLocked.A && _ftLocked.B)
         ? 'Both sides locked — analyzing…'
@@ -26233,9 +26237,9 @@ function _loadAdmin(){
         '<div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px">' +
           '<div>' +
             '<div style="font-size:.65rem;font-weight:700;letter-spacing:.12em;color:var(--muted);margin-bottom:4px">LIVE TRADE SESSION</div>' +
-            '<div style="font-size:1.6rem;font-weight:700;letter-spacing:.2em;color:var(--accent);font-family:monospace;line-height:1">' + id + '</div>' +
+            '<div style="font-size:1.6rem;font-weight:700;letter-spacing:.2em;color:var(--accent);font-family:monospace;line-height:1">' + _escHtml(id) + '</div>' +
             '<div style="display:flex;align-items:center;gap:7px;margin-top:7px">' + myAvEl +
-              '<span style="font-size:.78rem;color:var(--text);font-weight:600">' + myName + '</span>' +
+              '<span style="font-size:.78rem;color:var(--text);font-weight:600">' + _escHtml(myName) + '</span>' +
               '<span style="font-size:.65rem;color:var(--muted)">(you)</span>' +
             '</div>' +
             // Partner row — name + follow heart when they're an
@@ -26249,13 +26253,13 @@ function _loadAdmin(){
               var following = !!(window._followingIds && window._followingIds.has(theirUid));
               var heart = following ? '♥' : '♡';
               return '<div style="display:flex;align-items:center;gap:7px;margin-top:5px">' +
-                '<span style="font-size:.78rem;color:var(--text);font-weight:600;cursor:pointer" onclick="openSellerProfile(\'' + theirUid + '\')">' + theirName + '</span>' +
-                '<button onclick="_ftToggleFollow(\'' + theirUid + '\')" title="' + (following ? 'Unfollow' : 'Follow') + '"' +
+                '<span style="font-size:.78rem;color:var(--text);font-weight:600;cursor:pointer" onclick="openSellerProfile(\'' + _escJsAttr(theirUid) + '\')">' + _escHtml(theirName) + '</span>' +
+                '<button onclick="_ftToggleFollow(\'' + _escJsAttr(theirUid) + '\')" title="' + (following ? 'Unfollow' : 'Follow') + '"' +
                   ' style="background:none;border:none;color:var(--copper);font-size:1rem;cursor:pointer;line-height:1;padding:0 2px;font-weight:' + (following ? '900' : '400') + '">' + heart + '</button>' +
               '</div>';
             })() +
-            '<div style="font-size:.72rem;color:var(--muted);margin-top:4px">' + statusMsg + '</div>' +
-            (role === 'b' ? '<div style="font-size:.68rem;color:var(--muted);margin-top:2px">' + nameA + '\'s side is read-only on your screen</div>' : '') +
+            '<div style="font-size:.72rem;color:var(--muted);margin-top:4px">' + _escHtml(statusMsg) + '</div>' +
+            (role === 'b' ? '<div style="font-size:.68rem;color:var(--muted);margin-top:2px">' + _escHtml(nameA) + '\'s side is read-only on your screen</div>' : '') +
           '</div>' +
           (role === 'a' ?
             '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
@@ -27950,20 +27954,15 @@ function _loadAdmin(){
     // backslash so they survive HTML decoding into a valid JS escape.
     function _escJsAttr(str) {
       if (str === null || str === undefined) return '';
-      // Order matters:
-      // 1. Ampersands FIRST, before we introduce the &quot; entity below,
-      //    so a literal & in the input becomes &amp; without us then
-      //    double-encoding our own &quot; into &amp;quot;.
-      // 2. Backslash next so we don't re-escape escapes we add below.
-      // 3. Apostrophes become JS-escaped (\'), surviving HTML decoding
-      //    into a valid escape inside the single-quoted JS string.
-      // 4. Double quotes become HTML entities so they don't close the
-      //    surrounding double-quoted HTML attribute.
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/"/g, '&quot;');
+      // Single-pass map (equivalent to the old ordered chain, minus the FP).
+      // Each source char is matched once and its replacement is NOT re-scanned,
+      // so "->&quot; can't be double-encoded and the final step never
+      // re-introduces a bare & — which is what CodeQL's incomplete-html-
+      // attribute rule flags on a multi-step chain. Escapes the HTML-attribute
+      // layer (& < > ") and the single-quoted JS-string layer (' \) at once.
+      return String(str).replace(/[&<>"'\\]/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": "\\'", '\\': '\\\\' }[c];
+      });
     }
 
     // ── Self-healing binder image fallback ──────────────────────────────────

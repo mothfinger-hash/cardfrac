@@ -852,7 +852,7 @@ function _pbInjectAdminMarkup(){
         renderAdminUserResults(data || []);
       } catch (e) {
         console.error('[admin-user-search] failed:', e);
-        host.innerHTML = '<div style="color:var(--red);font-size:.78rem">Search failed: ' + (e.message || '') + '</div>';
+        host.innerHTML = '<div style="color:var(--red);font-size:.78rem">Search failed: ' + _escHtml(e.message || '') + '</div>';
       }
     }
 

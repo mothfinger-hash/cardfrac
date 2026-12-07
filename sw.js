@@ -608,14 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v695';
-
-// Exact host or subdomain match, never a bare substring: neither
-// "evil-pricecharting.com" nor "pricecharting.com.attacker.test" may match
-// "pricecharting.com". Used by the fetch handler's cache-bypass allowlist.
-function _pbHostMatch(host, base) {
-  return host === base || host.endsWith('.' + base);
-}
+const CACHE = 'pathbinder-v696';
 
 const PRECACHE = [
   '/offline.html',
