@@ -1209,6 +1209,10 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           <span class="nav-tab-ico"><img src="icons/trade_analyzer.svg" alt="" aria-hidden="true"></span>
           <span class="nav-tab-lbl">Trade Analyzer</span>
         </button>
+        <button class="nav-tab" data-page="callIt" data-label="Call It" onclick="showPage('callIt');setMobileNav('callIt')">
+          <span class="nav-tab-ico"><img src="icons/call_it.svg" alt="" aria-hidden="true"></span>
+          <span class="nav-tab-lbl">Call It</span>
+        </button>
       </div>
       <div class="nav-group-label">Account</div>
       <div class="nav-tabs">
@@ -4023,6 +4027,9 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   </div>
 
   <!-- ── SETS COMPLETION TRACKER ────────────────────────────────────────── -->
+  <!-- Call It (market-prediction game) — content rendered by pb-callit.js -->
+  <div id="callItPage" class="page"></div>
+
   <div id="setsPage" class="page">
     <!-- Page-level artwork is now painted on body[data-page-bg="sets"]
          (see CSS, stamped from showPage('sets')) so it spans the full
@@ -4754,6 +4761,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     {id:'sets',      label:'Sets',   img:'icons/sets.svg',          sub:'Track completion'},
     {id:'browse',    label:'Market', img:'icons/marketplace.svg',   sub:'Buy & sell'},
     {id:'fairTrade', label:'Trade',  img:'icons/trade_analyzer.svg',sub:'Analyze a trade'},
+    {id:'callIt',    label:'Call It',img:'icons/call_it.svg',       sub:'Predict the market'},
     {id:'account',   label:'Account',img:'icons/dashboard.svg',     sub:'Dashboard & tools'}
   ];
 

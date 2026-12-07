@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v698';
+const CACHE = 'pathbinder-v699';
 
 const PRECACHE = [
   '/offline.html',
@@ -640,6 +640,20 @@ const PRECACHE = [
   // Square-style grid of active listings. Only loads when the user
   // activates the My Store tab.
   '/pb-store.js',
+  // /pb-mastery.js — lazy-loaded "Set Mastered" celebration + flex card.
+  // Loads the first time a set detail opens. Precached so the first
+  // completion of a return visit fires instantly.
+  '/pb-mastery.js',
+  // /pb-callit.js — lazy-loaded "Call It" market-prediction game. Loads the
+  // first time the Call It page opens. Precached so repeat visits are instant.
+  '/pb-callit.js',
+  // Mascot sprites for the Set Mastered moment (celebrate pose) + Call It
+  // (moth analyst: inspect idle, point empty-state). Other poses in /sprites/
+  // cache on first use via the generic image handler.
+  '/sprites/duffalo-celebrate.webp',
+  '/sprites/moth-celebrate.webp',
+  '/sprites/moth-inspect.webp',
+  '/sprites/moth-point.webp',
   'https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap'
 ];
 

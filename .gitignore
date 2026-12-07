@@ -29,3 +29,7 @@ embed_failures_*.json
 
 # badge source archive (keep out of the repo; webps live in badges/)
 pathbinder_final_8_badges.zip
+
+# Mascot source art pack (editable source: png/sheets/webp). The app loads the
+# optimized runtime set from /sprites/ — this ~10MB source stays local only.
+/PathBinder-Chibi-Sprites/

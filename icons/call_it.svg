@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <style>
+      .cls-1 { fill: #ca7d3f; }
+      .cls-2 { fill: #3cbb9b; }
+    </style>
+  </defs>
+  <!-- candle 1 (teal, up) -->
+  <rect class="cls-2" x="4.4" y="3" width="1.4" height="18" rx="0.7"/>
+  <rect class="cls-2" x="2.5" y="7" width="5.2" height="8" rx="1.3"/>
+  <!-- candle 2 (copper, the call) -->
+  <rect class="cls-1" x="11.3" y="1.5" width="1.4" height="21" rx="0.7"/>
+  <rect class="cls-1" x="9.4" y="9" width="5.2" height="9" rx="1.3"/>
+  <!-- candle 3 (teal, up) -->
+  <rect class="cls-2" x="18.2" y="4" width="1.4" height="16" rx="0.7"/>
+  <rect class="cls-2" x="16.3" y="6.5" width="5.2" height="7.5" rx="1.3"/>
+</svg>
