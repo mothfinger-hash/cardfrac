@@ -15565,11 +15565,14 @@ function _loadAdmin(){
     function addPhoto() {
       const url = document.getElementById('photoUrl').value;
       if (!url) return;
-      // Only allow web image URLs — stops a javascript:/data: URL reaching img.src.
-      if (!/^https?:\/\//i.test(url)) { showToast('Enter a valid http(s) image URL'); return; }
+      // Only allow http(s) image URLs — stops a javascript:/data: URL reaching img.src.
+      // Parse + protocol-check (not a regex) so it reads as a real URL sanitizer.
+      let parsedPhotoUrl;
+      try { parsedPhotoUrl = new URL(url); } catch (_) { showToast('Enter a valid http(s) image URL'); return; }
+      if (parsedPhotoUrl.protocol !== 'http:' && parsedPhotoUrl.protocol !== 'https:') { showToast('Enter a valid http(s) image URL'); return; }
       const photos = document.getElementById('photoPreview');
       const img = document.createElement('img');
-      img.src = url;
+      img.src = parsedPhotoUrl.href;
       img.style.cssText = 'width:60px;height:76px;object-fit:contain;border-radius:6px;border:1px solid var(--border);padding:3px';
       photos.appendChild(img);
       document.getElementById('photoUrl').value = '';
@@ -25886,10 +25889,12 @@ function _loadAdmin(){
     function _ftGenSessionId() {
       // 6-char code (no 0/O/1/I confusion), prefixed with "TR".
       // crypto RNG so a live trade code can't be guessed from Math.random state.
+      // 32-char alphabet = exactly 5 bits per pick; a bitmask (not modulo) keeps
+      // the pick bias-free. Keep the alphabet a power-of-two length.
       var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       var id = 'TR';
-      var buf = crypto.getRandomValues(new Uint32Array(4));
-      for (var i = 0; i < 4; i++) id += chars[buf[i] % chars.length];
+      var buf = crypto.getRandomValues(new Uint8Array(4));
+      for (var i = 0; i < 4; i++) id += chars[buf[i] & 31];
       return id;
     }
 
