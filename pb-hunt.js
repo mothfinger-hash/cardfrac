@@ -35,6 +35,8 @@
   var _token = null;
   // Hunt id currently open in the owner manage view (for _resolve / _revoke / _manage).
   var _manageHuntId = null;
+  // Options for the open manage view (e.g. { fromList:true } to show a back link).
+  var _manageOpts = {};
 
   // ── styles ──────────────────────────────────────────────────────
   function injectStyles() {
@@ -118,6 +120,23 @@
       '.pbh-revoke{flex:0 0 auto;background:none;border:1px solid var(--surface2);color:var(--muted);' +
         'border-radius:8px;padding:7px 12px;cursor:pointer;font-family:inherit;font-size:11px}',
       '.pbh-revoke.arm{border-color:var(--red);color:var(--red)}',
+      '.pbh-back{background:none;border:none;color:var(--accent);cursor:pointer;font-family:inherit;' +
+        'font-size:12px;font-weight:700;padding:0;margin-bottom:8px;letter-spacing:.02em}',
+
+      // owner "My Hunts" list rows
+      '.pbh-hrow{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;' +
+        'border:1px solid var(--surface2);background:var(--surface2);margin-bottom:8px;cursor:pointer}',
+      '.pbh-hrow:active{transform:scale(.995)}',
+      '.pbh-hrow .hi{flex:1;min-width:0}',
+      '.pbh-hrow .hn{font-weight:700;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.pbh-hrow .hm{font-size:11px;color:var(--muted);margin-top:3px}',
+      '.pbh-pill{flex:0 0 auto;font-size:10px;font-weight:700;letter-spacing:.04em;padding:2px 8px;border-radius:999px;' +
+        'background:var(--surface);color:var(--muted);border:1px solid var(--surface2)}',
+      '.pbh-pill.active{color:var(--accent);border-color:var(--accent)}',
+      '.pbh-pill.done{color:var(--green,#1ac7a0);border-color:var(--green,#1ac7a0)}',
+      '.pbh-obadge{flex:0 0 auto;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;' +
+        'background:var(--accent);color:#04120e;white-space:nowrap}',
+      '.pbh-chev{flex:0 0 auto;color:var(--muted);font-size:16px}',
 
       // owner "Start a hunt" entry button (injected into the set progress bar)
       '.pbh-start{flex:0 0 auto;display:flex;align-items:center;gap:7px;background:var(--surface);' +
@@ -358,9 +377,10 @@
   // status='revoked', which get_public_hunt() already excludes.
   function _kindLabel(k) { return k === 'spotted' ? 'spotted one' : 'has it'; }
 
-  async function manage(huntId) {
+  async function manage(huntId, opts) {
     if (!huntId) return;
     if (!signedIn()) { if (window.openModal) openModal('loginModal'); return; }
+    _manageOpts = opts || {};
     injectStyles();
     _overlay('<div class="pbh-load">Loading your hunt…</div>');
     try {
@@ -431,6 +451,7 @@
         (openCount ? ' · <strong>' + openCount + '</strong> ' + (openCount === 1 ? 'offer' : 'offers') + ' to review' : '');
 
     _overlay(
+      (_manageOpts.fromList ? '<button type="button" class="pbh-back" onclick="PBHunt.list()">&lsaquo; My Hunts</button>' : '') +
       '<div class="pbh-eyebrow">◈ THE LAST FIVE</div>' +
       '<h2 class="pbh-title">' + (done ? 'Hunt complete' : 'Your hunt') + '</h2>' +
       '<p class="pbh-sub">' + sub + '</p>' +
@@ -456,7 +477,7 @@
         return;
       }
       if (window.showToast) showToast(btnMsg, accept ? 'success' : '');
-      manage(_manageHuntId); // refresh the inbox
+      manage(_manageHuntId, _manageOpts); // refresh the inbox (keep the back link)
     } catch (e) {
       if (window.showToast) showToast('Could not update that.', 'error');
     }
@@ -497,20 +518,97 @@
         }
       } catch (_) {}
       if (window.showToast) showToast('Hunt link revoked', 'success');
-      close();
+      // Back to the list if we came from it (it re-queries, so the revoked hunt
+      // drops off); otherwise just close.
+      if (_manageOpts.fromList) { list(); } else { close(); }
     } catch (e) {
       if (window.showToast) showToast('Could not revoke the link.', 'error');
     }
+  }
+
+  // ── OWNER: My Hunts list (all non-revoked hunts → tap into manage) ──
+  // A global entry point (avatar menu) so a hunt is reachable even when the set
+  // it is scoped to is no longer in the "1–5 left" window. Three queries total
+  // (hunts, then wants + open offers by id) — never N+1 per hunt.
+  async function list() {
+    if (!signedIn()) { if (window.openModal) openModal('loginModal'); return; }
+    injectStyles();
+    _overlay('<div class="pbh-load">Loading your hunts…</div>');
+    try {
+      var hres = await sb.from('hunts').select('*')
+        .eq('owner_id', currentUser.id).neq('status', 'revoked')
+        .order('created_at', { ascending: false });
+      var hunts = (hres && !hres.error ? hres.data : null) || [];
+      if (!hunts.length) {
+        _overlay(
+          '<div class="pbh-eyebrow">◈ THE LAST FIVE</div>' +
+          '<h2 class="pbh-title">Your hunts</h2>' +
+          '<div class="pbh-empty"><div>No hunts yet.</div>' +
+            '<div style="margin-top:6px;font-size:12px">Open a set you are 1–5 cards from ' +
+            'finishing and tap <strong>Start a hunt</strong>.</div></div>' +
+          '<div class="pbh-footer"><span class="pbh-cta" onclick="PBHunt._close()">Close</span></div>'
+        );
+        return;
+      }
+      var ids = hunts.map(function (h) { return h.id; });
+      var wres = await sb.from('hunt_wants').select('id,hunt_id,filled').in('hunt_id', ids);
+      var ores = await sb.from('hunt_offers').select('hunt_id,want_id,status')
+        .in('hunt_id', ids).eq('status', 'open');
+      var wants = (wres && wres.data) || [];
+      var offers = (ores && ores.data) || [];
+      var tot = {}, rem = {}, filledWant = {};
+      wants.forEach(function (w) {
+        tot[w.hunt_id] = (tot[w.hunt_id] || 0) + 1;
+        if (w.filled) filledWant[w.id] = true;
+        else rem[w.hunt_id] = (rem[w.hunt_id] || 0) + 1;
+      });
+      var off = {};
+      offers.forEach(function (o) {
+        if (o.want_id && !filledWant[o.want_id]) off[o.hunt_id] = (off[o.hunt_id] || 0) + 1;
+      });
+      _renderList(hunts, tot, rem, off);
+    } catch (e) {
+      _overlay('<div class="pbh-empty">Could not load your hunts.</div>' +
+        '<div class="pbh-footer"><span class="pbh-cta" onclick="PBHunt._close()">Close</span></div>');
+    }
+  }
+
+  function _renderList(hunts, tot, rem, off) {
+    var rows = hunts.map(function (h) {
+      var done = h.status === 'completed';
+      var left = rem[h.id] || 0;
+      var offers = off[h.id] || 0;
+      var total = tot[h.id] || 0;
+      var pill = done
+        ? '<span class="pbh-pill done">Complete</span>'
+        : '<span class="pbh-pill active">' + left + ' left</span>';
+      var badge = (!done && offers)
+        ? '<span class="pbh-obadge">' + offers + ' offer' + (offers === 1 ? '' : 's') + '</span>' : '';
+      return '<div class="pbh-hrow" onclick="PBHunt._manageFromList(\'' + esc(h.id) + '\')">' +
+        '<div class="hi"><div class="hn">' + esc(h.title || 'Hunt') + '</div>' +
+        '<div class="hm">' + total + ' card' + (total === 1 ? '' : 's') + '</div></div>' +
+        badge + pill + '<span class="pbh-chev">&rsaquo;</span>' +
+      '</div>';
+    }).join('');
+    _overlay(
+      '<div class="pbh-eyebrow">◈ THE LAST FIVE</div>' +
+      '<h2 class="pbh-title">Your hunts</h2>' +
+      '<p class="pbh-sub">Tap a hunt to review offers, confirm, or revoke the link.</p>' +
+      '<div>' + rows + '</div>' +
+      '<div class="pbh-footer"><span class="pbh-cta" onclick="PBHunt._close()">Close</span></div>'
+    );
   }
 
   window.PBHunt = {
     start: start,
     openPublic: openPublic,
     manage: manage,
+    list: list,
     _offer: offer,
     _resolve: resolve,
     _revoke: revoke,
-    _manage: function () { if (_manageHuntId) manage(_manageHuntId); },
+    _manage: function () { if (_manageHuntId) manage(_manageHuntId, _manageOpts); },
+    _manageFromList: function (id) { return manage(id, { fromList: true }); },
     _copy: copyLink,
     _close: close
   };
