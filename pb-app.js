@@ -11315,6 +11315,13 @@ function _loadAdmin(){
             user_id:        currentUser.id,
             card_name:      listing.name,
             game_type:      listing.gameType || listing.game_type || 'Other',
+            // Propagate the catalog link + finish so the bought card is a
+            // first-class owned row (price trend, variant chips, set progress
+            // all key off these), not a thin name-only entry.
+            api_card_id:    listing.api_card_id || listing.apiCardId || null,
+            set_name:       listing.set_name || listing.setName || null,
+            card_number:    listing.card_number || listing.cardNumber || null,
+            variant:        listing.variant || 'normal',
             condition:      isGraded ? 'graded' : 'raw',
             grade_value:    listing.grade_value || listing.gradeValue || null,
             card_image_url: listing.photos?.[0] || null,
@@ -11330,6 +11337,18 @@ function _loadAdmin(){
           } else if (newItem) {
             collectionItems.unshift(newItem);
             showToast('Card added to your binder!');
+            // Card History — auto-record the provenance. Best-effort: a missing
+            // card_memories table (migration not yet run) must never block the
+            // order from completing, so swallow any error.
+            try {
+              await sb.from('card_memories').insert({
+                collection_item_id: newItem.id,
+                user_id:            currentUser.id,
+                source:             'marketplace',
+                acquired_date:      now.slice(0, 10),
+                note:               o.seller_name ? ('Bought from ' + o.seller_name) : null
+              });
+            } catch (_) {}
           }
         }
       }
@@ -19089,6 +19108,158 @@ function _loadAdmin(){
       }
     }
 
+    // ── Card History — "how did you get this one?" ─────────────────────
+    // A private provenance note per collection row (card_memories, owner-only
+    // RLS). Capture is editable-only: nothing interrupts the add flow. The
+    // binder detail modal shows the memory, or a subtle "+ Add how you got it"
+    // affordance; tapping opens the editor modal. Marketplace buys auto-write
+    // source=marketplace (see markOrderReceived) so they show up with no effort.
+    var _CARD_MEMORY_SOURCES = [
+      { v: 'pulled', label: 'Pulled it myself' },
+      { v: 'traded', label: 'Traded for it' },
+      { v: 'gift',   label: 'A gift' },
+      { v: 'bought', label: 'Bought it' },
+      { v: 'other',  label: 'Other' }
+    ];
+    function _cardMemorySourceLabel(src) {
+      if (src === 'marketplace') return 'Bought on PathBinder';
+      var m = _CARD_MEMORY_SOURCES.find(function (x) { return x.v === src; });
+      return m ? m.label : 'Added to collection';
+    }
+    function _fmtMemoryDate(d) {
+      try {
+        if (!d) return '';
+        var dt = new Date(String(d) + 'T00:00:00');
+        if (isNaN(dt.getTime())) return '';
+        return dt.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+      } catch (_) { return ''; }
+    }
+    function _cardMemoryTableMissing(err) {
+      if (!err) return false;
+      var msg = String(err.message || '').toLowerCase();
+      return msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1 ||
+             String(err.code || '') === '42P01' || String(err.code || '') === 'PGRST205';
+    }
+
+    // Async-filled after the binder detail modal opens — mirrors the
+    // _loadContributorByline pattern. No-ops silently when the migration
+    // is not yet installed (table missing).
+    async function _loadCardMemory(item) {
+      try {
+        if (!item || !item.id) return;
+        var slot = document.getElementById('cardMemory_' + item.id);
+        if (!slot) return;
+        var res = await sb.from('card_memories')
+          .select('source, note, acquired_date')
+          .eq('collection_item_id', item.id)
+          .maybeSingle();
+        if (res.error) {
+          if (_cardMemoryTableMissing(res.error)) return; // migration not run yet
+          return;
+        }
+        var mem = res.data;
+        var idAttr = _escJsAttr(item.id);
+        if (mem && mem.source) {
+          var when = _fmtMemoryDate(mem.acquired_date);
+          var bits = [_cardMemorySourceLabel(mem.source)];
+          if (when) bits.push(when);
+          var noteHtml = mem.note
+            ? '<div style="font-size:.6rem;color:var(--muted);margin-top:3px;font-style:italic;line-height:1.5;word-break:break-word">' + _escHtml(mem.note) + '</div>'
+            : '';
+          slot.innerHTML =
+            '<div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center">' +
+              '<span style="font-size:.66rem;color:var(--copper);letter-spacing:.04em">' + _escHtml(bits.join(' · ')) + '</span>' +
+              '<button type="button" onclick="openCardMemoryModal(\'' + idAttr + '\')" style="background:none;border:none;color:var(--muted);font-family:inherit;font-size:.6rem;cursor:pointer;text-decoration:underline;text-underline-offset:2px;padding:0">edit</button>' +
+            '</div>' + noteHtml;
+        } else {
+          slot.innerHTML =
+            '<button type="button" onclick="openCardMemoryModal(\'' + idAttr + '\')" style="background:none;border:none;color:var(--copper);font-family:inherit;font-size:.64rem;cursor:pointer;letter-spacing:.04em;opacity:.85;border-bottom:1px dotted var(--copper-dim);padding:0 0 1px">+ Add how you got it</button>';
+        }
+      } catch (e) {
+        console.warn('[card memory] load failed:', e);
+      }
+    }
+    window._loadCardMemory = _loadCardMemory;
+
+    var _cmItemId = null;
+    var _cmSource = 'pulled';
+    function _cmSelectSource(src) {
+      _cmSource = src;
+      var chips = document.querySelectorAll('#cardMemoryModal .cm-chip');
+      chips.forEach(function (c) {
+        var on = c.getAttribute('data-src') === src;
+        c.classList.toggle('cm-chip-on', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    window._cmSelectSource = _cmSelectSource;
+
+    async function openCardMemoryModal(itemId) {
+      _cmItemId = itemId;
+      var src = 'pulled', note = '', date = '';
+      try {
+        var res = await sb.from('card_memories')
+          .select('source, note, acquired_date')
+          .eq('collection_item_id', itemId)
+          .maybeSingle();
+        if (res && !res.error && res.data) {
+          src  = res.data.source || 'pulled';
+          note = res.data.note || '';
+          date = res.data.acquired_date || '';
+        }
+      } catch (_) {}
+      // No manual "marketplace" chip — an auto-tagged buy maps to Bought if edited.
+      _cmSelectSource(src === 'marketplace' ? 'bought' : src);
+      var noteEl = document.getElementById('cmNote'); if (noteEl) noteEl.value = note;
+      var dateEl = document.getElementById('cmDate'); if (dateEl) dateEl.value = date || '';
+      openModal('cardMemoryModal');
+    }
+    window.openCardMemoryModal = openCardMemoryModal;
+
+    async function _saveCardMemory() {
+      if (!_cmItemId || !currentUser) return;
+      var note = (document.getElementById('cmNote') || {}).value || '';
+      var date = (document.getElementById('cmDate') || {}).value || '';
+      note = String(note).trim();
+      var payload = {
+        collection_item_id: _cmItemId,
+        user_id: currentUser.id,
+        source: _cmSource || 'other',
+        note: note || null,
+        acquired_date: date || null,
+        updated_at: new Date().toISOString()
+      };
+      try {
+        var res = await sb.from('card_memories').upsert(payload, { onConflict: 'collection_item_id' });
+        if (res.error) {
+          if (_cardMemoryTableMissing(res.error)) {
+            printCardHistorySQL();
+            showToast('Database needs the Card History migration — see console for SQL');
+            return;
+          }
+          showToast('Error: ' + res.error.message);
+          return;
+        }
+        closeModal('cardMemoryModal');
+        showToast('Saved how you got it');
+        var item = collectionItems.find(function (c) { return String(c.id) === String(_cmItemId); });
+        if (item) _loadCardMemory(item);
+      } catch (e) {
+        showToast('Error: ' + (e.message || 'save failed'));
+      }
+    }
+    window._saveCardMemory = _saveCardMemory;
+
+    async function _clearCardMemory() {
+      if (!_cmItemId) return;
+      try { await sb.from('card_memories').delete().eq('collection_item_id', _cmItemId); } catch (_) {}
+      closeModal('cardMemoryModal');
+      var item = collectionItems.find(function (c) { return String(c.id) === String(_cmItemId); });
+      if (item) _loadCardMemory(item);
+      showToast('Removed');
+    }
+    window._clearCardMemory = _clearCardMemory;
+
     async function _fillSinceAddedGainLoss(item) {
       try {
         if (!item || !item.id) return;
@@ -19979,6 +20150,11 @@ function _loadAdmin(){
                (the common case for cards whose photo came from
                pokedata / PriceCharting). -->
           <div id="contribByline_${item.id}" style="font-size:.58rem;color:var(--muted);margin-top:4px;letter-spacing:.04em;font-style:italic;opacity:.7"></div>
+          <!-- Card History — "how did you get this one?" Async-filled by
+               _loadCardMemory after the modal opens. Shows the memory or a
+               subtle "+ Add how you got it" affordance (editable-only; no
+               prompt interrupts the add flow). -->
+          <div id="cardMemory_${item.id}" style="margin-top:6px;min-height:1.1em"></div>
         </div>
 
         <!-- Stats 2×2 -->
@@ -20051,6 +20227,8 @@ function _loadAdmin(){
       // Catalog-photo contributor byline. No-ops when the catalog
       // row has no image_contributed_by stamp.
       setTimeout(function() { _loadContributorByline(item); }, 0);
+      // Card History — "how did you get this one?" line / add affordance.
+      setTimeout(function() { _loadCardMemory(item); }, 0);
       // Per-unit swipe stack — vendor+ only, qty > 1. Loads units
       // lazily and replaces the single photo slot with a stack.
       // Free / Collector / Enthusiast skip this and see the plain
@@ -20595,14 +20773,36 @@ function _loadAdmin(){
     }
     window.setTargetPrice = setTargetPrice;
 
+    // True when an update failed because a column is absent (migration not yet
+    // run). supabase-js reports this as PGRST204 / 42703 in the schema cache.
+    function _cardMemoryColumnMissing(err) {
+      if (!err) return false;
+      var msg = String(err.message || '').toLowerCase();
+      var code = String(err.code || '');
+      return code === 'PGRST204' || code === '42703' ||
+             (msg.indexOf('column') !== -1 && (msg.indexOf('does not exist') !== -1 || msg.indexOf('could not find') !== -1)) ||
+             msg.indexOf('became_owned_at') !== -1;
+    }
+
     async function convertGhostToOwned(itemId) {
       const item = collectionItems.find(c => String(c.id) === String(itemId));
       if (!item) return;
-      const { error } = await sb.from('collection_items')
-        .update({ is_ghost: false, savings_goal: 0, amount_saved: 0 })
+      // Stamp became_owned_at so the Set Mastered recap can show the longest
+      // chase (duration from the ghost row's created_at to now). The column
+      // ships with migration_card_history.sql — if it is not installed yet,
+      // retry without it so conversion still works.
+      const _nowIso = new Date().toISOString();
+      let { error } = await sb.from('collection_items')
+        .update({ is_ghost: false, savings_goal: 0, amount_saved: 0, became_owned_at: _nowIso })
         .eq('id', itemId);
+      if (error && _cardMemoryColumnMissing(error)) {
+        const retry = await sb.from('collection_items')
+          .update({ is_ghost: false, savings_goal: 0, amount_saved: 0 })
+          .eq('id', itemId);
+        error = retry.error;
+      }
       if (error) { showToast('Error: ' + error.message); return; }
-      if (item) { item.is_ghost = false; item.savings_goal = 0; item.amount_saved = 0; }
+      if (item) { item.is_ghost = false; item.savings_goal = 0; item.amount_saved = 0; item.became_owned_at = _nowIso; }
       showToast('Card moved to your binder!');
       try { checkBadge_phantom_p2(); } catch(_) {}
       closeModal('binderDetailModal');
@@ -23021,6 +23221,57 @@ function _loadAdmin(){
       console.log('%cPathBinder Admin SQL Migration (card_reports + card_overrides):', 'color:orange;font-weight:bold;font-size:14px');
       console.log(sql);
     }
+
+    // Print the Card History migration (card_memories + became_owned_at).
+    // Mirrors SQL Migrations/migration_card_history.sql. Called from the
+    // missing-table fallback in _saveCardMemory / _loadCardMemory, or by hand
+    // from the console. Copy-paste into the Supabase SQL editor. Double-quoted
+    // JS strings so the SQL single-quotes need no escaping.
+    function printCardHistorySQL() {
+      var sql = [
+        "-- ── PathBinder Card History migration ─────────────────────────",
+        "-- Run once in your Supabase SQL editor. Idempotent.",
+        "",
+        "-- 1. card_memories — one private provenance note per collection item.",
+        "create table if not exists public.card_memories (",
+        "  id                 uuid primary key default gen_random_uuid(),",
+        "  collection_item_id uuid not null references public.collection_items(id) on delete cascade,",
+        "  user_id            uuid not null references auth.users(id) on delete cascade,",
+        "  source             text not null default 'other'",
+        "                       check (source in ('pulled','traded','gift','bought','marketplace','other')),",
+        "  note               text,",
+        "  acquired_date      date,",
+        "  created_at         timestamptz not null default now(),",
+        "  updated_at         timestamptz not null default now()",
+        ");",
+        "alter table public.card_memories drop constraint if exists card_memories_source_check;",
+        "alter table public.card_memories add constraint card_memories_source_check",
+        "  check (source in ('pulled','traded','gift','bought','marketplace','other'));",
+        "create unique index if not exists card_memories_item_uniq",
+        "  on public.card_memories(collection_item_id);",
+        "create index if not exists card_memories_user_idx",
+        "  on public.card_memories(user_id);",
+        "alter table public.card_memories enable row level security;",
+        "drop policy if exists card_memories_sel on public.card_memories;",
+        "create policy card_memories_sel on public.card_memories",
+        "  for select to authenticated using (auth.uid() = user_id);",
+        "drop policy if exists card_memories_ins on public.card_memories;",
+        "create policy card_memories_ins on public.card_memories",
+        "  for insert to authenticated with check (auth.uid() = user_id);",
+        "drop policy if exists card_memories_upd on public.card_memories;",
+        "create policy card_memories_upd on public.card_memories",
+        "  for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);",
+        "drop policy if exists card_memories_del on public.card_memories;",
+        "create policy card_memories_del on public.card_memories",
+        "  for delete to authenticated using (auth.uid() = user_id);",
+        "",
+        "-- 2. collection_items.became_owned_at — ghost→owned conversion stamp.",
+        "alter table public.collection_items add column if not exists became_owned_at timestamptz;"
+      ].join('\n');
+      console.log('%cPathBinder Card History SQL Migration (card_memories + became_owned_at):', 'color:orange;font-weight:bold;font-size:14px');
+      console.log(sql);
+    }
+    window.printCardHistorySQL = printCardHistorySQL;
 
     // ── Beta Tester System ────────────────────────────────────────────────
     // PathBinder Discord invite URL. Swap this in once the Discord exists.
@@ -31790,7 +32041,18 @@ function _loadAdmin(){
     // (e.g. an instant cache-hit render), queue it and flush on script load —
     // re-resolving progEl from progSel so a later render still gets the button.
     var _pbMasteryQ = [];
+    // Set context stashed per mastery key so the lazy recap (Set Mastered
+    // flip-side) can compute without extra work on the hot render path.
+    // key -> { cardIds, setName, game, scopeKey }. scopeKey is the hunt
+    // scope_key (the set id) used to find this set's hunt for the helpers stat.
+    var _pbMasteryCtx = {};
+    function _pbStashMasteryCtx(p) {
+      if (p && p.key && Array.isArray(p.cardIds)) {
+        _pbMasteryCtx[p.key] = { cardIds: p.cardIds, setName: p.name || '', game: p.game || '', scopeKey: p.scopeKey || '' };
+      }
+    }
     function _fireMastery(p) {
+      _pbStashMasteryCtx(p);
       if (window.PBMastery) { try { window.PBMastery.onSetProgress(p); } catch (_) {} return; }
       _pbMasteryQ.push(p); _ensureMastery();
     }
@@ -31802,6 +32064,77 @@ function _loadAdmin(){
         try { window.PBMastery.onSetProgress(p); } catch (_) {}
       });
     }
+
+    // Accepted-offer helper names for this set's hunt (if the owner ran one).
+    // Owner RLS on hunt_offers lets the hunt owner read their own offers.
+    async function _pbRecapHelpers(scopeKey) {
+      if (!scopeKey) return [];
+      try {
+        var map = await _ensureMyHuntScopes();
+        var h = map && map.get(scopeKey);
+        if (!h || !h.id) return [];
+        var res = await sb.from('hunt_offers')
+          .select('offerer_name')
+          .eq('hunt_id', h.id)
+          .eq('status', 'accepted');
+        if (res.error || !Array.isArray(res.data)) return [];
+        var names = [];
+        res.data.forEach(function (o) {
+          var n = String(o.offerer_name || '').trim();
+          if (n && names.indexOf(n) === -1) names.push(n);
+        });
+        return names;
+      } catch (_) { return []; }
+    }
+
+    // Lazy Set Mastered recap — pb-mastery calls this on first flip. Computes
+    // the journey stats from the in-memory set context (_pbMasteryCtx, stashed
+    // at completion) plus scoped queries. cb(null) when the context is not in
+    // memory (e.g. a cold re-open from the showcase after reload) so pb-mastery
+    // falls back to its cached snapshot.
+    async function _pbComputeSetRecap(info, cb) {
+      function done(r) { try { cb(r); } catch (_) {} }
+      try {
+        var key = info && info.key;
+        var ctx = key && _pbMasteryCtx[key];
+        if (!ctx) return done(null);
+        var recap = { first: null, final: null, days: null, longest: null, helpers: [] };
+        if (Array.isArray(ctx.cardIds) && ctx.cardIds.length && typeof currentUser !== 'undefined' && currentUser) {
+          var rows = [];
+          var ids = ctx.cardIds.slice();
+          for (var i = 0; i < ids.length; i += 300) {       // chunk — a set can be 350+ ids
+            var res = await sb.from('collection_items')
+              .select('card_name, created_at, became_owned_at')
+              .eq('user_id', currentUser.id)
+              .eq('is_ghost', false)
+              .in('api_card_id', ids.slice(i, i + 300));
+            if (!res.error && Array.isArray(res.data)) rows = rows.concat(res.data);
+          }
+          var withCreated = rows.filter(function (r) { return r.created_at; });
+          if (withCreated.length) {
+            withCreated.sort(function (a, b) { return new Date(a.created_at) - new Date(b.created_at); });
+            var f = withCreated[0], l = withCreated[withCreated.length - 1];
+            recap.first = { name: f.card_name || '', at: f.created_at };
+            recap.final = { name: l.card_name || '', at: l.created_at };
+            recap.days  = Math.max(0, Math.round((new Date(l.created_at) - new Date(f.created_at)) / 86400000));
+          }
+          var best = null;
+          rows.forEach(function (r) {
+            if (r.became_owned_at && r.created_at) {
+              var d = (new Date(r.became_owned_at) - new Date(r.created_at)) / 86400000;
+              if (d >= 0 && (best === null || d > best.days)) best = { name: r.card_name || '', days: Math.round(d) };
+            }
+          });
+          recap.longest = best;
+        }
+        recap.helpers = await _pbRecapHelpers(ctx.scopeKey);
+        done(recap);
+      } catch (e) {
+        console.warn('[recap] compute failed:', e);
+        done(null);
+      }
+    }
+    window._pbComputeSetRecap = _pbComputeSetRecap;
 
     // Catalog sets (JP / MTG / YGO / OP / GUN / DBZ / Lorcana / Topps) share
     // one progress bar (.pb-setd-prog, base-completion only — these games have
@@ -31828,6 +32161,7 @@ function _loadAdmin(){
         key: window._catSetKey || '', name: window._catSetName || '', game: window._catSetGame || 'trading cards',
         baseOwned: ownedCount, baseTotal: cards.length, rhOwned: 0, rhTotal: 0,
         handle: (typeof currentUser !== 'undefined' && currentUser && currentUser.username) || '',
+        cardIds: cards.map(function (c) { return c.id; }), scopeKey: window._catSetKey || '',
         progEl: progEl, progSel: '#setsPageContent .pb-setd-prog', fromAdd: !!(opts && opts.fromAdd)
       });
     }
@@ -31886,6 +32220,8 @@ function _loadAdmin(){
           baseOwned: ownedCount, baseTotal: cards.length,
           rhOwned: rhOwned, rhTotal: rhCards.length,
           handle: (typeof currentUser !== 'undefined' && currentUser && currentUser.username) || '',
+          cardIds: cards.map(function (c) { return c.id; }),
+          scopeKey: window._setsDetailSetId || '',
           progEl: progEl, progSel: '#setsDetailProgress',
           fromAdd: !!(opts && opts.fromAdd)
         });
