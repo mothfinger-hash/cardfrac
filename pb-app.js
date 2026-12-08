@@ -31662,6 +31662,50 @@ function _loadAdmin(){
       document.head.appendChild(s);
     }
 
+    // The Last Five (shareable missing-card hunts) — lazy module. Unlike the
+    // others it takes a callback, because actions are explicit (start a hunt /
+    // open a public hunt) rather than a single page-open. See pb-hunt.js +
+    // SQL Migrations/migration_hunts.sql.
+    function _ensureHunt(cb) {
+      if (window.PBHunt) { if (cb) try { cb(); } catch (_) {} return; }
+      var existing = document.getElementById('pb-hunt-js');
+      if (existing) {
+        if (cb) existing.addEventListener('load', function () { try { cb(); } catch (_) {} });
+        return;
+      }
+      var s = document.createElement('script');
+      s.id = 'pb-hunt-js'; s.src = '/pb-hunt.js'; s.defer = true;
+      s.onload = function () { if (cb) try { cb(); } catch (_) {} };
+      document.head.appendChild(s);
+    }
+
+    // Build the missing-printing list from a set-detail render and hand it to
+    // PBHunt.start(). "The Last Five" offers a hunt when 1–5 base slots remain.
+    function _startHuntFromSet(cards, ownedMap) {
+      cards = cards || []; ownedMap = ownedMap || {};
+      var missing = cards.filter(function (c) { return !ownedMap[c.id]; });
+      if (!missing.length) return;
+      var wants = missing.slice(0, 50).map(function (c) {
+        return {
+          api_card_id: c.id,
+          variant: 'normal',
+          card_name: c.name,
+          set_name: c.set_name || window._setsDetailSetName || '',
+          card_number: c.number || c.card_number || '',
+          image_url: c.image_url || c.imageUrl || ''
+        };
+      });
+      var ctx = {
+        setId: window._setsDetailSetId || '',
+        setName: window._setsDetailSetName || '',
+        game: 'pokemon',
+        wants: wants
+      };
+      _ensureHunt(function () { try { window.PBHunt.start(ctx); } catch (_) {} });
+    }
+    // Reachable from the injected entry button's onclick stash.
+    window._pbStartHuntFromSet = _startHuntFromSet;
+
     // Fire a mastery progress update. If the lazy module hasn't loaded yet
     // (e.g. an instant cache-hit render), queue it and flush on script load —
     // re-resolving progEl from progSel so a later render still gets the button.
@@ -31765,6 +31809,29 @@ function _loadAdmin(){
           progEl: progEl, progSel: '#setsDetailProgress',
           fromAdd: !!(opts && opts.fromAdd)
         });
+      } catch (_) {}
+
+      // The Last Five — offer a shareable hunt when 1–5 base slots remain.
+      // Inline-styled (copper) so it reads correctly before pb-hunt.js loads;
+      // mutually exclusive with the Set Mastered flex button (which only shows
+      // at 100%). Only for signed-in owners.
+      try {
+        var _missing = cards.filter(function (c) { return !ownedMap[c.id]; });
+        if (_missing.length >= 1 && _missing.length <= 5 &&
+            (typeof currentUser !== 'undefined' && currentUser)) {
+          var hb = document.createElement('button');
+          hb.type = 'button';
+          hb.setAttribute('aria-label', 'Start a hunt for your missing cards');
+          hb.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;gap:6px;' +
+            'background:var(--surface);border:1px solid var(--copper);border-radius:12px;' +
+            'padding:8px 12px;cursor:pointer;font-family:inherit;font-size:.7rem;font-weight:700;' +
+            'color:var(--copper);letter-spacing:.03em;white-space:nowrap';
+          hb.innerHTML = '◈ Start a hunt';
+          hb.addEventListener('click', function () {
+            try { _startHuntFromSet(cards, ownedMap); } catch (_) {}
+          });
+          progEl.appendChild(hb);
+        }
       } catch (_) {}
     }
 
@@ -32922,6 +32989,15 @@ function _loadAdmin(){
         // Small delay so the page renders before joining
         setTimeout(function() { ftJoinSession(tradeParam); }, 150);
         return;
+      }
+
+      // The Last Five public hunt link: ?hunt=<token>. Renders as a full-screen
+      // overlay that works for signed-out visitors, so we do NOT return — the
+      // app boots behind it and closing reveals the landing/dashboard.
+      const huntParam = urlParams.get('hunt');
+      if (huntParam) {
+        window.history.replaceState({}, '', window.location.pathname);
+        _ensureHunt(function () { try { window.PBHunt.openPublic(huntParam); } catch (_) {} });
       }
 
       // Direct page link: ?page=collection etc. (set by pushState on navigation)
