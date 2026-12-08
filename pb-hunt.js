@@ -37,6 +37,9 @@
   var _manageHuntId = null;
   // Options for the open manage view (e.g. { fromList:true } to show a back link).
   var _manageOpts = {};
+  // Wants of the open manage view, keyed by id — lets a filled slot's
+  // "Add to binder" button hand the exact card to the add-to-collection flow.
+  var _manageWants = {};
 
   // ── styles ──────────────────────────────────────────────────────
   function injectStyles() {
@@ -117,6 +120,11 @@
         'color:var(--muted);border-radius:8px;padding:6px 10px;cursor:pointer;font-family:inherit;font-size:11px}',
       '.pbh-confirm:active,.pbh-decline:active{transform:scale(.97)}',
       '.pbh-nooffers{font-size:11px;color:var(--muted);margin-top:6px;font-style:italic}',
+      '.pbh-slot-done{display:flex;align-items:center;gap:8px;flex:0 0 auto}',
+      '.pbh-addbtn{flex:0 0 auto;border:1px solid var(--accent);background:none;color:var(--accent);' +
+        'border-radius:8px;padding:5px 10px;cursor:pointer;font-family:inherit;font-size:11px;' +
+        'font-weight:700;white-space:nowrap;letter-spacing:.02em}',
+      '.pbh-addbtn:active{transform:scale(.97)}',
       '.pbh-revoke{flex:0 0 auto;background:none;border:1px solid var(--surface2);color:var(--muted);' +
         'border-radius:8px;padding:7px 12px;cursor:pointer;font-family:inherit;font-size:11px}',
       '.pbh-revoke.arm{border-color:var(--red);color:var(--red)}',
@@ -312,7 +320,7 @@
   function _renderPublic(h) {
     var wants = h.wants || [];
     var remaining = (h.remaining != null) ? h.remaining : wants.filter(function (w) { return !w.filled; }).length;
-    var owner = h.owner_name || 'A collector';
+    var owner = h.owner_username || h.owner_name || 'A collector';
     var avatar = h.owner_avatar
       ? '<img class="pbh-av" src="' + esc(h.owner_avatar) + '" alt="" onerror="this.style.visibility=\'hidden\'">'
       : '<div class="pbh-av"></div>';
@@ -404,6 +412,8 @@
   function _renderManage(hunt, wants, offers) {
     _manageHuntId = hunt.id;
     _token = hunt.token;
+    _manageWants = {};
+    wants.forEach(function (w) { _manageWants[w.id] = w; });
     var byWant = {};
     offers.forEach(function (o) { var k = o.want_id || '_'; (byWant[k] = byWant[k] || []).push(o); });
     var remaining = wants.filter(function (w) { return !w.filled; }).length;
@@ -423,7 +433,11 @@
       var head = '<div class="pbh-slot-head">' +
         '<div class="wi"><div class="wn">' + esc(w.card_name || w.api_card_id || 'Card') + vb + '</div>' +
         '<div class="wm">' + esc(w.set_name || '') + (w.card_number ? ' · ' + esc(w.card_number) : '') + '</div></div>' +
-        (w.filled ? '<span class="pbh-done-tick">✓ filled</span>' : '') + '</div>';
+        (w.filled
+          ? '<div class="pbh-slot-done"><span class="pbh-done-tick">✓ filled</span>' +
+              (w.api_card_id ? '<button type="button" class="pbh-addbtn" onclick="PBHunt._addWant(\'' + esc(w.id) + '\')">+ Add to binder</button>' : '') +
+            '</div>'
+          : '') + '</div>';
       var body = '';
       if (!w.filled) {
         var os = byWant[w.id] || [];
@@ -461,7 +475,7 @@
       '</div>' +
       '<div>' + slots + '</div>' +
       '<div class="pbh-footer" style="display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left">' +
-        '<span style="color:var(--muted)">Confirm an offer, then add the card to your binder the usual way.</span>' +
+        '<span style="color:var(--muted)">Confirm an offer, then tap Add to binder when the card lands.</span>' +
         '<button type="button" class="pbh-revoke" id="pbhRevokeBtn" onclick="PBHunt._revoke()">Revoke link</button>' +
       '</div>'
     );
@@ -469,7 +483,7 @@
 
   async function resolve(offerId, accept) {
     if (!offerId || !_manageHuntId) return;
-    var btnMsg = accept ? 'Confirmed — add it to your binder when it lands' : 'Offer declined';
+    var btnMsg = accept ? 'Confirmed — tap Add to binder when it lands' : 'Offer declined';
     try {
       var res = await sb.rpc('resolve_hunt_offer', { p_offer_id: offerId, p_accept: !!accept });
       if (res && res.error) {
@@ -609,6 +623,10 @@
     _revoke: revoke,
     _manage: function () { if (_manageHuntId) manage(_manageHuntId, _manageOpts); },
     _manageFromList: function (id) { return manage(id, { fromList: true }); },
+    _addWant: function (id) {
+      var w = _manageWants[id];
+      if (w && window._pbAddWantToBinder) window._pbAddWantToBinder(w);
+    },
     _copy: copyLink,
     _close: close
   };

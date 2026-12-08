@@ -31706,6 +31706,28 @@ function _loadAdmin(){
     // Reachable from the injected entry button's onclick stash.
     window._pbStartHuntFromSet = _startHuntFromSet;
 
+    // The Last Five — after the owner confirms an offer and the card arrives,
+    // one tap drops the exact printing into their binder. Reuses the standard
+    // add-to-collection modal (prefilled card + variant + auto-pricing). The add
+    // modal (z-index 10002) layers above the hunt overlay (9000), so the owner
+    // stays in the hunt while adding. This is also the scan/add moment that
+    // card-history will hook its "how did you get this one?" prompt onto next.
+    window._pbAddWantToBinder = function (want) {
+      if (!want || !want.api_card_id) return;
+      try {
+        openAddToCollectionModal({
+          apiCardId:    want.api_card_id,
+          cardName:     want.card_name || '',
+          setName:      want.set_name || '',
+          setCode:      '',
+          cardNumber:   want.card_number || '',
+          cardImageUrl: want.image_url || '',
+          gameType:     'pokemon',
+          variant:      want.variant || 'normal'
+        });
+      } catch (_) {}
+    };
+
     // Owner's active hunts, keyed by scope_key (the set id). Loaded once, lazily,
     // the first time a set-detail render needs it — so a return to the set can
     // show "View hunt" instead of "Start a hunt" without an N+1 per render. The
