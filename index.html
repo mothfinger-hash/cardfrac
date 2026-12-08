@@ -1673,6 +1673,62 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     </div>
   </div>
 
+  <!-- CARD MEMORY MODAL — Card History "how did you get this one?" editor.
+       Opened from the binder detail modal (editable-only; no prompt ever
+       interrupts the add flow). Writes a private card_memories row. Explicit
+       z-index so it stacks above the binder detail modal (both .modal-overlay,
+       base z-index 10002). -->
+  <style>
+    #cardMemoryModal .cm-chips{display:flex;flex-wrap:wrap;gap:8px}
+    #cardMemoryModal .cm-chip{padding:8px 14px;border:1px solid var(--border);background:var(--surface2);color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;cursor:pointer;border-radius:var(--r-sm);transition:border-color .15s,color .15s,background .15s,box-shadow .15s}
+    #cardMemoryModal .cm-chip:hover{border-color:var(--accent)}
+    #cardMemoryModal .cm-chip-on{border-color:var(--accent);color:var(--accent);background:rgba(84,235,208,.08);box-shadow:0 0 10px rgba(84,235,208,.15)}
+  </style>
+  <div class="modal-overlay" id="cardMemoryModal" style="z-index:10012">
+    <div class="modal" style="max-width:440px">
+      <button class="modal-close" aria-label="Close" onclick="closeModal('cardMemoryModal')">×</button>
+      <div style="font-size:.7rem;color:var(--copper);letter-spacing:.14em;margin-bottom:4px;text-transform:uppercase">◈ Card History</div>
+      <h3 style="margin-bottom:8px;font-size:1.1rem">How did you get this one?</h3>
+      <p class="modal-sub" style="margin-bottom:14px">A little memory for your binder. Optional &mdash; just for you.</p>
+
+      <div class="form-group" style="margin-bottom:14px">
+        <label>How you got it</label>
+        <div class="cm-chips" style="margin-top:6px">
+          <button type="button" class="cm-chip" data-src="pulled" aria-pressed="false" onclick="_cmSelectSource('pulled')">Pulled it myself</button>
+          <button type="button" class="cm-chip" data-src="traded" aria-pressed="false" onclick="_cmSelectSource('traded')">Traded for it</button>
+          <button type="button" class="cm-chip" data-src="gift" aria-pressed="false" onclick="_cmSelectSource('gift')">A gift</button>
+          <button type="button" class="cm-chip" data-src="bought" aria-pressed="false" onclick="_cmSelectSource('bought')">Bought it</button>
+          <button type="button" class="cm-chip" data-src="other" aria-pressed="false" onclick="_cmSelectSource('other')">Other</button>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px">
+        <label>When <span style="color:var(--muted);font-size:.7rem">(optional)</span></label>
+        <input type="date" id="cmDate" class="atc-input" style="width:100%" />
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px">
+        <label>Note <span style="color:var(--muted);font-size:.7rem">(optional)</span></label>
+        <textarea id="cmNote" rows="3" class="atc-input" style="width:100%;resize:vertical" placeholder="e.g. Pulled this from the booster box I opened on my birthday."></textarea>
+      </div>
+
+      <div style="display:flex;gap:10px">
+        <button type="button" onclick="_saveCardMemory()"
+          style="flex:1;padding:11px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.85rem;font-weight:700;cursor:pointer">
+          Save
+        </button>
+        <button type="button" onclick="closeModal('cardMemoryModal')"
+          style="flex:1;padding:11px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.85rem;cursor:pointer">
+          Cancel
+        </button>
+      </div>
+      <button type="button" onclick="_clearCardMemory()"
+        style="width:100%;margin-top:10px;background:none;border:none;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.66rem;cursor:pointer;letter-spacing:.06em;padding:6px;text-decoration:underline;text-underline-offset:3px">
+        Remove this memory
+      </button>
+    </div>
+  </div>
+
   <!-- SELLER REFUND CONFIRM MODAL — second-step confirm so an accidental
        tap doesn't issue a refund. Shows the refund amount + payment route
        so the seller knows exactly what's happening. -->

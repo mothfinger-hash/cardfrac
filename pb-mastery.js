@@ -25,6 +25,10 @@
   var SEEN_KEY = "pb_mastered_celebrated"; // [key,...] already auto-celebrated
   var SHOW_KEY = "pb_showcase_sets";       // [{key,name,game,ts},...] pinned
   var MASCOT_KEY = "pb_mastery_mascot";    // "duffalo" | "moth"
+  var RECAP_KEY  = "pb_set_recaps";        // { key: recapSnapshot } cached for cold opens
+
+  // Current overlay state (the overlay is rebuilt fresh per celebrate()).
+  var _curInfo = null, _curMascot = "duffalo", _flipped = false, _curRecap = null;
 
   var LINES = {
     duffalo: [
@@ -53,6 +57,19 @@
   }
   function readArr(key) { try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch (_) { return []; } }
   function writeArr(key, arr) { try { localStorage.setItem(key, JSON.stringify(arr)); } catch (_) {} }
+  function readObj(key) { try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (_) { return {}; } }
+  function writeObj(key, obj) { try { localStorage.setItem(key, JSON.stringify(obj)); } catch (_) {} }
+  // Recap snapshot cache — lets a cold re-open from the showcase (after a
+  // reload, when pb-app's in-memory set context is gone) still show the journey.
+  function _loadCachedRecap(k) { if (!k) return null; var m = readObj(RECAP_KEY); return (m && m[k]) ? m[k] : null; }
+  function _cacheRecap(k, recap) {
+    if (!k || !recap) return;
+    var m = readObj(RECAP_KEY);
+    m[k] = recap;
+    var keys = Object.keys(m);
+    if (keys.length > 60) delete m[keys[0]]; // cap — cannot grow without bound
+    writeObj(RECAP_KEY, m);
+  }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function toast(msg) { if (typeof window.showToast === "function") { try { window.showToast(msg); return; } catch (_) {} } }
 
@@ -112,6 +129,9 @@
       ".pbm-close{position:fixed;top:14px;right:16px;z-index:2;background:rgba(10,34,40,.85);border:1px solid rgba(84,235,208,.3);color:var(--accent,#54ebd0);width:38px;height:38px;border-radius:50%;cursor:pointer;font-size:18px;line-height:1}",
       "#pbmFlexBtn{flex:0 0 auto;border:0;cursor:pointer;font-family:'Orbitron',monospace;font-weight:700;font-size:.58rem;letter-spacing:.1em;padding:8px 12px;border-radius:9px;text-transform:uppercase;",
       "background:linear-gradient(#5affd8,#2bbfa7);color:#06231f;box-shadow:0 0 14px rgba(84,235,208,.3);white-space:nowrap}",
+      ".pbm-card{transition:transform .16s ease}",
+      ".pbm-row .rc-val{max-width:62%;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".pbm-recap-cap{font-family:'Space Mono',monospace;font-size:.58rem;color:var(--muted,#6f9b97);text-align:center;margin-top:10px;font-style:italic;line-height:1.45}",
       ".pbm-confetti{position:fixed;z-index:100051;pointer-events:none}",
       ".pbm-confetti i{position:absolute;width:8px;height:8px;opacity:0;animation:pbmShard 1s ease-out forwards}",
       "@keyframes pbmFade{from{opacity:0}to{opacity:1}}",
@@ -147,6 +167,42 @@
       '<div class="pbm-foot"><span>' + handle + '</span><span class="pb">PB</span></div>';
   }
 
+  // Recap (flip-side) inner HTML. Reuses the card classes so it sits on the
+  // same styled face. recap may be null/partial — every field degrades to a
+  // dash so the layout stays stable while the real numbers load.
+  function recapInnerHtml(info, recap) {
+    var handle = info.handle ? "@" + esc(info.handle) : "pathbinder.gg";
+    function fmtDate(at) {
+      if (!at) return "";
+      try { var d = new Date(at); if (isNaN(d.getTime())) return ""; return d.toLocaleDateString(undefined, { year: "numeric", month: "short" }); }
+      catch (_) { return ""; }
+    }
+    function row(lab, val) {
+      return '<div class="pbm-row"><span>' + esc(lab) + '</span><b class="rc-val">' + esc(val) + "</b></div>";
+    }
+    var r = recap || {};
+    var firstVal = (r.first && r.first.name) ? (r.first.name + (fmtDate(r.first.at) ? "  ·  " + fmtDate(r.first.at) : "")) : "—";
+    var finalVal = (r.final && r.final.name) ? (r.final.name + (fmtDate(r.final.at) ? "  ·  " + fmtDate(r.final.at) : "")) : "—";
+    var daysVal  = (r.days != null) ? (r.days === 0 ? "Same day" : r.days + (r.days === 1 ? " day" : " days")) : "—";
+    var chaseVal = r.longest ? (r.longest.days + (r.longest.days === 1 ? " day" : " days") + (r.longest.name ? "  ·  " + r.longest.name : "")) : "—";
+    var helpers  = (r.helpers && r.helpers.length)
+      ? r.helpers.map(function (h) { return h.charAt(0) === "@" ? h : "@" + h; }).join(", ")
+      : "";
+    return '' +
+      '<div class="pbm-hdr">◈ Your Journey</div>' +
+      '<div class="pbm-nm">' + esc(info.name || "This set") + "</div>" +
+      '<div class="pbm-sub">Set recap</div>' +
+      '<div class="pbm-rows">' +
+        row("First card", firstVal) +
+        row("Completed", finalVal) +
+        row("Days to master", daysVal) +
+        row("Longest chase", chaseVal) +
+        (helpers ? row("Helped by", helpers) : "") +
+      "</div>" +
+      '<div class="pbm-recap-cap">The story of one finished set.</div>' +
+      '<div class="pbm-foot"><span>' + handle + '</span><span class="pb">PB</span></div>';
+  }
+
   function gameLabel(g) {
     var map = { "pokemon-en": "Pokémon", "pokemon-jp": "Pokémon · JP", mtg: "Magic", ygo: "Yu-Gi-Oh!", op: "One Piece" };
     return map[g] || "Trading cards";
@@ -157,6 +213,11 @@
     injectCss();
     closeOverlay();
     var m = mascot();
+    // Reset flip state for this showing. Seed the recap from the snapshot cache
+    // so a cold re-open from the showcase can flip instantly; a live context
+    // (fresh completion this session) recomputes on first flip.
+    _curInfo = info; _curMascot = m; _flipped = false;
+    _curRecap = _loadCachedRecap(info.key) || null;
 
     var ov = document.createElement("div");
     ov.id = "pbmOverlay";
@@ -175,6 +236,7 @@
         '<button class="pbm-btn sec" id="pbmShow">Add to showcase</button>' +
       "</div>" +
       '<div class="pbm-mini">' +
+        '<button id="pbmFlip">◆ Your journey</button>' +
         '<button id="pbmReplay">▶ Replay</button>' +
         '<span class="pbm-toggle"><button data-m="duffalo" aria-pressed="' + (m === "duffalo") + '">Duffalo</button>' +
         '<button data-m="moth" aria-pressed="' + (m === "moth") + '">Moth</button></span>' +
@@ -186,6 +248,7 @@
     ov.querySelector("#pbmShare").onclick = function () { shareFlex(info); };
     ov.querySelector("#pbmShow").onclick = function (e) { addToShowcase(info, e.currentTarget); };
     ov.querySelector("#pbmReplay").onclick = function () { confettiBurst(); var im = document.getElementById("pbmMascotImg"); if (im) { im.style.animation = "none"; void im.offsetWidth; im.style.animation = ""; } };
+    var _flipBtn = ov.querySelector("#pbmFlip"); if (_flipBtn) _flipBtn.onclick = toggleFlip;
     ov.querySelectorAll(".pbm-toggle button").forEach(function (b) {
       b.onclick = function () {
         var nm = b.dataset.m; setMascot(nm);
@@ -231,6 +294,52 @@
     }
     if (btn) { btn.textContent = "✓ In showcase"; btn.disabled = true; btn.style.opacity = ".7"; }
     toast("Added to your showcase");
+  }
+
+  // ---- flip to the recap (journey) face ----------------------------------
+  // A rotateY swap rather than a true two-face flip — the card is auto-height,
+  // so swapping innerHTML at the edge-on midpoint reads as a flip without the
+  // equal-height absolute-face layout a 3D flip would force.
+  function toggleFlip() {
+    var card = document.getElementById("pbmCard");
+    var btn = document.getElementById("pbmFlip");
+    if (!card) return;
+    _flipped = !_flipped;
+    if (btn) btn.textContent = _flipped ? "◆ Front" : "◆ Your journey";
+    card.style.transform = "rotateY(90deg)";
+    setTimeout(function () {
+      if (_flipped) {
+        card.innerHTML = recapInnerHtml(_curInfo, _curRecap); // dashes if not loaded yet
+        if (!_curRecap) _loadRecapInto(card);
+      } else {
+        card.innerHTML = cardInnerHtml(_curInfo, _curMascot);
+      }
+      card.style.transform = "rotateY(0deg)";
+    }, 160);
+  }
+
+  // Pull the recap from pb-app's lazy hook (or the snapshot cache), then fill
+  // the already-flipped back face. No-ops cleanly if the user flipped back or
+  // celebrated a different set before it resolves.
+  function _loadRecapInto(card) {
+    var want = _curInfo;
+    function apply(recap) {
+      if (_curInfo !== want || !recap) return;
+      _curRecap = recap;
+      _cacheRecap(want.key, recap);
+      if (_flipped && card && document.body.contains(card)) card.innerHTML = recapInnerHtml(want, recap);
+    }
+    if (typeof window._pbComputeSetRecap !== "function") {
+      apply(_loadCachedRecap(want && want.key));
+      return;
+    }
+    try {
+      window._pbComputeSetRecap(want, function (recap) {
+        apply(recap || _loadCachedRecap(want && want.key));
+      });
+    } catch (_) {
+      apply(_loadCachedRecap(want && want.key));
+    }
   }
 
   // ---- flex card on canvas (share) ---------------------------------------
@@ -317,6 +426,90 @@
     img.src = SPRITES + m + "-celebrate.webp";
   }
 
+  // Flip-side (recap) share image. Mirrors renderCard's frame / header /
+  // signature; swaps the ring + counts for the journey rows. recap is the
+  // snapshot object (same shape recapInnerHtml renders).
+  function renderCardBack(info, recap, cb) {
+    var W = 1080, H = 1350;
+    var canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    var ctx = canvas.getContext("2d");
+
+    var accent = cv("--accent", "#54ebd0"), copper = cv("--copper", "#efa467");
+    var text = cv("--text", "#dcefe9"), muted = cv("--muted", "#6f9b97");
+    var surf = cv("--surface", "#0a2027"), bgCol = cv("--bg", "#040f15");
+
+    var bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, surf); bg.addColorStop(1, bgCol);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = rgba(accent, 0.5); ctx.lineWidth = 4; ctx.strokeRect(42, 42, W - 84, H - 84);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = copper; ctx.font = "700 32px 'Orbitron', monospace";
+    ctx.fillText("◈  YOUR JOURNEY  ◈", W / 2, 132);
+
+    ctx.fillStyle = text;
+    var name = String(info.name || "This set").toUpperCase();
+    var size = 92;
+    ctx.font = "800 " + size + "px 'Orbitron', monospace";
+    while (size > 46 && ctx.measureText(name).width > W - 170) { size -= 6; ctx.font = "800 " + size + "px 'Orbitron', monospace"; }
+    wrapText(ctx, name, W / 2, 238, W - 170, size + 12);
+
+    ctx.fillStyle = muted; ctx.font = "400 30px 'Space Mono', monospace";
+    ctx.fillText("SET RECAP", W / 2, 306);
+
+    var r = recap || {};
+    function fmtDate(at) { if (!at) return ""; try { var d = new Date(at); if (isNaN(d.getTime())) return ""; return d.toLocaleDateString(undefined, { year: "numeric", month: "short" }); } catch (_) { return ""; } }
+    function clip(s, max) { s = String(s == null ? "" : s); return s.length > max ? s.slice(0, max - 1) + "…" : s; }
+    var firstVal = (r.first && r.first.name) ? clip(r.first.name, 22) : "—";
+    var firstSub = (r.first && fmtDate(r.first.at)) ? fmtDate(r.first.at) : "";
+    var finalVal = (r.final && r.final.name) ? clip(r.final.name, 22) : "—";
+    var finalSub = (r.final && fmtDate(r.final.at)) ? fmtDate(r.final.at) : "";
+    var daysVal  = (r.days != null) ? (r.days === 0 ? "Same day" : r.days + (r.days === 1 ? " day" : " days")) : "—";
+    var chaseVal = r.longest ? (r.longest.days + (r.longest.days === 1 ? " day" : " days")) : "—";
+    var helpers  = (r.helpers && r.helpers.length)
+      ? clip(r.helpers.map(function (h) { return h.charAt(0) === "@" ? h : "@" + h; }).join(", "), 28) : "—";
+
+    var rows = [
+      ["FIRST CARD", firstVal, firstSub],
+      ["COMPLETED", finalVal, finalSub],
+      ["DAYS TO MASTER", daysVal, ""],
+      ["LONGEST CHASE", chaseVal, ""],
+      ["HELPED BY", helpers, ""]
+    ];
+    var ry = 452;
+    rows.forEach(function (rw) {
+      ctx.textAlign = "left"; ctx.fillStyle = muted; ctx.font = "400 28px 'Space Mono', monospace";
+      ctx.fillText(rw[0], 150, ry);
+      ctx.textAlign = "right"; ctx.fillStyle = accent; ctx.font = "700 34px 'Orbitron', monospace";
+      ctx.fillText(rw[1], W - 150, ry);
+      if (rw[2]) { ctx.textAlign = "right"; ctx.fillStyle = muted; ctx.font = "400 22px 'Space Mono', monospace"; ctx.fillText(rw[2], W - 150, ry + 30); }
+      ctx.strokeStyle = rgba(muted, 0.25); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(150, ry + 50); ctx.lineTo(W - 150, ry + 50); ctx.stroke();
+      ry += 104;
+    });
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = text; ctx.font = "400 34px 'Space Mono', monospace";
+    ctx.fillText(info.handle ? "@" + info.handle : "Mastered on PathBinder", W - 150, H - 236);
+    ctx.fillStyle = accent; ctx.font = "900 78px 'Orbitron', monospace";
+    ctx.fillText("PB", W - 150, H - 150);
+    ctx.textAlign = "center"; ctx.fillStyle = muted; ctx.font = "400 28px 'Space Mono', monospace";
+    ctx.fillText("Track yours free at pathbinder.gg", W / 2, H - 78);
+
+    var m = mascot();
+    var img = new Image();
+    img.onload = function () {
+      var dh = 300, dw = dh * ((img.naturalWidth / img.naturalHeight) || 1);
+      ctx.save(); ctx.shadowColor = rgba(accent, 0.28); ctx.shadowBlur = 22;
+      ctx.drawImage(img, 96, H - 104 - dh, dw, dh);
+      ctx.restore();
+      cb(canvas);
+    };
+    img.onerror = function () { cb(canvas); };
+    img.src = SPRITES + m + "-celebrate.webp";
+  }
+
   function wrapText(ctx, str, x, y, maxW, lh) {
     var words = str.split(" "), line = "", lines = [];
     for (var i = 0; i < words.length; i++) {
@@ -332,8 +525,14 @@
   async function shareFlex(info) {
     toast("Building your flex card…");
     try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (_) {}
-    renderCard(info, function (canvas) { shareOrPreview(canvas, info); });
-    try { if (typeof window.logEvent === "function") window.logEvent("set_mastered_share", { game: info.game || "" }); } catch (_) {}
+    // Share whichever face is showing — the celebration card, or the recap
+    // if the user flipped to their journey.
+    if (_flipped && _curRecap) {
+      renderCardBack(info, _curRecap, function (canvas) { shareOrPreview(canvas, info); });
+    } else {
+      renderCard(info, function (canvas) { shareOrPreview(canvas, info); });
+    }
+    try { if (typeof window.logEvent === "function") window.logEvent("set_mastered_share", { game: info.game || "", face: (_flipped && _curRecap) ? "recap" : "front" }); } catch (_) {}
   }
 
   async function shareOrPreview(canvas, info) {
