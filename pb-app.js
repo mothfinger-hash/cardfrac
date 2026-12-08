@@ -6943,34 +6943,50 @@ function _loadAdmin(){
         const up = Number(d) >= 0;
         dashAlerts.push({ico:up?'accent':'warn',title:c.card_name,sub:`Price ${up?'↑':'↓'} ${Math.abs(d)}% vs purchase`,delta:(up?'+':'')+d+'%',up});
       });
-      // Wishlist-in-marketplace alerts. For each ghost card (wishlist),
-      // check whether an active marketplace listing matches by name +
-      // game. When a listing exists, surface it so the user knows their
-      // wishlist card is for sale. Match is case-insensitive name with
-      // optional game_type tie-break, and we only show ACTIVE listings
-      // (not sold / paused). Listings sorted by price ascending so the
-      // user sees the cheapest first.
+      // Wishlist-in-marketplace alerts (the Ghost Hunter roll-up). For each
+      // ghost card, check whether an active marketplace listing matches. The
+      // precise signal is an EXACT printing match (api_card_id + variant) —
+      // this is what Ghost Hunter's per-ghost overlay uses too. A normalized
+      // name match is kept ONLY as a fallback for name-only ghosts (no
+      // api_card_id), so a Charizard wishlist no longer lights up for every
+      // unrelated Charizard printing. Active listings only (not sold / paused),
+      // cheapest first, and each row deep-links to the listing via viewDetail.
       try {
-        const _wishMap = new Map();   // normalized name → wishlist card
+        const _exactMap = new Map();  // "apiCardId:variant" → ghost (has api_card_id)
+        const _nameMap  = new Map();  // normalized name → ghost (no api_card_id only)
         ghostCards.forEach(c => {
-          const k = (c.card_name || '').toLowerCase().trim();
-          if (k) _wishMap.set(k, c);
+          if (c.api_card_id) {
+            _exactMap.set(String(c.api_card_id) + ':' + (c.variant || 'normal'), c);
+          } else {
+            const k = (c.card_name || '').toLowerCase().trim();
+            if (k) _nameMap.set(k, c);
+          }
         });
         const _activeListings = (listings || []).filter(l =>
           (l.status === 'active' || l.status === 'available')
         );
+        const _meId = currentUser && currentUser.id;
         const _matched = [];
         for (const l of _activeListings) {
-          const k = (l.name || '').toLowerCase().trim();
-          const wish = _wishMap.get(k);
+          // Never alert the user about their own listing (matches the Ghost
+          // Hunter overlay's self-exclusion).
+          if (_meId && String(l.seller_id || l.sellerId || '') === String(_meId)) continue;
+          let wish = null;
+          if (l.apiCardId) {
+            wish = _exactMap.get(String(l.apiCardId) + ':' + (l.variant || 'normal')) || null;
+          }
+          if (!wish) {
+            const nameWish = _nameMap.get((l.name || '').toLowerCase().trim());
+            // Name fallback still honours the optional game-type tie-break.
+            if (nameWish && !(nameWish.game_type && l.gameType && nameWish.game_type !== l.gameType)) {
+              wish = nameWish;
+            }
+          }
           if (!wish) continue;
-          // Optional game-type sanity check when both sides have one
-          if (wish.game_type && l.gameType && wish.game_type !== l.gameType) continue;
           _matched.push({
             wish,
             listing:  l,
             price:    l.list_price || l.value || 0,
-            sellerId: l.seller_id || l.sellerId,
           });
         }
         // Cheapest matches first, cap to 4 alert rows so the panel
@@ -6978,9 +6994,10 @@ function _loadAdmin(){
         _matched.sort((a, b) => a.price - b.price);
         _matched.slice(0, 4).forEach(m => {
           dashAlerts.push({
-            ico:   'info',
-            title: m.wish.card_name,
-            sub:   `Your wishlist card is for sale — $${Number(m.price).toLocaleString()} on the marketplace`,
+            ico:       'info',
+            title:     m.wish.card_name,
+            sub:       `Your wishlist card is for sale — $${Number(m.price).toLocaleString()} on the marketplace`,
+            listingId: m.listing.id,   // deep-link: the row opens the listing via viewDetail
           });
         });
       } catch(_) { /* best-effort — don't break alerts on edge cases */ }
@@ -7254,11 +7271,11 @@ function _loadAdmin(){
               </div>
               <div class="ndash-panel-body">
                 ${dashAlerts.length>0 ? dashAlerts.slice(0,6).map(a=>`
-                <div class="ndash-alert-row">
+                <div class="ndash-alert-row"${a.listingId?` onclick="viewDetail('${a.listingId}')" style="cursor:pointer"`:''}>
                   <div class="ndash-alert-ico ${a.ico==='warn'?'warn':a.ico==='info'?'info':''}">${_ico(a.ico)}</div>
                   <div class="ndash-alert-body">
                     <div class="ndash-alert-title">${_escHtml(a.title)}${a.delta?` <span style="color:${a.up?'var(--accent)':'var(--red,#FF4D3D)'}">${a.delta}</span>`:''}</div>
-                    <div class="ndash-alert-sub">${_escHtml(a.sub)}</div>
+                    <div class="ndash-alert-sub">${_escHtml(a.sub)}${a.listingId?` <span style="color:var(--accent)">View &rarr;</span>`:''}</div>
                   </div>
                 </div>`).join('') : '<div style="text-align:center;padding:16px;color:var(--muted);font-size:.75rem">No alerts</div>'}
               </div>
@@ -20040,7 +20057,12 @@ function _loadAdmin(){
             </div>
           </div>
 
-          <div style="display:flex;gap:10px;margin-top:22px;flex-wrap:wrap;justify-content:center;align-items:center">
+          <div style="display:flex;justify-content:center;margin-top:18px">
+            <button onclick="openGhostHunter('${item.id}')"
+              style="padding:10px 20px;border:1px solid var(--accent);background:rgba(var(--accent-rgb),.1);color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.82rem;cursor:pointer;letter-spacing:.03em">◆ Watch for matches</button>
+          </div>
+
+          <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;justify-content:center;align-items:center">
             <button onclick="convertGhostToOwned('${item.id}')"
               style="padding:9px 18px;border:1px solid var(--green);background:rgba(210,120,40,.08);color:var(--green);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;cursor:pointer">Mark_As_Owned</button>
             <button onclick="deleteCollectionItem('${item.id}')"
@@ -20809,6 +20831,156 @@ function _loadAdmin(){
       renderBinder();
       renderDashboard();
     }
+
+    // ══ GHOST HUNTER ════════════════════════════════════════════════════════
+    // Per-ghost "Watch for matches": given a wishlist (ghost) card, surface the
+    // EXACT printing (api_card_id + variant) that is for sale on the marketplace
+    // right now. Marketplace is the single v1 source — friends-trade + opt-in
+    // shop discovery are roadmap "later". No new schema: reuses collection_items
+    // (api_card_id / variant / savings_goal / created_at) + the listings global
+    // + viewDetail. Stock is re-checked live on open so "last checked" is honest
+    // and the ~1000-row cap on the initial listings load can never hide a match.
+
+    function _ghGhostAgeDays(item) {
+      if (!item || !item.created_at) return null;
+      var ms = Date.now() - new Date(item.created_at).getTime();
+      if (!isFinite(ms) || ms < 0) return null;
+      return Math.floor(ms / 86400000);
+    }
+
+    // A listing is buyable when active/available (mirrors the dashboard match
+    // and viewDetail's isSold logic — excludes sold/paused/inactive).
+    function _ghIsBuyable(l) {
+      return !!l && (l.status === 'active' || l.status === 'available');
+    }
+
+    // Merge a freshly-fetched (mapped) listing into the in-memory `listings`
+    // array so viewDetail() — which does listings.find(id) — can resolve a row
+    // that was not in the capped initial load.
+    function _ghMergeListing(mapped) {
+      if (!mapped || !mapped.id || typeof listings === 'undefined') return;
+      var i = listings.findIndex(function (l) { return String(l.id) === String(mapped.id); });
+      if (i === -1) listings.push(mapped); else listings[i] = mapped;
+    }
+
+    function _ghPrice(l) { return Number(l.list_price || l.value || 0); }
+
+    // Build the match list for a ghost, cheapest first (mapped-shape listings).
+    // Exact (api_card_id + variant) when the ghost has a catalog link; a
+    // normalized-name fallback otherwise so name-only ghosts do not regress.
+    // Excludes the user's own listings.
+    async function _ghFindMatches(item) {
+      var meId = currentUser && currentUser.id;
+      var wantVariant = (item.variant || 'normal');
+      var out = [];
+      if (item.api_card_id) {
+        // Fresh recheck — scoped by the catalog id, so a cap on the global
+        // listings load can never hide a match and "checked just now" is true.
+        var rows = null;
+        try {
+          var r = await sb.from('listings').select('*')
+            .eq('api_card_id', item.api_card_id)
+            .neq('status', 'inactive');
+          rows = r && r.data;
+        } catch (_) { rows = null; }
+        if (rows) {
+          rows.forEach(function (raw) {
+            var l = mapListing(raw);
+            _ghMergeListing(l);                                    // keep viewDetail resolvable
+            if (!_ghIsBuyable(l)) return;
+            if ((l.variant || 'normal') !== wantVariant) return;
+            if (meId && String(l.seller_id) === String(meId)) return;
+            out.push(l);
+          });
+        } else {
+          // Query failed — degrade to the in-memory array (still exact by id).
+          (typeof listings !== 'undefined' ? listings : []).forEach(function (l) {
+            if (!_ghIsBuyable(l)) return;
+            if (String(l.apiCardId || '') !== String(item.api_card_id)) return;
+            if ((l.variant || 'normal') !== wantVariant) return;
+            if (meId && String(l.seller_id) === String(meId)) return;
+            out.push(l);
+          });
+        }
+      } else {
+        // No catalog link — normalized-name fallback over the in-memory array,
+        // mirroring the dashboard roll-up so nothing regresses.
+        var key = (item.card_name || '').toLowerCase().trim();
+        (typeof listings !== 'undefined' ? listings : []).forEach(function (l) {
+          if (!_ghIsBuyable(l)) return;
+          if ((l.name || '').toLowerCase().trim() !== key) return;
+          if (item.game_type && l.gameType && item.game_type !== l.gameType) return;
+          if (meId && String(l.seller_id) === String(meId)) return;
+          out.push(l);
+        });
+      }
+      out.sort(function (a, b) { return _ghPrice(a) - _ghPrice(b); });
+      return out;
+    }
+
+    function _ghMatchRowHtml(l, item) {
+      const price = _ghPrice(l);
+      const goal = Number(item.savings_goal || 0);
+      const atTarget = goal > 0 && price <= goal;
+      const cond = _escHtml(String(l.condition || 'NM'));
+      const seller = l.sellerName ? _escHtml(String(l.sellerName)) : 'A seller';
+      const thumb = (l.photos && l.photos[0]) ? l.photos[0] : (item.card_image_url || '');
+      const priceStr = price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return `<div class="gh-match-row">
+        ${thumb
+          ? `<img class="gh-thumb" src="${_escHtml(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`
+          : `<div class="gh-thumb"></div>`}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:.9rem;color:var(--accent);font-weight:700">$${priceStr}${atTarget ? `<span class="gh-target">AT YOUR TARGET</span>` : ''}</div>
+          <div style="font-size:.68rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cond} &middot; ${seller}</div>
+        </div>
+        <button class="gh-view-btn" onclick="closeModal('ghostHunterModal');closeModal('binderDetailModal');viewDetail('${l.id}')">View listing</button>
+      </div>`;
+    }
+
+    async function openGhostHunter(itemId) {
+      const item = (collectionItems || []).find(function (c) { return String(c.id) === String(itemId); });
+      if (!item) { showToast('Card not found'); return; }
+      openModal('ghostHunterModal');
+      var body = document.getElementById('ghBody');
+      if (body) body.innerHTML = `<div style="text-align:center;padding:34px 10px;color:var(--muted);font-size:.8rem">Checking the marketplace&hellip;</div>`;
+
+      let matches = [];
+      try { matches = await _ghFindMatches(item); } catch (_) { matches = []; }
+      body = document.getElementById('ghBody');
+      if (!body) return;
+
+      const ageDays = _ghGhostAgeDays(item);
+      const ageStr = (ageDays == null) ? '' : (ageDays === 0 ? 'today' : (ageDays === 1 ? '1 day' : ageDays + ' days'));
+      const name = _escHtml(item.card_name || 'This card');
+      const found = matches.length > 0;
+      const moth = found ? 'moth-celebrate' : 'moth-sleep';
+
+      let caption;
+      if (found) {
+        const n = matches.length;
+        caption = `${name}${ageStr ? ` has been a ghost for ${ageStr}.` : '.'} ${n === 1 ? 'One is for sale right now.' : `${n} are for sale right now.`}`;
+      } else {
+        caption = `${ageStr ? `${name} has been a ghost for ${ageStr}. ` : ''}Still hunting &mdash; nothing on the marketplace right now. We will keep watching.`;
+      }
+
+      const why = item.api_card_id
+        ? `Matched on the exact printing${((item.variant || 'normal') !== 'normal') ? ' and finish' : ''}. Checked just now.`
+        : `Matched by card name. Checked just now.`;
+
+      let html = `<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
+        <img class="gh-moth" src="/sprites/${moth}.webp" alt="" onerror="this.style.display='none'">
+        <div style="flex:1;min-width:0;font-size:.82rem;color:var(--text);line-height:1.45">${caption}</div>
+      </div>`;
+
+      if (found) {
+        html += `<div style="font-size:.62rem;color:var(--muted);letter-spacing:.05em;margin-bottom:8px;text-transform:uppercase">${why}</div>`;
+        html += matches.slice(0, 12).map(function (l) { return _ghMatchRowHtml(l, item); }).join('');
+      }
+
+      body.innerHTML = html;
+    }
+    window.openGhostHunter = openGhostHunter;
 
     /* ══ ADD CARD DEVICE FUNCTIONS ══════════════════════════════════════════ */
 
