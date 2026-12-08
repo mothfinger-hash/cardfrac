@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v701';
+const CACHE = 'pathbinder-v703';
 
 const PRECACHE = [
   '/offline.html',
@@ -647,6 +647,10 @@ const PRECACHE = [
   // /pb-callit.js — lazy-loaded "Call It" market-prediction game. Loads the
   // first time the Call It page opens. Precached so repeat visits are instant.
   '/pb-callit.js',
+  // /pb-hunt.js — lazy-loaded "The Last Five" shareable missing-card hunts.
+  // Loads on "Start a hunt" (owner) or a ?hunt= public link (visitor). Precached
+  // so a shared link opens instantly for a returning visitor.
+  '/pb-hunt.js',
   // Mascot sprites for the Set Mastered moment (celebrate pose) + Call It
   // (moth analyst: inspect idle, point empty-state). Other poses in /sprites/
   // cache on first use via the generic image handler.
