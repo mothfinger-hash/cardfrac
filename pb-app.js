@@ -31706,6 +31706,40 @@ function _loadAdmin(){
     // Reachable from the injected entry button's onclick stash.
     window._pbStartHuntFromSet = _startHuntFromSet;
 
+    // Owner's active hunts, keyed by scope_key (the set id). Loaded once, lazily,
+    // the first time a set-detail render needs it — so a return to the set can
+    // show "View hunt" instead of "Start a hunt" without an N+1 per render. The
+    // owner can read their own hunts directly (hunts_select_own RLS); no RPC.
+    window._myHuntScopes = window._myHuntScopes || null; // Map once loaded
+    var _myHuntScopesPromise = null;
+    function _ensureMyHuntScopes() {
+      if (window._myHuntScopes) return Promise.resolve(window._myHuntScopes);
+      if (_myHuntScopesPromise) return _myHuntScopesPromise;
+      if (typeof currentUser === 'undefined' || !currentUser) return Promise.resolve(new Map());
+      _myHuntScopesPromise = (async function () {
+        var map = new Map();
+        try {
+          var res = await sb.from('hunts')
+            .select('id,scope_key,status,token')
+            .eq('owner_id', currentUser.id)
+            .eq('status', 'active');
+          ((res && res.data) || []).forEach(function (h) {
+            if (h.scope_key) map.set(h.scope_key, { id: h.id, token: h.token, status: h.status });
+          });
+        } catch (_) {}
+        window._myHuntScopes = map;
+        return map;
+      })();
+      return _myHuntScopesPromise;
+    }
+    window._pbEnsureMyHunts = _ensureMyHuntScopes;
+    // Called by pb-hunt.js after a successful create so the cache stays warm.
+    window._pbRegisterHunt = function (scopeKey, huntId, token) {
+      if (!scopeKey) return;
+      if (!window._myHuntScopes) window._myHuntScopes = new Map();
+      window._myHuntScopes.set(scopeKey, { id: huntId, token: token, status: 'active' });
+    };
+
     // Fire a mastery progress update. If the lazy module hasn't loaded yet
     // (e.g. an instant cache-hit render), queue it and flush on script load —
     // re-resolving progEl from progSel so a later render still gets the button.
@@ -31811,26 +31845,47 @@ function _loadAdmin(){
         });
       } catch (_) {}
 
-      // The Last Five — offer a shareable hunt when 1–5 base slots remain.
-      // Inline-styled (copper) so it reads correctly before pb-hunt.js loads;
-      // mutually exclusive with the Set Mastered flex button (which only shows
-      // at 100%). Only for signed-in owners.
+      // The Last Five — a shareable "missing cards" hunt. Show the entry when
+      // 1–5 base slots remain (start one) OR the owner already has an active hunt
+      // for this set (view offers). Inline-styled copper so it reads before
+      // pb-hunt.js loads. Mutually exclusive with the Set Mastered flex button
+      // (that only shows at 100%). Signed-in owners only.
       try {
         var _missing = cards.filter(function (c) { return !ownedMap[c.id]; });
-        if (_missing.length >= 1 && _missing.length <= 5 &&
-            (typeof currentUser !== 'undefined' && currentUser)) {
+        var _signedOwner = (typeof currentUser !== 'undefined' && currentUser);
+        var _scopeKey = window._setsDetailSetId || '';
+        var _knownHunt = (window._myHuntScopes && _scopeKey) ? window._myHuntScopes.get(_scopeKey) : null;
+        var _eligible = _missing.length >= 1 && _missing.length <= 5;
+        if (_signedOwner && (_eligible || _knownHunt)) {
           var hb = document.createElement('button');
           hb.type = 'button';
-          hb.setAttribute('aria-label', 'Start a hunt for your missing cards');
           hb.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;gap:6px;' +
             'background:var(--surface);border:1px solid var(--copper);border-radius:12px;' +
             'padding:8px 12px;cursor:pointer;font-family:inherit;font-size:.7rem;font-weight:700;' +
             'color:var(--copper);letter-spacing:.03em;white-space:nowrap';
-          hb.innerHTML = '◈ Start a hunt';
+          var _setHuntLabel = function (hasHunt) {
+            hb.innerHTML = hasHunt ? '◈ View hunt' : '◈ Start a hunt';
+            hb.setAttribute('aria-label', hasHunt
+              ? 'View your hunt and offers' : 'Start a hunt for your missing cards');
+          };
+          _setHuntLabel(!!_knownHunt);
           hb.addEventListener('click', function () {
-            try { _startHuntFromSet(cards, ownedMap); } catch (_) {}
+            // Authoritative: resolve the module + the real cache before acting,
+            // so a stale label never double-creates or mis-routes.
+            _ensureHunt(function () {
+              _ensureMyHuntScopes().then(function (map) {
+                var h = (map && _scopeKey) ? map.get(_scopeKey) : null;
+                if (h && h.id) { try { window.PBHunt.manage(h.id); } catch (_) {} }
+                else { try { _startHuntFromSet(cards, ownedMap); } catch (_) {} }
+              });
+            });
           });
           progEl.appendChild(hb);
+          // Warm the cache and upgrade the label if a hunt turns up (cold start).
+          _ensureMyHuntScopes().then(function (map) {
+            if (!hb.isConnected) return;
+            _setHuntLabel(!!(map && _scopeKey && map.get(_scopeKey)));
+          });
         }
       } catch (_) {}
     }

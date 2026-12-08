@@ -33,6 +33,8 @@
 
   // Current public token (so rendered onclick handlers stay short).
   var _token = null;
+  // Hunt id currently open in the owner manage view (for _resolve / _revoke / _manage).
+  var _manageHuntId = null;
 
   // ── styles ──────────────────────────────────────────────────────
   function injectStyles() {
@@ -92,6 +94,30 @@
       '.pbh-load{padding:40px 10px;text-align:center;color:var(--muted);font-size:14px}',
       '.pbh-empty{text-align:center;padding:30px 14px;color:var(--muted);font-size:13px}',
       '.pbh-empty img{width:88px;height:88px;object-fit:contain;opacity:.9;margin-bottom:8px}',
+
+      // owner manage view — slots + offers + confirm/decline/revoke
+      '.pbh-slot{border:1px solid var(--surface2);background:var(--surface2);border-radius:12px;' +
+        'padding:10px 12px;margin-bottom:8px}',
+      '.pbh-slot.filled{opacity:.6}',
+      '.pbh-slot-head{display:flex;align-items:center;gap:10px}',
+      '.pbh-slot-head .wi{flex:1;min-width:0}',
+      '.pbh-slot-head .wn{font-weight:700;font-size:13px;color:var(--text)}',
+      '.pbh-slot-head .wm{font-size:11px;color:var(--muted);margin-top:2px}',
+      '.pbh-offer{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 10px;' +
+        'border-radius:9px;background:var(--surface);border:1px solid var(--surface2)}',
+      '.pbh-offer .oi{flex:1;min-width:0}',
+      '.pbh-offer .on{font-size:12px;font-weight:700;color:var(--text)}',
+      '.pbh-offer .on .ok{color:var(--accent);font-weight:700}',
+      '.pbh-offer .om{font-size:11px;color:var(--muted);margin-top:2px;white-space:pre-wrap;word-break:break-word}',
+      '.pbh-confirm{flex:0 0 auto;border:none;border-radius:8px;padding:6px 11px;cursor:pointer;' +
+        "font-family:inherit;font-size:11px;font-weight:700;background:var(--accent);color:#04120e}",
+      '.pbh-decline{flex:0 0 auto;border:1px solid var(--surface2);background:var(--surface);' +
+        'color:var(--muted);border-radius:8px;padding:6px 10px;cursor:pointer;font-family:inherit;font-size:11px}',
+      '.pbh-confirm:active,.pbh-decline:active{transform:scale(.97)}',
+      '.pbh-nooffers{font-size:11px;color:var(--muted);margin-top:6px;font-style:italic}',
+      '.pbh-revoke{flex:0 0 auto;background:none;border:1px solid var(--surface2);color:var(--muted);' +
+        'border-radius:8px;padding:7px 12px;cursor:pointer;font-family:inherit;font-size:11px}',
+      '.pbh-revoke.arm{border-color:var(--red);color:var(--red)}',
 
       // owner "Start a hunt" entry button (injected into the set progress bar)
       '.pbh-start{flex:0 0 auto;display:flex;align-items:center;gap:7px;background:var(--surface);' +
@@ -188,6 +214,9 @@
 
   function _renderCreated(hunt, wants, ctx) {
     _token = hunt.token;
+    _manageHuntId = hunt.id;
+    // Register in the owner-hunts cache so returning to the set shows "View hunt".
+    try { if (window._pbRegisterHunt) window._pbRegisterHunt(ctx && ctx.setId, hunt.id, hunt.token); } catch (_) {}
     var url = huntUrl(hunt.token);
     var list = wants.map(function (w) {
       return wantRowHtml({
@@ -206,7 +235,8 @@
         '<button type="button" class="pbh-copy" id="pbhCopyBtn" onclick="PBHunt._copy()">COPY</button>' +
       '</div>' +
       '<div class="pbh-wants">' + list + '</div>' +
-      '<div class="pbh-footer">Offers will show up in your hunt — confirm one and the slot fills.</div>'
+      '<div class="pbh-footer">Offers show up in your hunt — ' +
+        '<span class="pbh-cta" onclick="PBHunt._manage()">view offers</span> and confirm one to fill the slot.</div>'
     );
   }
 
@@ -321,10 +351,166 @@
     }
   }
 
+  // ── OWNER: manage a hunt (offers inbox + confirm/decline/revoke) ──
+  // Reads the owner's own hunt/wants/offers directly (owner-only RLS lets the
+  // signed-in owner select their rows — no RPC needed). Confirm/decline go
+  // through resolve_hunt_offer(); revoke is a direct owner update to
+  // status='revoked', which get_public_hunt() already excludes.
+  function _kindLabel(k) { return k === 'spotted' ? 'spotted one' : 'has it'; }
+
+  async function manage(huntId) {
+    if (!huntId) return;
+    if (!signedIn()) { if (window.openModal) openModal('loginModal'); return; }
+    injectStyles();
+    _overlay('<div class="pbh-load">Loading your hunt…</div>');
+    try {
+      var hres = await sb.from('hunts').select('*').eq('id', huntId).maybeSingle();
+      var hunt = hres && !hres.error ? hres.data : null;
+      if (!hunt) {
+        _overlay('<div class="pbh-empty">This hunt no longer exists.</div>' +
+          '<div class="pbh-footer"><span class="pbh-cta" onclick="PBHunt._close()">Close</span></div>');
+        return;
+      }
+      var wres = await sb.from('hunt_wants').select('*').eq('hunt_id', huntId);
+      var ores = await sb.from('hunt_offers').select('*').eq('hunt_id', huntId)
+        .eq('status', 'open').order('created_at', { ascending: true });
+      _renderManage(hunt, (wres && wres.data) || [], (ores && ores.data) || []);
+    } catch (e) {
+      _overlay('<div class="pbh-empty">Could not load your hunt.</div>' +
+        '<div class="pbh-footer"><span class="pbh-cta" onclick="PBHunt._close()">Close</span></div>');
+    }
+  }
+
+  function _renderManage(hunt, wants, offers) {
+    _manageHuntId = hunt.id;
+    _token = hunt.token;
+    var byWant = {};
+    offers.forEach(function (o) { var k = o.want_id || '_'; (byWant[k] = byWant[k] || []).push(o); });
+    var remaining = wants.filter(function (w) { return !w.filled; }).length;
+    // Only count offers that are still actionable — i.e. on a slot that is NOT
+    // yet filled. A sibling offer on an already-filled want stays 'open' in the
+    // DB but is no longer shown, so it must not inflate "offers to review".
+    var _filledWant = {};
+    wants.forEach(function (w) { if (w.filled) _filledWant[w.id] = true; });
+    var openCount = offers.filter(function (o) { return o.want_id && !_filledWant[o.want_id]; }).length;
+    var url = huntUrl(hunt.token);
+
+    var slots = wants.slice().sort(function (a, b) {
+      return (a.filled === b.filled) ? 0 : (a.filled ? 1 : -1);
+    }).map(function (w) {
+      var vb = (w.variant && w.variant !== 'normal')
+        ? '<span class="pbh-varbadge">' + esc(String(w.variant).replace(/_/g, ' ')) + '</span>' : '';
+      var head = '<div class="pbh-slot-head">' +
+        '<div class="wi"><div class="wn">' + esc(w.card_name || w.api_card_id || 'Card') + vb + '</div>' +
+        '<div class="wm">' + esc(w.set_name || '') + (w.card_number ? ' · ' + esc(w.card_number) : '') + '</div></div>' +
+        (w.filled ? '<span class="pbh-done-tick">✓ filled</span>' : '') + '</div>';
+      var body = '';
+      if (!w.filled) {
+        var os = byWant[w.id] || [];
+        if (!os.length) {
+          body = '<div class="pbh-nooffers">No offers yet</div>';
+        } else {
+          body = os.map(function (o) {
+            return '<div class="pbh-offer">' +
+              '<div class="oi"><div class="on">' + esc(o.offerer_name || 'A collector') +
+                ' <span class="ok">' + _kindLabel(o.kind) + '</span></div>' +
+              (o.note ? '<div class="om">' + esc(o.note) + '</div>' : '') + '</div>' +
+              '<button type="button" class="pbh-confirm" onclick="PBHunt._resolve(\'' + esc(o.id) + '\',true)">Confirm</button>' +
+              '<button type="button" class="pbh-decline" onclick="PBHunt._resolve(\'' + esc(o.id) + '\',false)">Decline</button>' +
+            '</div>';
+          }).join('');
+        }
+      }
+      return '<div class="pbh-slot' + (w.filled ? ' filled' : '') + '">' + head + body + '</div>';
+    }).join('');
+
+    var done = hunt.status === 'completed' || remaining === 0;
+    var sub = done
+      ? 'Every slot is filled — nice work.'
+      : '<strong>' + remaining + '</strong> ' + (remaining === 1 ? 'slot' : 'slots') + ' left' +
+        (openCount ? ' · <strong>' + openCount + '</strong> ' + (openCount === 1 ? 'offer' : 'offers') + ' to review' : '');
+
+    _overlay(
+      '<div class="pbh-eyebrow">◈ THE LAST FIVE</div>' +
+      '<h2 class="pbh-title">' + (done ? 'Hunt complete' : 'Your hunt') + '</h2>' +
+      '<p class="pbh-sub">' + sub + '</p>' +
+      '<div class="pbh-linkrow">' +
+        '<div class="pbh-link" id="pbhLink">' + esc(url) + '</div>' +
+        '<button type="button" class="pbh-copy" id="pbhCopyBtn" onclick="PBHunt._copy()">COPY</button>' +
+      '</div>' +
+      '<div>' + slots + '</div>' +
+      '<div class="pbh-footer" style="display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left">' +
+        '<span style="color:var(--muted)">Confirm an offer, then add the card to your binder the usual way.</span>' +
+        '<button type="button" class="pbh-revoke" id="pbhRevokeBtn" onclick="PBHunt._revoke()">Revoke link</button>' +
+      '</div>'
+    );
+  }
+
+  async function resolve(offerId, accept) {
+    if (!offerId || !_manageHuntId) return;
+    var btnMsg = accept ? 'Confirmed — add it to your binder when it lands' : 'Offer declined';
+    try {
+      var res = await sb.rpc('resolve_hunt_offer', { p_offer_id: offerId, p_accept: !!accept });
+      if (res && res.error) {
+        if (window.showToast) showToast((res.error.message || 'Could not update that.').replace(/^.*?:\s*/, ''), 'error');
+        return;
+      }
+      if (window.showToast) showToast(btnMsg, accept ? 'success' : '');
+      manage(_manageHuntId); // refresh the inbox
+    } catch (e) {
+      if (window.showToast) showToast('Could not update that.', 'error');
+    }
+  }
+
+  function revoke() {
+    var b = el('pbhRevokeBtn');
+    if (!b) return;
+    if (b.getAttribute('data-arm') !== '1') {
+      b.setAttribute('data-arm', '1');
+      b.classList.add('arm');
+      b.textContent = 'Really revoke?';
+      setTimeout(function () {
+        var bb = el('pbhRevokeBtn');
+        if (bb && bb.getAttribute('data-arm') === '1') {
+          bb.setAttribute('data-arm', '0'); bb.classList.remove('arm'); bb.textContent = 'Revoke link';
+        }
+      }, 4000);
+      return;
+    }
+    _doRevoke();
+  }
+
+  async function _doRevoke() {
+    if (!_manageHuntId) return;
+    var id = _manageHuntId;
+    try {
+      var res = await sb.from('hunts')
+        .update({ status: 'revoked', updated_at: new Date().toISOString() })
+        .eq('id', id);
+      if (res && res.error) { if (window.showToast) showToast('Could not revoke the link.', 'error'); return; }
+      // Drop it from the owner cache so set-detail reverts to "Start a hunt".
+      try {
+        if (window._myHuntScopes && window._myHuntScopes.forEach) {
+          var kill = [];
+          window._myHuntScopes.forEach(function (v, k) { if (v && v.id === id) kill.push(k); });
+          kill.forEach(function (k) { window._myHuntScopes.delete(k); });
+        }
+      } catch (_) {}
+      if (window.showToast) showToast('Hunt link revoked', 'success');
+      close();
+    } catch (e) {
+      if (window.showToast) showToast('Could not revoke the link.', 'error');
+    }
+  }
+
   window.PBHunt = {
     start: start,
     openPublic: openPublic,
+    manage: manage,
     _offer: offer,
+    _resolve: resolve,
+    _revoke: revoke,
+    _manage: function () { if (_manageHuntId) manage(_manageHuntId); },
     _copy: copyLink,
     _close: close
   };
