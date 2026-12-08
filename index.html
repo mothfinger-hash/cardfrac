@@ -1278,6 +1278,9 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
          has a subsidiary-invite quota. Routes to Generate (if invites left)
          or My Invites (if all used). -->
     <div class="dropdown-item" id="betaInviteBtn" style="display:none" onclick="openSubsidiaryInviteMenu();document.getElementById('avatarDropdown')?.classList?.remove('open')">Invite Friends <span id="betaInviteCount" style="margin-left:4px;color:var(--muted)"></span></div>
+    <!-- The Last Five: surfaced by _refreshMyHuntsMenu() when the owner has an
+         active hunt. Opens the My Hunts list (lazy pb-hunt.js). -->
+    <div class="dropdown-item" id="myHuntsBtn" style="display:none" onclick="openMyHuntsMenu();document.getElementById('avatarDropdown')?.classList?.remove('open')">My Hunts <span id="myHuntsCount" style="margin-left:4px;color:var(--muted)"></span></div>
     <div class="dropdown-divider"></div>
     <div class="dropdown-item" onclick="openAccountSettingsModal();document.getElementById('avatarDropdown')?.classList?.remove('open')">Account Settings</div>
     <div class="dropdown-divider"></div>

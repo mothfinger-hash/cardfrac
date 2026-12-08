@@ -2266,13 +2266,13 @@ function _loadAdmin(){
       e.stopPropagation();
       const dd = document.getElementById('avatarDropdown');
       dd.classList.toggle('open');
-      if (dd.classList.contains('open')) { renderDdBadges(); updateAvatarBtnLabel(); _refreshBetaInviteMenu(); }
+      if (dd.classList.contains('open')) { renderDdBadges(); updateAvatarBtnLabel(); _refreshBetaInviteMenu(); if (window._refreshMyHuntsMenu) window._refreshMyHuntsMenu(); }
     };
     document.getElementById('userChip').addEventListener('click', (e) => {
       e.stopPropagation();
       const dd = document.getElementById('avatarDropdown');
       dd.classList.toggle('open');
-      if (dd.classList.contains('open')) { renderDdBadges(); updateAvatarBtnLabel(); _refreshBetaInviteMenu(); }
+      if (dd.classList.contains('open')) { renderDdBadges(); updateAvatarBtnLabel(); _refreshBetaInviteMenu(); if (window._refreshMyHuntsMenu) window._refreshMyHuntsMenu(); }
     });
     document.getElementById('myAccountBtn').addEventListener('click', () => {
       document.getElementById('avatarDropdown').classList.remove('open');
@@ -31739,6 +31739,30 @@ function _loadAdmin(){
       if (!window._myHuntScopes) window._myHuntScopes = new Map();
       window._myHuntScopes.set(scopeKey, { id: huntId, token: token, status: 'active' });
     };
+
+    // Avatar-menu "My Hunts" entry — the global way into a hunt, so one stays
+    // reachable even when its set is no longer in the "1–5 left" window. Routes
+    // into PBHunt.list().
+    function openMyHuntsMenu() {
+      _ensureHunt(function () { try { window.PBHunt.list(); } catch (_) {} });
+    }
+    window.openMyHuntsMenu = openMyHuntsMenu;
+
+    // Show/hide the dropdown item on open. Shown when the owner has ≥1 active
+    // hunt (the actionable case — reuses the cached active-hunt map, so no extra
+    // round-trip). Completed hunts still appear inside the list view itself.
+    async function _refreshMyHuntsMenu() {
+      var item = document.getElementById('myHuntsBtn');
+      if (!item) return;
+      try {
+        var map = await _ensureMyHuntScopes();
+        var n = (map && map.size) || 0;
+        item.style.display = n ? '' : 'none';
+        var c = document.getElementById('myHuntsCount');
+        if (c) c.textContent = n ? '(' + n + ')' : '';
+      } catch (_) {}
+    }
+    window._refreshMyHuntsMenu = _refreshMyHuntsMenu;
 
     // Fire a mastery progress update. If the lazy module hasn't loaded yet
     // (e.g. an instant cache-hit render), queue it and flush on script load —
