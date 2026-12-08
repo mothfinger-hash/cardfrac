@@ -31690,9 +31690,9 @@ function _loadAdmin(){
           api_card_id: c.id,
           variant: 'normal',
           card_name: c.name,
-          set_name: c.set_name || window._setsDetailSetName || '',
+          set_name: c.set_name || (c.set && c.set.name) || window._setsDetailSetName || '',
           card_number: c.number || c.card_number || '',
-          image_url: c.image_url || c.imageUrl || ''
+          image_url: c.image_url || c.imageUrl || (c.images && (c.images.small || c.images.large)) || ''
         };
       });
       var ctx = {
