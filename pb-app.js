@@ -4026,8 +4026,133 @@ function _loadAdmin(){
       }, 3500);
     }
 
+    // ── Collector Progression (XP) — Phase 1 ─────────────────────────────
+    // XP spine for the companion-progression system. Mirrors the badge
+    // storage pattern: a per-user localStorage mirror (two accounts on one
+    // device never blend) + a best-effort profiles.collector_xp sync (server
+    // is source of truth, so progress is cross-device and not farmable by
+    // clearing localStorage). Level is DERIVED from XP, never stored.
+    // _pbAwardXp is the single chokepoint (like _awardBadge). The reaction
+    // bubble + XP panel live in the lazy pb-companion.js module, reached only
+    // through the window hooks exposed at the bottom of this block.
+    const _PB_XP_PER_LEVEL = 100;              // tunable: linear 100 XP per level
+    function _pbUid()           { return (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 'guest'; }
+    function _pbXpKey()         { return 'pb_collector_xp_' + _pbUid(); }
+    function _pbMuteKey()       { return 'pb_reactions_muted_' + _pbUid(); }
+    function _pbMasteredXpKey() { return 'pb_xp_mastered_sets_' + _pbUid(); }  // TCG sets already granted mastery XP
+    function _pbCardMsKey()     { return 'pb_xp_card_ms_' + _pbUid(); }        // card-count milestones already granted
+    function _pbLocalXp()       { try { return parseInt(localStorage.getItem(_pbXpKey()) || '0', 10) || 0; } catch (_) { return 0; } }
+    function _pbSetLocalXp(n)    { try { localStorage.setItem(_pbXpKey(), String(Math.max(0, n | 0))); } catch (_) {} }
+    function _pbLevelForXp(xp)   { return Math.floor((Math.max(0, xp) || 0) / _PB_XP_PER_LEVEL) + 1; }
+    function _pbReactionsMuted() { try { return localStorage.getItem(_pbMuteKey()) === '1'; } catch (_) { return false; } }
+    function _pbSetReactionsMuted(b) {
+      try { localStorage.setItem(_pbMuteKey(), b ? '1' : '0'); } catch (_) {}
+      _pbSyncProgressionToCloud();
+      _pbRenderCollectorPanel();
+    }
+    function _pbGetProgression() {
+      const xp = _pbLocalXp();
+      return { xp: xp, level: _pbLevelForXp(xp), intoLevel: xp % _PB_XP_PER_LEVEL, perLevel: _PB_XP_PER_LEVEL, muted: _pbReactionsMuted() };
+    }
+    // Best-effort server write — SEPARATE from syncUserDataToCloud so a missing
+    // migration (collector_xp / reactions_muted absent) can never break the
+    // avatar/badge/scan sync, and vice-versa.
+    let _pbProgressionSqlShown = false;
+    async function _pbSyncProgressionToCloud() {
+      if (typeof currentUser === 'undefined' || !currentUser) return;
+      try {
+        const { error } = await sb.from('profiles').update({
+          collector_xp: _pbLocalXp(),
+          reactions_muted: _pbReactionsMuted()
+        }).eq('id', currentUser.id);
+        // Columns not migrated yet — surface the SQL ONCE so the admin can run
+        // it. XP keeps working locally meanwhile; it just is not cross-device.
+        if (error) {
+          const blob = ((error.message || '') + (error.details || '') + (error.hint || '') + (error.code || '')).toLowerCase();
+          if (!_pbProgressionSqlShown && (blob.includes('collector_xp') || blob.includes('reactions_muted') ||
+              blob.includes('column') || error.code === 'PGRST204' || error.code === '42703')) {
+            _pbProgressionSqlShown = true;
+            try { printCollectorProgressionSQL(); } catch (_) {}
+          }
+        }
+      } catch (_) { /* network — ignore, retried on next award */ }
+    }
+    let _pbXpSyncTimer = null;
+    function _pbAwardXp(n, reason) {
+      n = parseInt(n, 10) || 0;
+      if (n <= 0 || typeof currentUser === 'undefined' || !currentUser) return;
+      const before = _pbLocalXp();
+      const after = before + n;
+      _pbSetLocalXp(after);
+      const leveledUp = _pbLevelForXp(after) > _pbLevelForXp(before);
+      if (!_pbReactionsMuted()) {
+        if (leveledUp) {
+          // Louder moment on a level-up — the user's chosen companion.
+          _pbCompanionReact({ pose: 'celebrate', line: 'Level ' + _pbLevelForXp(after) + '. Your collection is leveling up.' });
+        } else {
+          try { showToast('+' + n + ' XP'); } catch (_) {}
+        }
+      }
+      _pbRenderCollectorPanel();
+      // Debounced server write so a burst of awards collapses to one PATCH.
+      if (_pbXpSyncTimer) clearTimeout(_pbXpSyncTimer);
+      _pbXpSyncTimer = setTimeout(function () { try { _pbSyncProgressionToCloud(); } catch (_) {} }, 1500);
+    }
+    // Set-mastery XP — once per TCG set (guarded, since _fireMastery fires on
+    // every progress render). p carries baseOwned/baseTotal/rhOwned/rhTotal.
+    function _pbMaybeAwardSetMasteryXp(p) {
+      try {
+        if (!p || !p.key) return;
+        const mastered = p.baseTotal > 0 && p.baseOwned >= p.baseTotal && (!p.rhTotal || p.rhOwned >= p.rhTotal);
+        if (!mastered) return;
+        let done = [];
+        try { done = JSON.parse(localStorage.getItem(_pbMasteredXpKey()) || '[]'); } catch (_) { done = []; }
+        if (done.indexOf(p.key) !== -1) return;
+        done.push(p.key);
+        try { localStorage.setItem(_pbMasteredXpKey(), JSON.stringify(done)); } catch (_) {}
+        _pbAwardXp(50, 'set_mastered');
+      } catch (_) {}
+    }
+    // Card-count milestones — awarded once each as the collection grows.
+    const _PB_CARD_MILESTONES = [50, 100, 250, 500, 1000];
+    function _pbCheckCardMilestones() {
+      try {
+        if (typeof currentUser === 'undefined' || !currentUser) return;
+        if (typeof collectionItems === 'undefined') return;
+        const owned = collectionItems.filter(function (c) { return !c.is_ghost && !c.sold_offline; }).length;
+        let done = [];
+        try { done = JSON.parse(localStorage.getItem(_pbCardMsKey()) || '[]'); } catch (_) { done = []; }
+        let changed = false;
+        _PB_CARD_MILESTONES.forEach(function (m) {
+          if (owned >= m && done.indexOf(m) === -1) { done.push(m); changed = true; _pbAwardXp(20, 'cards_' + m); }
+        });
+        if (changed) { try { localStorage.setItem(_pbCardMsKey(), JSON.stringify(done)); } catch (_) {} }
+      } catch (_) {}
+    }
+    // Lazy-load pb-companion.js (reaction bubble + XP panel). Same injector
+    // pattern as _ensureMastery. cb fires once PBCompanion is available.
+    function _ensureCompanion(cb) {
+      if (window.PBCompanion) { if (cb) cb(); return; }
+      var ex = document.getElementById('pb-companion-js');
+      if (ex) { if (cb) ex.addEventListener('load', cb, { once: true }); return; }
+      var s = document.createElement('script');
+      s.id = 'pb-companion-js'; s.src = '/pb-companion.js'; s.defer = true;
+      if (cb) s.onload = cb;
+      document.head.appendChild(s);
+    }
+    function _pbCompanionReact(opts) { _ensureCompanion(function () { try { window.PBCompanion.react(opts); } catch (_) {} }); }
+    function _pbRenderCollectorPanel() {
+      if (!document.getElementById('collectorProgressPanel')) return;
+      _ensureCompanion(function () { try { window.PBCompanion.renderPanel(document.getElementById('collectorProgressPanel')); } catch (_) {} });
+    }
+    window._pbGetProgression    = _pbGetProgression;
+    window._pbReactionsMuted    = _pbReactionsMuted;
+    window._pbSetReactionsMuted = _pbSetReactionsMuted;
+    window._pbAwardXp           = _pbAwardXp;
+
     // ── Badge check functions ────────────────────────────────────────
     function checkBadge_stacked() {
+      try { _pbCheckCardMilestones(); } catch (_) {}
       if (_hasBadge('stacked')) return;
       const owned = collectionItems.filter(c => !c.is_ghost && !c.sold_offline).length;
       if (owned >= 50) _awardBadge('stacked');
@@ -4360,7 +4485,7 @@ function _loadAdmin(){
       if (tab === 'salesArchive') renderSalesArchive();  // legacy
       if (tab === 'payments') renderPayments();
       if (tab === 'tradeHistory') renderTradeHistory();
-      if (tab === 'badges') renderBadges();
+      if (tab === 'badges') { renderBadges(); try { _pbRenderCollectorPanel(); } catch (_) {} }
       // 'inventory' tab retired — view lives in #myStore now.
       if (tab === 'salesLog')  renderSalesLog();          // legacy
       // Unified Sales tab — consolidates the old Sales Log + Sales
@@ -23636,6 +23761,22 @@ function _loadAdmin(){
     }
     window.printCardHistorySQL = printCardHistorySQL;
 
+    // Collector Progression (Phase 1) — collector_xp + reactions_muted on
+    // profiles. Idempotent; both columns are additive (RLS already governs
+    // profiles own-row writes). Printed to console on a missing-column write.
+    function printCollectorProgressionSQL() {
+      var sql = [
+        "-- ── PathBinder Collector Progression (Phase 1) ────────────────",
+        "-- Run once in your Supabase SQL editor. Idempotent.",
+        "-- XP spine + mute preference. Existing profiles RLS covers these.",
+        "alter table public.profiles add column if not exists collector_xp integer not null default 0;",
+        "alter table public.profiles add column if not exists reactions_muted boolean not null default false;"
+      ].join('\n');
+      console.log('%cPathBinder Collector Progression SQL Migration (profiles.collector_xp + reactions_muted):', 'color:orange;font-weight:bold;font-size:14px');
+      console.log(sql);
+    }
+    window.printCollectorProgressionSQL = printCollectorProgressionSQL;
+
     // ── Beta Tester System ────────────────────────────────────────────────
     // PathBinder Discord invite URL. Swap this in once the Discord exists.
     // Used by the post-claim "join Discord" prompt for new beta testers.
@@ -32416,6 +32557,7 @@ function _loadAdmin(){
     }
     function _fireMastery(p) {
       _pbStashMasteryCtx(p);
+      try { _pbMaybeAwardSetMasteryXp(p); } catch (_) {}
       if (window.PBMastery) { try { window.PBMastery.onSetProgress(p); } catch (_) {} return; }
       _pbMasteryQ.push(p); _ensureMastery();
     }
@@ -32631,6 +32773,24 @@ function _loadAdmin(){
             if (!hb.isConnected) return;
             _setHuntLabel(!!(map && _scopeKey && map.get(_scopeKey)));
           });
+          // Duffalo companion nudge — the roadmap's flagship moment ("Duffalo
+          // pops up beside the set progress bar"). Once per set per session,
+          // only when 1-5 base slots remain, and only when reactions aren't
+          // muted. Reinforces the hunt pill with a one-tap Share hunt action.
+          try {
+            var _dkey = 'pbc_seen_' + (_scopeKey || '');
+            if (_eligible && _scopeKey && !_pbReactionsMuted() && !sessionStorage.getItem(_dkey)) {
+              sessionStorage.setItem(_dkey, '1');
+              var _left = _missing.length;
+              var _dline = _left === 1
+                ? 'One empty sleeve left. Who can help you finish this?'
+                : _left + ' cards to go. Want me to put together a hunt list?';
+              _pbCompanionReact({
+                who: 'duffalo', pose: 'point', line: _dline, actionLabel: 'Share hunt',
+                onAction: function () { try { _startHuntFromSet(cards, ownedMap); } catch (_) {} }
+              });
+            }
+          } catch (_) {}
         }
       } catch (_) {}
     }
@@ -33578,6 +33738,27 @@ function _loadAdmin(){
             }
           } catch(_) {}
         }
+        // Collector progression (XP + mute) — a SEPARATE best-effort read so a
+        // missing migration (collector_xp / reactions_muted absent) can never
+        // break the avatar/badge/scan hydration above. Server XP is source of
+        // truth; merge max so local progress earned offline is never lost.
+        try {
+          const { data: prog } = await sb.from('profiles')
+            .select('collector_xp, reactions_muted').eq('id', currentUser.id).maybeSingle();
+          if (prog) {
+            const cloudXp = parseInt(prog.collector_xp || 0, 10) || 0;
+            const mergedXp = Math.max(cloudXp, _pbLocalXp());
+            _pbSetLocalXp(mergedXp);
+            if (typeof prog.reactions_muted === 'boolean') {
+              try { localStorage.setItem(_pbMuteKey(), prog.reactions_muted ? '1' : '0'); } catch (_) {}
+            }
+            if (mergedXp > cloudXp) setTimeout(function () { try { _pbSyncProgressionToCloud(); } catch (_) {} }, 900);
+            try { _pbRenderCollectorPanel(); } catch (_) {}
+            // Retroactively grant card-count milestones for an existing
+            // collection once it has loaded (idempotent + guarded).
+            setTimeout(function () { try { _pbCheckCardMilestones(); } catch (_) {} }, 2500);
+          }
+        } catch (_) {}
         // Stamp success: this user has been synced for this session.
         // Subsequent calls to syncUserDataFromCloud() short-circuit
         // until the user signs out or a different user signs in.

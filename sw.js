@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v709';
+const CACHE = 'pathbinder-v710';
 
 const PRECACHE = [
   '/offline.html',
@@ -651,6 +651,10 @@ const PRECACHE = [
   // Loads on "Start a hunt" (owner) or a ?hunt= public link (visitor). Precached
   // so a shared link opens instantly for a returning visitor.
   '/pb-hunt.js',
+  // /pb-companion.js — lazy-loaded Collector Progression (XP panel + the
+  // shared companion reaction bubble). Loads on the Account Badges tab or the
+  // first companion reaction. Precached so the panel + reactions are instant.
+  '/pb-companion.js',
   // Mascot sprites for the Set Mastered moment (celebrate pose) + Call It
   // (moth analyst: inspect idle, point empty-state). Other poses in /sprites/
   // cache on first use via the generic image handler.
