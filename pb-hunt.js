@@ -491,6 +491,12 @@
         return;
       }
       if (window.showToast) showToast(btnMsg, accept ? 'success' : '');
+      // Collector Progression XP — confirming an offer fills a hunt slot (a
+      // fellow collector helped finish the set). Guarded window hook so this
+      // lazy module stays self-contained + works if pb-app lacks it.
+      if (accept && typeof window._pbAwardXp === 'function') {
+        try { window._pbAwardXp(25, 'hunt_slot_filled'); } catch (_) {}
+      }
       manage(_manageHuntId, _manageOpts); // refresh the inbox (keep the back link)
     } catch (e) {
       if (window.showToast) showToast('Could not update that.', 'error');

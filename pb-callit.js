@@ -437,6 +437,19 @@
     return { tone: 'neutral', pose: 'inspect', head: 'Called it even.', sub: '0 pts' };
   }
 
+  // Collector Progression XP — credit newly-resolved WINNING calls once each.
+  // Runs in the same one-shot batch as the win reaction, BEFORE
+  // markResolvedSeen() advances the SEEN_KEY cursor, so each win is counted
+  // exactly once (same idempotency the win banner relies on). Guarded window
+  // hook keeps this lazy module self-contained + a no-op if pb-app lacks it.
+  function _awardCallWinXp() {
+    if (typeof window._pbAwardXp !== 'function') return;
+    try {
+      var wins = newlyResolved().filter(function (c) { return c.status === 'won'; }).length;
+      if (wins > 0) window._pbAwardXp(15 * wins, 'callit_win');
+    } catch (_) {}
+  }
+
   // ── derived ─────────────────────────────────────────────────────
   function openIdSet() {
     var s = {};
@@ -823,6 +836,7 @@
     _recent = results[2] || [];
     _my = results[3] || null;
     _resultBanner = buildResultReaction();   // one-shot win/loss reaction
+    _awardCallWinXp();                        // Collector XP — before the cursor advances
     markResolvedSeen();                       // mark this batch seen (once per batch)
     rebuildQueue(movers);
     _loading = false;
