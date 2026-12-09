@@ -1729,6 +1729,32 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     </div>
   </div>
 
+  <!-- GHOST HUNTER MODAL — per-ghost "Watch for matches" overlay, opened from a
+       wishlist (ghost) card detail via openGhostHunter(itemId). Shows the exact
+       printing (api_card_id + variant) you want that is for sale on the
+       marketplace right now, the Moth reaction with the ghost's age, why each
+       match appeared, and a direct "View listing" action (reuses viewDetail).
+       Body is filled by pb-app.js. z-index 10012 stacks it above the binder
+       detail modal (base 10002), same as cardMemoryModal. -->
+  <style>
+    #ghostHunterModal .gh-match-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface2);margin-bottom:8px}
+    #ghostHunterModal .gh-match-row:hover{border-color:var(--accent)}
+    #ghostHunterModal .gh-thumb{width:40px;height:56px;object-fit:cover;border-radius:3px;background:var(--surface);flex-shrink:0}
+    #ghostHunterModal .gh-view-btn{padding:7px 14px;border:1px solid var(--accent);background:rgba(var(--accent-rgb),.08);color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;cursor:pointer;border-radius:var(--r-sm);white-space:nowrap}
+    #ghostHunterModal .gh-view-btn:hover{box-shadow:0 0 10px rgba(var(--accent-rgb),.2)}
+    #ghostHunterModal .gh-target{display:inline-block;font-size:.56rem;color:var(--green);border:1px solid var(--green);border-radius:3px;padding:0 4px;margin-left:6px;letter-spacing:.04em;vertical-align:middle}
+    #ghostHunterModal .gh-moth{width:84px;height:84px;object-fit:contain;flex-shrink:0;image-rendering:auto}
+  </style>
+  <div class="modal-overlay" id="ghostHunterModal" style="z-index:10012">
+    <div class="modal" style="max-width:480px">
+      <button class="modal-close" aria-label="Close" onclick="closeModal('ghostHunterModal')">×</button>
+      <div style="font-size:.7rem;color:var(--copper);letter-spacing:.14em;margin-bottom:10px;text-transform:uppercase">◈ Ghost Hunter</div>
+      <div id="ghBody">
+        <div style="text-align:center;padding:34px 10px;color:var(--muted);font-size:.8rem">Checking the marketplace&hellip;</div>
+      </div>
+    </div>
+  </div>
+
   <!-- SELLER REFUND CONFIRM MODAL — second-step confirm so an accidental
        tap doesn't issue a refund. Shows the refund amount + payment route
        so the seller knows exactly what's happening. -->
