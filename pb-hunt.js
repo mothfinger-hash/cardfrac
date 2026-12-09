@@ -234,6 +234,10 @@
       }
       var hunt = Array.isArray(res.data) ? res.data[0] : res.data;
       _renderCreated(hunt, wants, ctx);
+      // Collector quest: Set the hunt. Guarded window hook (self-contained).
+      if (typeof window._pbCompleteQuest === 'function') {
+        try { window._pbCompleteQuest('set_the_hunt'); } catch (_) {}
+      }
     } catch (e) {
       _overlay('<div class="pbh-empty">Could not start the hunt. Try again.</div>');
     }
@@ -372,6 +376,10 @@
       if (slot) slot.innerHTML = '<span class="pbh-offered">✓ ' +
         (kind === 'spotted' ? 'lead sent' : 'offered') + '</span>';
       if (window.showToast) showToast('Thanks — they have been notified', 'success');
+      // Collector quest: Lend a hand. Guarded window hook (self-contained).
+      if (typeof window._pbCompleteQuest === 'function') {
+        try { window._pbCompleteQuest('lend_hand'); } catch (_) {}
+      }
     } catch (e) {
       if (slot) slot.innerHTML = '<span class="pbh-offered">failed</span>';
       if (window.showToast) showToast('Could not send that.', 'error');
