@@ -101,7 +101,17 @@
       ".pbc-q-tx{flex:1;min-width:0}",
       ".pbc-q-tx b{display:block;font-size:.78rem;color:var(--text);font-weight:700}",
       ".pbc-q-tx span{display:block;font-size:.68rem;color:var(--muted);margin-top:2px;line-height:1.35}",
-      ".pbc-q-xp{flex:0 0 auto;font-size:.64rem;color:var(--accent);letter-spacing:.04em;white-space:nowrap;align-self:center}"
+      ".pbc-q-xp{flex:0 0 auto;font-size:.64rem;color:var(--accent);letter-spacing:.04em;white-space:nowrap;align-self:center}",
+      // frames (cosmetics)
+      ".pbc-frames{display:flex;flex-direction:column;gap:8px}",
+      ".pbc-frames-h{font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin-bottom:2px}",
+      ".pbc-frame-grid{display:flex;flex-wrap:wrap;gap:10px}",
+      ".pbc-frame{display:flex;flex-direction:column;align-items:center;gap:6px;width:78px;padding:10px 4px;border:1px solid var(--border);border-radius:10px;background:var(--surface);cursor:pointer}",
+      ".pbc-frame.locked{opacity:.5;cursor:default}",
+      ".pbc-frame.active{border-color:var(--accent);background:rgba(var(--accent-rgb),.08)}",
+      ".pbc-frame-dot{width:30px;height:30px;border-radius:50%;background:var(--surface2)}",
+      ".pbc-frame-nm{font-size:.6rem;color:var(--text);text-align:center;line-height:1.2}",
+      ".pbc-frame-rq{font-size:.56rem;color:var(--muted)}"
     ].join("\n");
     document.head.appendChild(s);
   }
@@ -177,6 +187,33 @@
     return '<div class="pbc-quests"><div class="pbc-quests-h">Quests</div>' + rows + '</div>';
   }
 
+  // ---- frames / cosmetics section (reads the pb-app window hook) ----------
+  function cosmetics() {
+    try { if (typeof window._pbGetCosmetics === "function") return window._pbGetCosmetics(); }
+    catch (_) {}
+    return null;
+  }
+  function cosmeticsHtml() {
+    var c = cosmetics();
+    if (!c || !c.items || !c.items.length) return "";
+    var none = '<div class="pbc-frame' + (c.equipped === "none" ? " active" : "") + '" onclick="window._pbEquipCosmetic(\'none\')">' +
+      '<span class="pbc-frame-dot" style="background:transparent;border:1px dashed var(--border)"></span>' +
+      '<span class="pbc-frame-nm">None</span></div>';
+    var tiles = c.items.map(function (it) {
+      if (it.unlocked) {
+        var active = (it.id === c.activeId && c.equipped !== "none");
+        return '<div class="pbc-frame' + (active ? " active" : "") + '" title="' + esc(it.title) + '" onclick="window._pbEquipCosmetic(\'' + it.id + '\')">' +
+          '<span class="pbc-frame-dot" style="box-shadow:' + it.ring + '"></span>' +
+          '<span class="pbc-frame-nm">' + esc(it.title) + '</span></div>';
+      }
+      return '<div class="pbc-frame locked" title="Reach level ' + it.levelReq + '">' +
+        '<span class="pbc-frame-dot"></span>' +
+        '<span class="pbc-frame-nm">' + esc(it.title) + '</span>' +
+        '<span class="pbc-frame-rq">Lvl ' + it.levelReq + '</span></div>';
+    }).join("");
+    return '<div class="pbc-frames"><div class="pbc-frames-h">Frames</div><div class="pbc-frame-grid">' + none + tiles + '</div></div>';
+  }
+
   // ---- XP / level panel (mounts beside the Gym Badges gallery) ------------
   function renderPanel(el) {
     if (!el) el = document.getElementById("collectorProgressPanel");
@@ -198,6 +235,7 @@
           '<div class="pbc-xp-num" style="margin-top:6px">' + (p.xp || 0) + ' XP earned total</div>' +
         '</div>' +
         questsHtml() +
+        cosmeticsHtml() +
         '<div class="pbc-row">' +
           '<div>' +
             '<div class="pbc-xp-num" style="margin-bottom:6px">Companion</div>' +

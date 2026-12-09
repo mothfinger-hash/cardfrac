@@ -4098,6 +4098,7 @@ function _loadAdmin(){
         }
       }
       _pbRenderCollectorPanel();
+      try { _pbCheckCosmeticUnlocks(); } catch (_) {}   // level may have unlocked a frame
       // Debounced server write so a burst of awards collapses to one PATCH.
       if (_pbXpSyncTimer) clearTimeout(_pbXpSyncTimer);
       _pbXpSyncTimer = setTimeout(function () { try { _pbSyncProgressionToCloud(); } catch (_) {} }, 1500);
@@ -4216,6 +4217,122 @@ function _loadAdmin(){
     }
     window._pbGetQuests     = _pbGetQuests;
     window._pbCompleteQuest = _pbCompleteQuest;
+
+    // ── Collector Progression — Cosmetics (Phase 3) ──────────────────────
+    // Earned, optional, permanent cosmetics. v1 = collector FRAMES + TITLES,
+    // unlocked by level (the XP spine's payoff). NON-avatar: a frame rings the
+    // existing avatar + adds a title; no avatar art is composited (avatar-based
+    // cosmetics remain deferred). Persistence = profiles.cosmetics_unlocked +
+    // cosmetic_equipped in their OWN separate best-effort sync. Others see a
+    // collector's frame on the public seller profile via public_collector_display.
+    // Rings use CSS vars so they follow the viewer's theme; the TIER is earned.
+    const COSMETIC_DEFS = [
+      { id: 'frame_binder_keeper', title: 'Binder Keeper',    levelReq: 2,
+        ring: '0 0 0 2px rgba(var(--accent-rgb),.85)' },
+      { id: 'frame_set_seeker',    title: 'Set Seeker',       levelReq: 5,
+        ring: '0 0 0 2px rgba(var(--accent-rgb),.95), 0 0 10px 1px rgba(var(--accent-rgb),.4)' },
+      { id: 'frame_holo_hunter',   title: 'Hologram Hunter',  levelReq: 10,
+        ring: '0 0 0 2px var(--copper), 0 0 12px 1px var(--copper-glow, rgba(255,122,24,.5))' },
+      { id: 'frame_master',        title: 'Master Collector', levelReq: 18,
+        ring: '0 0 0 2px var(--copper), 0 0 0 4px rgba(var(--accent-rgb),.55), 0 0 16px 2px var(--copper-glow, rgba(255,122,24,.55))' },
+      { id: 'frame_legend',        title: 'Living Legend',    levelReq: 30,
+        ring: '0 0 0 3px var(--copper), 0 0 0 5px rgba(var(--accent-rgb),.7), 0 0 22px 3px var(--copper-glow, rgba(255,122,24,.7))' }
+    ];
+    function _pbCosmeticsKey() { return 'pb_cosmetics_unlocked_' + _pbUid(); }
+    function _pbEquippedKey()  { return 'pb_cosmetic_equipped_' + _pbUid(); }
+    function _pbGetUnlockedCosmetics() {
+      try { const a = JSON.parse(localStorage.getItem(_pbCosmeticsKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+    }
+    function _pbSetUnlockedCosmetics(a) {
+      try { localStorage.setItem(_pbCosmeticsKey(), JSON.stringify(a || [])); } catch (_) {}
+    }
+    function _pbGetEquippedCosmetic() { try { return localStorage.getItem(_pbEquippedKey()) || ''; } catch (_) { return ''; } }
+    function _pbSetEquippedCosmetic(id) {
+      try { if (id) localStorage.setItem(_pbEquippedKey(), id); else localStorage.removeItem(_pbEquippedKey()); } catch (_) {}
+    }
+    // Resolve the ACTIVE frame def for an equipped-choice + level. Works for
+    // self AND for a viewed collector: 'none' -> no frame; a valid still-
+    // qualified choice -> that; else auto -> highest def with levelReq <= level.
+    function _pbResolveCosmetic(equipped, level) {
+      if (equipped === 'none') return null;
+      level = level || 1;
+      if (equipped) {
+        const chosen = COSMETIC_DEFS.find(function (d) { return d.id === equipped && level >= d.levelReq; });
+        if (chosen) return chosen;
+      }
+      let best = null;
+      COSMETIC_DEFS.forEach(function (d) { if (level >= d.levelReq && (!best || d.levelReq > best.levelReq)) best = d; });
+      return best;
+    }
+    function _pbMyActiveCosmetic() { return _pbResolveCosmetic(_pbGetEquippedCosmetic(), _pbLevelForXp(_pbLocalXp())); }
+    // Cosmetics list for the companion panel (unlocked + locked w/ reqs).
+    function _pbGetCosmetics() {
+      const level = _pbLevelForXp(_pbLocalXp());
+      const equipped = _pbGetEquippedCosmetic();
+      const active = _pbResolveCosmetic(equipped, level);
+      return {
+        level: level, equipped: equipped, activeId: active ? active.id : '',
+        items: COSMETIC_DEFS.map(function (d) {
+          return { id: d.id, title: d.title, levelReq: d.levelReq, unlocked: level >= d.levelReq, ring: d.ring };
+        })
+      };
+    }
+    let _pbCosmeticsSqlShown = false;
+    let _pbCosmeticsSyncTimer = null;
+    async function _pbSyncCosmeticsToCloud() {
+      if (typeof currentUser === 'undefined' || !currentUser) return;
+      try {
+        const eq = _pbGetEquippedCosmetic();
+        const { error } = await sb.from('profiles').update({
+          cosmetics_unlocked: _pbGetUnlockedCosmetics(),
+          cosmetic_equipped: eq || null
+        }).eq('id', currentUser.id);
+        if (error) {
+          const blob = ((error.message || '') + (error.details || '') + (error.hint || '') + (error.code || '')).toLowerCase();
+          if (!_pbCosmeticsSqlShown && (blob.includes('cosmetic') || blob.includes('column') || error.code === 'PGRST204' || error.code === '42703')) {
+            _pbCosmeticsSqlShown = true;
+            try { printCollectorCosmeticsSQL(); } catch (_) {}
+          }
+        }
+      } catch (_) { /* network — retried on next change */ }
+    }
+    // Grant any frames the current level qualifies for. Idempotent; celebrates
+    // a NEW unlock. Called from _pbAwardXp (post-change) + on load.
+    function _pbCheckCosmeticUnlocks() {
+      try {
+        if (typeof currentUser === 'undefined' || !currentUser) return;
+        const level = _pbLevelForXp(_pbLocalXp());
+        const have = _pbGetUnlockedCosmetics();
+        let changed = false, newest = null;
+        COSMETIC_DEFS.forEach(function (d) {
+          if (level >= d.levelReq && have.indexOf(d.id) === -1) { have.push(d.id); changed = true; newest = d; }
+        });
+        if (changed) {
+          _pbSetUnlockedCosmetics(have);
+          if (newest && !_pbReactionsMuted()) {
+            _pbCompanionReact({ pose: 'celebrate', line: 'New frame unlocked: ' + newest.title + '. Set it in Collector Progress.' });
+          }
+          if (_pbCosmeticsSyncTimer) clearTimeout(_pbCosmeticsSyncTimer);
+          _pbCosmeticsSyncTimer = setTimeout(function () { try { _pbSyncCosmeticsToCloud(); } catch (_) {} }, 1400);
+          _pbRenderCollectorPanel();
+        }
+      } catch (_) {}
+    }
+    function _pbEquipCosmetic(id) {
+      // id: a def id (must be unlocked), 'none' to hide, or '' to reset to auto.
+      const level = _pbLevelForXp(_pbLocalXp());
+      if (id && id !== 'none') {
+        const def = COSMETIC_DEFS.find(function (d) { return d.id === id; });
+        if (!def || level < def.levelReq) return;   // cannot equip a locked frame
+      }
+      _pbSetEquippedCosmetic(id || '');
+      _pbSyncCosmeticsToCloud();
+      _pbRenderCollectorPanel();
+    }
+    window._pbGetCosmetics     = _pbGetCosmetics;
+    window._pbEquipCosmetic    = _pbEquipCosmetic;
+    window._pbResolveCosmetic  = _pbResolveCosmetic;
+    window._pbMyActiveCosmetic = _pbMyActiveCosmetic;
 
     // ── Badge check functions ────────────────────────────────────────
     function checkBadge_stacked() {
@@ -23860,6 +23977,30 @@ function _loadAdmin(){
     }
     window.printCollectorQuestsSQL = printCollectorQuestsSQL;
 
+    // Collector Progression (Phase 3 — cosmetics) — profiles.cosmetics_unlocked
+    // + cosmetic_equipped, plus the public_collector_display view so others can
+    // see a collector's frame. Idempotent. Printed on a missing-column write.
+    function printCollectorCosmeticsSQL() {
+      var sql = [
+        "-- ── PathBinder Collector Progression (Phase 3 — cosmetics) ────",
+        "-- Run once in your Supabase SQL editor. Idempotent.",
+        "alter table public.profiles add column if not exists cosmetics_unlocked text[] not null default '{}'::text[];",
+        "alter table public.profiles add column if not exists cosmetic_equipped text;",
+        "",
+        "-- Cross-user read surface (non-PII, masks deleted users). Lets others",
+        "-- see a collector's frame on the public seller profile.",
+        "create or replace view public.public_collector_display as",
+        "  select p.id,",
+        "    case when coalesce(p.is_deleted,false) then 0    else coalesce(p.collector_xp,0) end as collector_xp,",
+        "    case when coalesce(p.is_deleted,false) then null else p.cosmetic_equipped          end as cosmetic_equipped",
+        "  from public.profiles p;",
+        "grant select on public.public_collector_display to authenticated, anon;"
+      ].join('\n');
+      console.log('%cPathBinder Collector Cosmetics SQL Migration (profiles.cosmetics_unlocked + cosmetic_equipped + public_collector_display):', 'color:orange;font-weight:bold;font-size:14px');
+      console.log(sql);
+    }
+    window.printCollectorCosmeticsSQL = printCollectorCosmeticsSQL;
+
     // ── Beta Tester System ────────────────────────────────────────────────
     // PathBinder Discord invite URL. Swap this in once the Discord exists.
     // Used by the post-claim "join Discord" prompt for new beta testers.
@@ -25168,14 +25309,23 @@ function _loadAdmin(){
         } catch (e) { console.warn('[openSellerProfile] profiles fallback threw:', e); }
         return null;
       }
+      let _frameDef = null;   // this seller's equipped collector frame (Phase 3)
       try {
-        const [p, lRes] = await Promise.all([
+        const [p, lRes, cRes] = await Promise.all([
           _fetchSellerProfile(),
           sb.from('listings').select('id', { count: 'exact', head: true })
             .eq('seller_id', sellerId).eq('status', 'active'),
+          // Cosmetic read, isolated so a missing migration / error can never
+          // reject the whole load (just means no frame shows).
+          (async () => { try { return await sb.from('public_collector_display').select('collector_xp, cosmetic_equipped').eq('id', sellerId).maybeSingle(); } catch (_) { return { data: null }; } })(),
         ]);
         profile = p;
         activeListings = lRes.count || 0;
+        try {
+          if (cRes && cRes.data && typeof _pbResolveCosmetic === 'function') {
+            _frameDef = _pbResolveCosmetic(cRes.data.cosmetic_equipped || '', _pbLevelForXp(parseInt(cRes.data.collector_xp || 0, 10) || 0));
+          }
+        } catch (_) {}
       } catch (e) { console.warn('[openSellerProfile] outer Promise.all threw:', e); }
 
       if (!profile) {
@@ -25199,6 +25349,12 @@ function _loadAdmin(){
       const avatarHtml = (isVS && profile.avatar_url)
         ? `<img src="${_escHtml(profile.avatar_url)}" alt="" style="width:72px;height:72px;border-radius:var(--r-pill,999px);object-fit:cover;border:2px solid var(--accent)" loading="lazy" decoding="async">`
         : `<div style="width:72px;height:72px;border-radius:var(--r-pill,999px);background:var(--accent);color:var(--text-on-accent);display:flex;align-items:center;justify-content:center;font-family:'Orbitron',monospace;font-weight:900;font-size:1.6rem;border:2px solid var(--shadow)">${monogram}</div>`;
+
+      // Collector frame ring (Phase 3) — wraps the avatar when this seller has
+      // an active frame. Box-shadow rings sit outside the round avatar.
+      const _frameWrap = _frameDef
+        ? '<span style="display:inline-block;border-radius:var(--r-pill,999px);box-shadow:' + _frameDef.ring + '">' + avatarHtml + '</span>'
+        : avatarHtml;
 
       // Banner — vendor+ only.
       const bannerHtml = (isVS && profile.banner_url)
@@ -25252,10 +25408,11 @@ function _loadAdmin(){
         + bannerHtml
         + '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">'
         +   '<div style="display:flex;gap:14px;align-items:center;min-width:0;flex:1">'
-        +     avatarHtml
+        +     _frameWrap
         +     '<div style="min-width:0;flex:1">'
         +       '<div style="font-family:\'Orbitron\',monospace;font-weight:800;font-size:1rem;color:var(--text);overflow:hidden;text-overflow:ellipsis">' + _escHtml(name) + '</div>'
         +       '<div style="margin-top:4px"><span style="background:' + tierBadgeBg + ';color:var(--text-on-accent);font-size:.55rem;font-weight:800;letter-spacing:.1em;padding:2px 8px;border-radius:var(--r-pill,999px);text-transform:uppercase">' + tierLabel + '</span>'
+        +         (_frameDef ? '<span style="margin-left:6px;background:transparent;border:1px solid var(--copper);color:var(--copper);font-size:.55rem;font-weight:800;letter-spacing:.1em;padding:2px 8px;border-radius:var(--r-pill,999px);text-transform:uppercase">' + _escHtml(_frameDef.title) + '</span>' : '')
         +         (paused ? '<span style="margin-left:6px;background:var(--copper);color:var(--text-on-accent);font-size:.55rem;font-weight:800;letter-spacing:.1em;padding:2px 8px;border-radius:var(--r-pill,999px)">PAUSED</span>' : '')
         +       '</div>'
         +     '</div>'
@@ -33867,6 +34024,28 @@ function _loadAdmin(){
             if (pushUp) setTimeout(function () { try { _pbSyncQuestsToCloud(); } catch (_) {} }, 1100);
             if (changed) { try { _pbRenderCollectorPanel(); } catch (_) {} }
           }
+        } catch (_) {}
+        // Cosmetics (Phase 3) — ANOTHER separate best-effort read. Union the
+        // cloud's unlocked ids with local (unlocks are permanent), adopt the
+        // cloud's equipped choice if present, then reconcile against the
+        // current level (grants any frame the level already earned — e.g. an
+        // existing high-XP account on first run after this ships).
+        try {
+          const { data: cp } = await sb.from('profiles')
+            .select('cosmetics_unlocked, cosmetic_equipped').eq('id', currentUser.id).maybeSingle();
+          if (cp) {
+            const localU = _pbGetUnlockedCosmetics();
+            const cloudU = Array.isArray(cp.cosmetics_unlocked) ? cp.cosmetics_unlocked : [];
+            let uChanged = false;
+            cloudU.forEach(function (id) { if (localU.indexOf(id) === -1) { localU.push(id); uChanged = true; } });
+            if (uChanged) _pbSetUnlockedCosmetics(localU);
+            // Equipped: cloud wins when the local choice is unset (first load on
+            // a new device). Never clobber an explicit local choice made this session.
+            if (cp.cosmetic_equipped && !_pbGetEquippedCosmetic()) _pbSetEquippedCosmetic(cp.cosmetic_equipped);
+          }
+          // Reconcile after XP has hydrated above (grants level-earned frames).
+          setTimeout(function () { try { _pbCheckCosmeticUnlocks(); } catch (_) {} }, 2600);
+          try { _pbRenderCollectorPanel(); } catch (_) {}
         } catch (_) {}
         // Stamp success: this user has been synced for this session.
         // Subsequent calls to syncUserDataFromCloud() short-circuit
