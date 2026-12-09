@@ -4078,8 +4078,9 @@ function _loadAdmin(){
       } catch (_) { /* network — ignore, retried on next award */ }
     }
     let _pbXpSyncTimer = null;
-    function _pbAwardXp(n, reason) {
+    function _pbAwardXp(n, reason, opts) {
       n = parseInt(n, 10) || 0;
+      opts = opts || {};
       if (n <= 0 || typeof currentUser === 'undefined' || !currentUser) return;
       const before = _pbLocalXp();
       const after = before + n;
@@ -4087,9 +4088,12 @@ function _loadAdmin(){
       const leveledUp = _pbLevelForXp(after) > _pbLevelForXp(before);
       if (!_pbReactionsMuted()) {
         if (leveledUp) {
-          // Louder moment on a level-up — the user's chosen companion.
+          // Louder moment on a level-up — the user's chosen companion. Shown
+          // even when opts.silent (a level-up outranks a caller's own message).
           _pbCompanionReact({ pose: 'celebrate', line: 'Level ' + _pbLevelForXp(after) + '. Your collection is leveling up.' });
-        } else {
+        } else if (!opts.silent) {
+          // Silent awards (e.g. a quest completion that shows its own bubble)
+          // skip the "+N XP" toast so the two messages do not collide.
           try { showToast('+' + n + ' XP'); } catch (_) {}
         }
       }
@@ -4149,6 +4153,69 @@ function _loadAdmin(){
     window._pbReactionsMuted    = _pbReactionsMuted;
     window._pbSetReactionsMuted = _pbSetReactionsMuted;
     window._pbAwardXp           = _pbAwardXp;
+
+    // ── Collector Progression — Quests (Phase 2) ─────────────────────────
+    // A small fixed set of no-purchase quests tied to shipped collector
+    // features (Card History, Hunts). Completion is idempotent via
+    // profiles.quest_state jsonb + a per-user localStorage mirror, kept in a
+    // SEPARATE best-effort sync from collector_xp/reactions_muted so a missing
+    // Phase 2 migration can never break the Phase 1 XP/mute hydration. Each
+    // completion routes through _pbCompleteQuest -> _pbAwardXp (the XP spine).
+    const QUEST_DEFS = [
+      { id: 'tell_story',   title: "Tell a card's story", desc: "Add a memory to any card — how you got it.",        xp: 30, who: 'duffalo', pose: 'reward'    },
+      { id: 'set_the_hunt', title: 'Set the hunt',        desc: "Start a hunt for a set you're close to finishing.",     xp: 30, who: 'duffalo', pose: 'point'     },
+      { id: 'lend_hand',    title: 'Lend a hand',         desc: "Offer a card on another collector's hunt.",             xp: 40, who: 'moth',    pose: 'celebrate' }
+    ];
+    function _pbQuestKey() { return 'pb_quest_state_' + _pbUid(); }
+    function _pbGetQuestState() {
+      try { return JSON.parse(localStorage.getItem(_pbQuestKey()) || '{}') || {}; } catch (_) { return {}; }
+    }
+    function _pbSetQuestState(obj) {
+      try { localStorage.setItem(_pbQuestKey(), JSON.stringify(obj || {})); } catch (_) {}
+    }
+    function _pbQuestDone(id) { const s = _pbGetQuestState(); return !!(s[id] && s[id].status === 'completed'); }
+    // Quest list + done flags for the companion panel (window hook).
+    function _pbGetQuests() {
+      return QUEST_DEFS.map(function (q) {
+        return { id: q.id, title: q.title, desc: q.desc, xp: q.xp, done: _pbQuestDone(q.id) };
+      });
+    }
+    let _pbQuestsSqlShown = false;
+    let _pbQuestSyncTimer = null;
+    async function _pbSyncQuestsToCloud() {
+      if (typeof currentUser === 'undefined' || !currentUser) return;
+      try {
+        const { error } = await sb.from('profiles').update({ quest_state: _pbGetQuestState() }).eq('id', currentUser.id);
+        if (error) {
+          const blob = ((error.message || '') + (error.details || '') + (error.hint || '') + (error.code || '')).toLowerCase();
+          if (!_pbQuestsSqlShown && (blob.includes('quest_state') || blob.includes('column') || error.code === 'PGRST204' || error.code === '42703')) {
+            _pbQuestsSqlShown = true;
+            try { printCollectorQuestsSQL(); } catch (_) {}
+          }
+        }
+      } catch (_) { /* network — retried on next completion */ }
+    }
+    // Chokepoint: mark a quest complete once, celebrate, then award its XP.
+    // Order matters — the quest bubble shows first; if the XP tips a level-up,
+    // _pbAwardXp's louder level-up reaction replaces it (a level-up outranks).
+    function _pbCompleteQuest(id) {
+      try {
+        if (typeof currentUser === 'undefined' || !currentUser) return;
+        const def = QUEST_DEFS.find(function (q) { return q.id === id; });
+        if (!def) return;
+        const s = _pbGetQuestState();
+        if (s[id] && s[id].status === 'completed') return;   // idempotent
+        s[id] = { status: 'completed', completed_at: new Date().toISOString() };
+        _pbSetQuestState(s);
+        _pbCompanionReact({ who: def.who, pose: def.pose || 'reward', line: 'Quest complete: ' + def.title + '. +' + def.xp + ' XP' });
+        _pbAwardXp(def.xp, 'quest_' + id, { silent: true });  // its own toast suppressed; level-up still celebrates
+        if (_pbQuestSyncTimer) clearTimeout(_pbQuestSyncTimer);
+        _pbQuestSyncTimer = setTimeout(function () { try { _pbSyncQuestsToCloud(); } catch (_) {} }, 1200);
+        _pbRenderCollectorPanel();
+      } catch (_) {}
+    }
+    window._pbGetQuests     = _pbGetQuests;
+    window._pbCompleteQuest = _pbCompleteQuest;
 
     // ── Badge check functions ────────────────────────────────────────
     function checkBadge_stacked() {
@@ -19403,6 +19470,7 @@ function _loadAdmin(){
         }
         closeModal('cardMemoryModal');
         showToast('Saved how you got it');
+        try { _pbCompleteQuest('tell_story'); } catch (_) {}   // Collector quest: Tell a card's story
         var item = collectionItems.find(function (c) { return String(c.id) === String(_cmItemId); });
         if (item) _loadCardMemory(item);
       } catch (e) {
@@ -23776,6 +23844,21 @@ function _loadAdmin(){
       console.log(sql);
     }
     window.printCollectorProgressionSQL = printCollectorProgressionSQL;
+
+    // Collector Progression (Phase 2 — quests) — profiles.quest_state jsonb.
+    // Idempotent + additive; existing profiles RLS governs it. Printed to the
+    // console on a missing-column write (same pattern as Phase 1).
+    function printCollectorQuestsSQL() {
+      var sql = [
+        "-- ── PathBinder Collector Progression (Phase 2 — quests) ───────",
+        "-- Run once in your Supabase SQL editor. Idempotent.",
+        "-- Per-quest progress/completion blob, keyed by quest id.",
+        "alter table public.profiles add column if not exists quest_state jsonb not null default '{}'::jsonb;"
+      ].join('\n');
+      console.log('%cPathBinder Collector Quests SQL Migration (profiles.quest_state):', 'color:orange;font-weight:bold;font-size:14px');
+      console.log(sql);
+    }
+    window.printCollectorQuestsSQL = printCollectorQuestsSQL;
 
     // ── Beta Tester System ────────────────────────────────────────────────
     // PathBinder Discord invite URL. Swap this in once the Discord exists.
@@ -33757,6 +33840,32 @@ function _loadAdmin(){
             // Retroactively grant card-count milestones for an existing
             // collection once it has loaded (idempotent + guarded).
             setTimeout(function () { try { _pbCheckCardMilestones(); } catch (_) {} }, 2500);
+          }
+        } catch (_) {}
+        // Quest state (Phase 2) — ANOTHER separate best-effort read so a missing
+        // Phase 2 migration can't break the Phase 1 XP/mute hydration above.
+        // Cloud is source of truth; completed quests never un-complete, so we
+        // union the two (any quest completed on either side stays completed).
+        try {
+          const { data: qp } = await sb.from('profiles')
+            .select('quest_state').eq('id', currentUser.id).maybeSingle();
+          if (qp && qp.quest_state && typeof qp.quest_state === 'object') {
+            const local = _pbGetQuestState();
+            const cloud = qp.quest_state;
+            let changed = false;
+            Object.keys(cloud).forEach(function (k) {
+              if (cloud[k] && cloud[k].status === 'completed' && !(local[k] && local[k].status === 'completed')) {
+                local[k] = cloud[k]; changed = true;
+              }
+            });
+            // Local had completions the cloud lacks → push them back up.
+            let pushUp = false;
+            Object.keys(local).forEach(function (k) {
+              if (local[k] && local[k].status === 'completed' && !(cloud[k] && cloud[k].status === 'completed')) pushUp = true;
+            });
+            if (changed) _pbSetQuestState(local);
+            if (pushUp) setTimeout(function () { try { _pbSyncQuestsToCloud(); } catch (_) {} }, 1100);
+            if (changed) { try { _pbRenderCollectorPanel(); } catch (_) {} }
           }
         } catch (_) {}
         // Stamp success: this user has been synced for this session.
