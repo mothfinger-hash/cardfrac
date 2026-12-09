@@ -7002,6 +7002,21 @@ function _loadAdmin(){
         });
       } catch(_) { /* best-effort — don't break alerts on edge cases */ }
 
+      // Social wishlist signal — collectors you follow who own a ghost card of
+      // yours (async-loaded into window._ghOwnerWishHits by
+      // _loadFollowedOwnerWishHits; the dashboard re-renders when it resolves).
+      // Each row opens the Ghost Hunter modal for that card (owners + listings).
+      try {
+        (window._ghOwnerWishHits || []).slice(0, 3).forEach(function (h) {
+          dashAlerts.push({
+            ico:         'info',
+            title:       h.card_name,
+            sub:         `${h.ownerCount === 1 ? 'A collector you follow has' : h.ownerCount + ' collectors you follow have'} this on your wishlist`,
+            ghostItemId: h.ghostItemId,
+          });
+        });
+      } catch (_) {}
+
       const _ico = (type) => {
         if (type==='warn')   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
         if (type==='info')   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>`;
@@ -7271,11 +7286,11 @@ function _loadAdmin(){
               </div>
               <div class="ndash-panel-body">
                 ${dashAlerts.length>0 ? dashAlerts.slice(0,6).map(a=>`
-                <div class="ndash-alert-row"${a.listingId?` onclick="viewDetail('${a.listingId}')" style="cursor:pointer"`:''}>
+                <div class="ndash-alert-row"${a.listingId?` onclick="viewDetail('${a.listingId}')" style="cursor:pointer"`:a.ghostItemId?` onclick="openGhostHunter('${a.ghostItemId}')" style="cursor:pointer"`:''}>
                   <div class="ndash-alert-ico ${a.ico==='warn'?'warn':a.ico==='info'?'info':''}">${_ico(a.ico)}</div>
                   <div class="ndash-alert-body">
                     <div class="ndash-alert-title">${_escHtml(a.title)}${a.delta?` <span style="color:${a.up?'var(--accent)':'var(--red,#FF4D3D)'}">${a.delta}</span>`:''}</div>
-                    <div class="ndash-alert-sub">${_escHtml(a.sub)}${a.listingId?` <span style="color:var(--accent)">View &rarr;</span>`:''}</div>
+                    <div class="ndash-alert-sub">${_escHtml(a.sub)}${(a.listingId||a.ghostItemId)?` <span style="color:var(--accent)">View &rarr;</span>`:''}</div>
                   </div>
                 </div>`).join('') : '<div style="text-align:center;padding:16px;color:var(--muted);font-size:.75rem">No alerts</div>'}
               </div>
@@ -7449,6 +7464,10 @@ function _loadAdmin(){
       initDashResize();
       // Fill the Following panel (async — needs the followed profiles).
       _paintFollowsPanel();
+      // Social wishlist signal — collectors you follow who own your ghost
+      // cards. Async (one cross-user query); caches hits + re-renders once.
+      // Fired once per session (guard), like the _followingIds hydrate.
+      if (!window._ghOwnerWishFired) { window._ghOwnerWishFired = true; _loadFollowedOwnerWishHits(); }
       // Draw YTD SVG line chart after DOM is settled
       drawYtdChart(snapshots, totalValue);
       // Append the Discord-connect panel below everything else so it
@@ -20938,6 +20957,88 @@ function _loadAdmin(){
       </div>`;
     }
 
+    // ── Social source: collectors you follow who OWN this exact card ──────────
+    // Sibling to _ghFindMatches (the marketplace source). Matches a ghost
+    // against the non-ghost collection_items of people you follow — exact
+    // api_card_id + variant when the ghost has a catalog link, normalized-name
+    // fallback otherwise. One bulk query over the cached _followingIds (no
+    // N+1). Reads the same cross-user, non-ghost collection_items path the
+    // public binder already uses, so no new schema; fails closed to [] if that
+    // read is ever denied.
+    async function _ghFindFollowedOwners(item) {
+      const meId = currentUser && currentUser.id;
+      const blocked = window._blockedUserIds || new Set();
+      const followed = ((window._followingIds && Array.from(window._followingIds)) || [])
+        .filter(function (id) { return id && String(id) !== String(meId) && !blocked.has(id); });
+      if (!followed.length) return [];
+
+      const wantVariant = (item.variant || 'normal');
+      const nameKey = (item.card_name || '').toLowerCase().trim();
+      let rows = null;
+      try {
+        let q = sb.from('collection_items')
+          .select('user_id, api_card_id, variant, card_name, condition, grade_value, quantity, card_image_url, game_type, sold_offline')
+          .in('user_id', followed)
+          .eq('is_ghost', false);
+        if (item.api_card_id)  q = q.eq('api_card_id', item.api_card_id);
+        else if (nameKey)      q = q.ilike('card_name', item.card_name);
+        else                   return [];
+        const r = await q;
+        rows = r && r.data;
+      } catch (_) { rows = null; }
+      if (!Array.isArray(rows)) return [];
+
+      // Aggregate to one row per owner. The two-row variant model keeps a
+      // Normal + Reverse Holo of the same card as separate rows, so we hold to
+      // the wanted finish. Client-side filters keep NULLs honest (the
+      // `!= single` / IS NULL trap noted in CLAUDE.md).
+      const byUser = {};
+      rows.forEach(function (ci) {
+        if (ci.sold_offline) return;
+        if ((Number(ci.quantity) || 0) <= 0) return;
+        if (meId && String(ci.user_id) === String(meId)) return;
+        if (item.api_card_id) {
+          if (String(ci.api_card_id || '') !== String(item.api_card_id)) return;
+          if ((ci.variant || 'normal') !== wantVariant) return;
+        } else {
+          if ((ci.card_name || '').toLowerCase().trim() !== nameKey) return;
+          if (item.game_type && ci.game_type && item.game_type !== ci.game_type) return;
+        }
+        const u = ci.user_id;
+        if (!byUser[u]) byUser[u] = { user_id: u, qty: 0, condition: ci.condition, grade_value: ci.grade_value, card_image_url: ci.card_image_url };
+        byUser[u].qty += (Number(ci.quantity) || 0);
+      });
+      return Object.keys(byUser).map(function (u) { return byUser[u]; });
+    }
+
+    // One "a collector you follow has this" row: avatar + name + how many /
+    // condition, with View-binder + Message actions (both proven onclick
+    // globals — loadPublicBinder is called bare from onclick elsewhere, and the
+    // seller profile's MESSAGE button uses openMessageThread). `alsoListed`
+    // adds a subtle nod when the owner is also selling it (shown above).
+    function _ghOwnerRowHtml(owner, item, profile, alsoListed) {
+      const p = profile || {};
+      const name = _escHtml(p.shop_name || p.username || 'A collector');
+      const cond = _escHtml(String(owner.condition || 'NM'));
+      const qty = Number(owner.qty) || 1;
+      const uid = _escJsAttr(String(owner.user_id));
+      const mono = _escHtml((p.shop_name || p.username || '?').slice(0, 1).toUpperCase());
+      const avatar = p.avatar_url
+        ? `<img src="${_escHtml(p.avatar_url)}" alt="" loading="lazy" decoding="async" style="width:40px;height:40px;border-radius:999px;object-fit:cover;flex-shrink:0;background:var(--surface)" onerror="this.style.visibility='hidden'">`
+        : `<div style="width:40px;height:40px;border-radius:999px;flex-shrink:0;background:var(--surface2);display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:700;font-size:.9rem">${mono}</div>`;
+      return `<div class="gh-match-row">
+        ${avatar}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:.82rem;color:var(--text);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${name}</div>
+          <div style="font-size:.68rem;color:var(--muted)">Has ${qty} ${qty === 1 ? 'copy' : 'copies'} &middot; ${cond}${alsoListed ? ' &middot; <span style="color:var(--accent)">listed</span>' : ''}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">
+          <button class="gh-view-btn" onclick="closeModal('ghostHunterModal');closeModal('binderDetailModal');loadPublicBinder('${uid}','','')">View binder</button>
+          <button class="gh-view-btn" onclick="closeModal('ghostHunterModal');openMessageThread('${uid}')">Message</button>
+        </div>
+      </div>`;
+    }
+
     async function openGhostHunter(itemId) {
       const item = (collectionItems || []).find(function (c) { return String(c.id) === String(itemId); });
       if (!item) { showToast('Card not found'); return; }
@@ -20945,21 +21046,46 @@ function _loadAdmin(){
       var body = document.getElementById('ghBody');
       if (body) body.innerHTML = `<div style="text-align:center;padding:34px 10px;color:var(--muted);font-size:.8rem">Checking the marketplace&hellip;</div>`;
 
-      let matches = [];
-      try { matches = await _ghFindMatches(item); } catch (_) { matches = []; }
+      let matches = [], owners = [];
+      try {
+        const results = await Promise.all([
+          _ghFindMatches(item).catch(function () { return []; }),
+          _ghFindFollowedOwners(item).catch(function () { return []; }),
+        ]);
+        matches = results[0] || [];
+        owners  = results[1] || [];
+      } catch (_) { matches = []; owners = []; }
+
+      // Names/avatars for the followed owners — same public view the Following
+      // panel + DM header use. Cheap: owners are a subset of people you follow.
+      let ownerProfiles = {};
+      if (owners.length && window._fetchPublicProfiles) {
+        try { ownerProfiles = (await window._fetchPublicProfiles(owners.map(function (o) { return o.user_id; }))) || {}; } catch (_) { ownerProfiles = {}; }
+      }
+      // Seller ids in the marketplace matches, so an owner who is ALSO listing
+      // the card reads as "listed" instead of looking like a duplicate.
+      const sellerIds = new Set(matches.map(function (l) { return String(l.seller_id || ''); }));
+
       body = document.getElementById('ghBody');
       if (!body) return;
 
       const ageDays = _ghGhostAgeDays(item);
       const ageStr = (ageDays == null) ? '' : (ageDays === 0 ? 'today' : (ageDays === 1 ? '1 day' : ageDays + ' days'));
       const name = _escHtml(item.card_name || 'This card');
-      const found = matches.length > 0;
-      const moth = found ? 'moth-celebrate' : 'moth-sleep';
+      const foundMkt = matches.length > 0;
+      const foundOwners = owners.length > 0;
+      const moth = (foundMkt || foundOwners) ? 'moth-celebrate' : 'moth-sleep';
 
       let caption;
-      if (found) {
+      if (foundMkt) {
         const n = matches.length;
-        caption = `${name}${ageStr ? ` has been a ghost for ${ageStr}.` : '.'} ${n === 1 ? 'One is for sale right now.' : `${n} are for sale right now.`}`;
+        const ownerTail = foundOwners
+          ? ` Plus ${owners.length === 1 ? 'a collector you follow has' : owners.length + ' collectors you follow have'} it.`
+          : '';
+        caption = `${name}${ageStr ? ` has been a ghost for ${ageStr}.` : '.'} ${n === 1 ? 'One is for sale right now.' : `${n} are for sale right now.`}${ownerTail}`;
+      } else if (foundOwners) {
+        const n = owners.length;
+        caption = `${name}${ageStr ? ` has been a ghost for ${ageStr}.` : '.'} Not on the marketplace right now &mdash; but ${n === 1 ? 'a collector you follow has' : n + ' collectors you follow have'} it.`;
       } else {
         caption = `${ageStr ? `${name} has been a ghost for ${ageStr}. ` : ''}Still hunting &mdash; nothing on the marketplace right now. We will keep watching.`;
       }
@@ -20973,14 +21099,79 @@ function _loadAdmin(){
         <div style="flex:1;min-width:0;font-size:.82rem;color:var(--text);line-height:1.45">${caption}</div>
       </div>`;
 
-      if (found) {
+      if (foundMkt) {
         html += `<div style="font-size:.62rem;color:var(--muted);letter-spacing:.05em;margin-bottom:8px;text-transform:uppercase">${why}</div>`;
         html += matches.slice(0, 12).map(function (l) { return _ghMatchRowHtml(l, item); }).join('');
+      }
+
+      if (foundOwners) {
+        html += `<div style="font-size:.62rem;color:var(--muted);letter-spacing:.08em;margin:${foundMkt ? '16px' : '2px'} 0 8px;text-transform:uppercase;${foundMkt ? 'border-top:1px solid var(--border);padding-top:14px' : ''}"><span style="color:var(--accent)">&#9670;</span> People you follow who have this</div>`;
+        html += owners.slice(0, 12).map(function (o) { return _ghOwnerRowHtml(o, item, ownerProfiles[o.user_id], sellerIds.has(String(o.user_id))); }).join('');
       }
 
       body.innerHTML = html;
     }
     window.openGhostHunter = openGhostHunter;
+
+    // Dashboard social signal: which of my ghost (wishlist) cards are owned by
+    // someone I follow. One bulk cross-user query (same read path as the
+    // per-ghost owners section + the public binder), cached into
+    // window._ghOwnerWishHits and consumed synchronously by renderDashboard's
+    // alert build. Fired once per session and re-renders when ready — mirrors
+    // the _loadSubsidiaryQuota().then(renderDashboard) pattern. v1 loads once;
+    // new follows / new wishlist cards refresh on the next full load.
+    async function _loadFollowedOwnerWishHits() {
+      try {
+        const meId = currentUser && currentUser.id;
+        if (!meId) { window._ghOwnerWishHits = []; return; }
+        const blocked = window._blockedUserIds || new Set();
+        const followed = ((window._followingIds && Array.from(window._followingIds)) || [])
+          .filter(function (id) { return id && String(id) !== String(meId) && !blocked.has(id); });
+        const ghosts = (collectionItems || []).filter(function (c) { return c.is_ghost && c.api_card_id && !c.sold_offline; });
+        if (!followed.length || !ghosts.length) { window._ghOwnerWishHits = []; return; }
+
+        const wishMap = new Map();   // "apiCardId:variant" → ghost item
+        const apiIds = [];
+        ghosts.forEach(function (g) {
+          wishMap.set(String(g.api_card_id) + ':' + (g.variant || 'normal'), g);
+          apiIds.push(g.api_card_id);
+        });
+
+        let rows = null;
+        try {
+          const r = await sb.from('collection_items')
+            .select('user_id, api_card_id, variant, quantity, sold_offline')
+            .in('user_id', followed)
+            .in('api_card_id', apiIds)
+            .eq('is_ghost', false);
+          rows = r && r.data;
+        } catch (_) { rows = null; }
+        if (!Array.isArray(rows)) { window._ghOwnerWishHits = []; return; }
+
+        const ownersByGhost = new Map();   // ghost item id → Set(user_id)
+        rows.forEach(function (ci) {
+          if (ci.sold_offline) return;
+          if ((Number(ci.quantity) || 0) <= 0) return;
+          if (String(ci.user_id) === String(meId)) return;
+          const g = wishMap.get(String(ci.api_card_id) + ':' + (ci.variant || 'normal'));
+          if (!g) return;
+          if (!ownersByGhost.has(g.id)) ownersByGhost.set(g.id, new Set());
+          ownersByGhost.get(g.id).add(String(ci.user_id));
+        });
+
+        const hits = [];
+        ownersByGhost.forEach(function (set, ghostItemId) {
+          const g = ghosts.find(function (c) { return String(c.id) === String(ghostItemId); });
+          if (g) hits.push({ ghostItemId: String(ghostItemId), card_name: g.card_name || 'A card', ownerCount: set.size });
+        });
+        hits.sort(function (a, b) { return b.ownerCount - a.ownerCount; });
+
+        const changed = JSON.stringify(hits) !== JSON.stringify(window._ghOwnerWishHits || []);
+        window._ghOwnerWishHits = hits;
+        if (changed) { try { renderDashboard(); } catch (_) {} }
+      } catch (_) { window._ghOwnerWishHits = []; }
+    }
+    window._loadFollowedOwnerWishHits = _loadFollowedOwnerWishHits;
 
     /* ══ ADD CARD DEVICE FUNCTIONS ══════════════════════════════════════════ */
 
