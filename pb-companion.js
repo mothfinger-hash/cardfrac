@@ -202,8 +202,12 @@
     var tiles = c.items.map(function (it) {
       if (it.unlocked) {
         var active = (it.id === c.activeId && c.equipped !== "none");
+        // DNA cosmetics (it.asset) preview as the SVG art; ring frames as a box-shadow dot.
+        var dot = it.asset
+          ? '<span class="pbc-frame-dot" style="background:transparent;overflow:visible"><img src="' + esc(it.asset) + '" alt="" style="width:30px;height:30px;object-fit:contain;display:block"></span>'
+          : '<span class="pbc-frame-dot" style="box-shadow:' + it.ring + '"></span>';
         return '<div class="pbc-frame' + (active ? " active" : "") + '" title="' + esc(it.title) + '" onclick="window._pbEquipCosmetic(\'' + it.id + '\')">' +
-          '<span class="pbc-frame-dot" style="box-shadow:' + it.ring + '"></span>' +
+          dot +
           '<span class="pbc-frame-nm">' + esc(it.title) + '</span></div>';
       }
       return '<div class="pbc-frame locked" title="Reach level ' + it.levelReq + '">' +

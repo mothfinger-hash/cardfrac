@@ -4264,18 +4264,23 @@ function _loadAdmin(){
       COSMETIC_DEFS.forEach(function (d) { if (level >= d.levelReq && (!best || d.levelReq > best.levelReq)) best = d; });
       return best;
     }
-    function _pbMyActiveCosmetic() { return _pbResolveCosmetic(_pbGetEquippedCosmetic(), _pbLevelForXp(_pbLocalXp())); }
+    function _pbMyActiveCosmetic() { return _pbResolveActiveCosmetic(_pbGetEquippedCosmetic(), _pbLevelForXp(_pbLocalXp())); }
     // Cosmetics list for the companion panel (unlocked + locked w/ reqs).
     function _pbGetCosmetics() {
       const level = _pbLevelForXp(_pbLocalXp());
       const equipped = _pbGetEquippedCosmetic();
-      const active = _pbResolveCosmetic(equipped, level);
-      return {
-        level: level, equipped: equipped, activeId: active ? active.id : '',
-        items: COSMETIC_DEFS.map(function (d) {
-          return { id: d.id, title: d.title, levelReq: d.levelReq, unlocked: level >= d.levelReq, ring: d.ring };
-        })
-      };
+      const active = _pbResolveActiveCosmetic(equipped, level);
+      const unlocked = _pbGetUnlockedCosmetics();
+      const items = COSMETIC_DEFS.map(function (d) {
+        return { id: d.id, title: d.title, levelReq: d.levelReq, unlocked: level >= d.levelReq, ring: d.ring };
+      });
+      // Append any unlocked DNA cosmetic (earned via collecting style, not level).
+      DNA_COSMETIC_DEFS.forEach(function (d) {
+        if (unlocked.indexOf(d.id) !== -1) {
+          items.push({ id: d.id, title: d.title, unlocked: true, asset: d.asset, isDna: true, kind: d.kind });
+        }
+      });
+      return { level: level, equipped: equipped, activeId: active ? active.id : '', items: items };
     }
     let _pbCosmeticsSqlShown = false;
     let _pbCosmeticsSyncTimer = null;
@@ -4319,11 +4324,16 @@ function _loadAdmin(){
       } catch (_) {}
     }
     function _pbEquipCosmetic(id) {
-      // id: a def id (must be unlocked), 'none' to hide, or '' to reset to auto.
+      // id: a ring def id (must be unlocked), a dna_ cosmetic id (must be
+      // unlocked), 'none' to hide, or '' to reset to auto.
       const level = _pbLevelForXp(_pbLocalXp());
       if (id && id !== 'none') {
-        const def = COSMETIC_DEFS.find(function (d) { return d.id === id; });
-        if (!def || level < def.levelReq) return;   // cannot equip a locked frame
+        if (id.indexOf('dna_') === 0) {
+          if (_pbGetUnlockedCosmetics().indexOf(id) === -1) return;   // not unlocked
+        } else {
+          const def = COSMETIC_DEFS.find(function (d) { return d.id === id; });
+          if (!def || level < def.levelReq) return;   // cannot equip a locked frame
+        }
       }
       _pbSetEquippedCosmetic(id || '');
       _pbSyncCosmeticsToCloud();
@@ -4333,6 +4343,81 @@ function _loadAdmin(){
     window._pbEquipCosmetic    = _pbEquipCosmetic;
     window._pbResolveCosmetic  = _pbResolveCosmetic;
     window._pbMyActiveCosmetic = _pbMyActiveCosmetic;
+
+    // ── Collector DNA cosmetics (Phase 2) ────────────────────────────────
+    // Each collector unlocks ONE cosmetic, keyed to their effective PRIMARY
+    // DNA style, and wears it automatically. Reuses the Phase 3 plumbing
+    // (cosmetics_unlocked[] + cosmetic_equipped + public_collector_display) so
+    // cross-user display is free and NO migration is needed. A dna_ id in
+    // cosmetic_equipped resolves to an IMAGE cosmetic (animated SVG), not a
+    // box-shadow ring; a DNA frame OVERRIDES the level ring on the avatar.
+    // This batch ships the four avatar FRAMES; the Loyalist spine + Curator
+    // case (kind 'spine'/'case') land in the follow-up and render on their own
+    // surfaces (binder cover / profile), not the avatar.
+    const DNA_COSMETIC_DEFS = [
+      { id: 'dna_archivist',  style: 'archivist',  title: 'Archivist Seal',       kind: 'frame', asset: '/cosmetics/dna-archivist.svg' },
+      { id: 'dna_treasure',   style: 'treasure',   title: 'Treasure Hunter Dial', kind: 'frame', asset: '/cosmetics/dna-treasure.svg' },
+      { id: 'dna_negotiator', style: 'negotiator', title: 'Negotiator Rings',     kind: 'frame', asset: '/cosmetics/dna-negotiator.svg' },
+      { id: 'dna_oracle',     style: 'oracle',     title: 'Oracle Forecast',      kind: 'frame', asset: '/cosmetics/dna-oracle.svg' }
+    ];
+    function _dnaCosmeticById(id)       { return DNA_COSMETIC_DEFS.find(function (d) { return d.id === id; }) || null; }
+    function _dnaCosmeticForStyle(sid)  { return DNA_COSMETIC_DEFS.find(function (d) { return d.style === sid; }) || null; }
+    // The single resolver every render site should call: a dna_ id resolves to
+    // its image cosmetic def (no level gate — the grant already happened);
+    // anything else falls through to the existing level-gated ring logic.
+    function _pbResolveActiveCosmetic(equipped, level) {
+      if (equipped && equipped.indexOf('dna_') === 0) {
+        const d = _dnaCosmeticById(equipped);
+        if (d) return { id: d.id, title: d.title, kind: d.kind, asset: d.asset, isDna: true };
+      }
+      return _pbResolveCosmetic(equipped, level);
+    }
+    // Overlay <img> for an image FRAME cosmetic, sized to ring a round avatar
+    // of avatarPx. The frame art has a transparent center hole ~0.7 of its box,
+    // so the frame box is ~1.42x the avatar; the caller supplies a
+    // position:relative wrapper around the avatar.
+    function _dnaCosmeticFrameHtml(def, avatarPx) {
+      if (!def || !def.isDna || def.kind !== 'frame') return '';
+      const fp = Math.round(avatarPx * 1.42), off = Math.round((fp - avatarPx) / 2);
+      return '<img src="' + def.asset + '" alt="" aria-hidden="true" draggable="false" style="position:absolute;top:-' + off + 'px;left:-' + off + 'px;width:' + fp + 'px;height:' + fp + 'px;pointer-events:none;z-index:2">';
+    }
+    // Wrap an avatar HTML string with its active cosmetic: image frame -> a
+    // relative wrapper + overlay; ring -> the box-shadow span; none -> as-is.
+    function _pbCosmeticAvatarWrap(def, avatarHtml, avatarPx) {
+      if (def && def.isDna && def.kind === 'frame') {
+        return '<span style="position:relative;display:inline-block;line-height:0">' + avatarHtml + _dnaCosmeticFrameHtml(def, avatarPx) + '</span>';
+      }
+      if (def && def.ring) {
+        return '<span style="display:inline-block;border-radius:var(--r-pill,999px);box-shadow:' + def.ring + '">' + avatarHtml + '</span>';
+      }
+      return avatarHtml;
+    }
+    // Grant + auto-equip the cosmetic for the collector's effective primary DNA
+    // style. Idempotent; celebrates a NEW unlock; auto-equips ONLY when the user
+    // has made no cosmetic choice yet (never clobbers a ring/none the user set).
+    function _dnaCheckCosmeticUnlocks(primaryStyleId) {
+      try {
+        if (typeof currentUser === 'undefined' || !currentUser || !primaryStyleId) return;
+        const def = _dnaCosmeticForStyle(primaryStyleId);
+        if (!def) return;   // style has no cosmetic in this batch (e.g. loyalist/curator)
+        const have = _pbGetUnlockedCosmetics();
+        const isNew = have.indexOf(def.id) === -1;
+        if (isNew) { have.push(def.id); _pbSetUnlockedCosmetics(have); }
+        const eq = _pbGetEquippedCosmetic();
+        const autoEquip = !eq;   // only when nothing has been chosen
+        if (autoEquip) _pbSetEquippedCosmetic(def.id);
+        if (isNew || autoEquip) {
+          if (isNew && !_pbReactionsMuted()) {
+            try { _pbCompanionReact({ pose: 'celebrate', line: 'Your Collector DNA unlocked a cosmetic: ' + def.title + '.' }); } catch (_) {}
+          }
+          try { _pbSyncCosmeticsToCloud(); } catch (_) {}
+          try { _pbRenderCollectorPanel(); } catch (_) {}
+        }
+      } catch (_) {}
+    }
+    window._pbResolveActiveCosmetic = _pbResolveActiveCosmetic;
+    window._pbCosmeticAvatarWrap    = _pbCosmeticAvatarWrap;
+    window._dnaCheckCosmeticUnlocks = _dnaCheckCosmeticUnlocks;
 
     // ── Collector DNA (roadmap #4) ───────────────────────────────────
     // Reads a collector's BEHAVIOR across the shipped systems (Set Mastered,
@@ -4607,6 +4692,8 @@ function _loadAdmin(){
           r.secondary = r.scores.filter(function (x) { return x.id !== pinned.id && x.score >= DNA_TUNING.secondaryFloor; })[0] || null;
         }
       }
+      // Grant + auto-equip the cosmetic matching the effective primary style.
+      try { _dnaCheckCosmeticUnlocks(r.primary && r.primary.id); } catch (_) {}
       el.innerHTML = _dnaCardHtml(r, prefs);
     }
     function _dnaPinStyle(id) {
@@ -25631,7 +25718,7 @@ function _loadAdmin(){
         activeListings = lRes.count || 0;
         try {
           if (cRes && cRes.data && typeof _pbResolveCosmetic === 'function') {
-            _frameDef = _pbResolveCosmetic(cRes.data.cosmetic_equipped || '', _pbLevelForXp(parseInt(cRes.data.collector_xp || 0, 10) || 0));
+            _frameDef = _pbResolveActiveCosmetic(cRes.data.cosmetic_equipped || '', _pbLevelForXp(parseInt(cRes.data.collector_xp || 0, 10) || 0));
           }
         } catch (_) {}
       } catch (e) { console.warn('[openSellerProfile] outer Promise.all threw:', e); }
@@ -25658,10 +25745,11 @@ function _loadAdmin(){
         ? `<img src="${_escHtml(profile.avatar_url)}" alt="" style="width:72px;height:72px;border-radius:var(--r-pill,999px);object-fit:cover;border:2px solid var(--accent)" loading="lazy" decoding="async">`
         : `<div style="width:72px;height:72px;border-radius:var(--r-pill,999px);background:var(--accent);color:var(--text-on-accent);display:flex;align-items:center;justify-content:center;font-family:'Orbitron',monospace;font-weight:900;font-size:1.6rem;border:2px solid var(--shadow)">${monogram}</div>`;
 
-      // Collector frame ring (Phase 3) — wraps the avatar when this seller has
-      // an active frame. Box-shadow rings sit outside the round avatar.
+      // Collector cosmetic (Phase 3 ring OR Phase 2 DNA image frame) — wraps the
+      // avatar when this seller has one active. Box-shadow rings sit outside the
+      // round avatar; a DNA frame overlays an SVG sized to ring the 72px avatar.
       const _frameWrap = _frameDef
-        ? '<span style="display:inline-block;border-radius:var(--r-pill,999px);box-shadow:' + _frameDef.ring + '">' + avatarHtml + '</span>'
+        ? _pbCosmeticAvatarWrap(_frameDef, avatarHtml, 72)
         : avatarHtml;
 
       // Banner — vendor+ only.
