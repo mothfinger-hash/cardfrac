@@ -4482,7 +4482,7 @@ function _loadAdmin(){
         // Loyalist: the character owned across the most DISTINCT sets.
         var byChar = {};
         owned.forEach(function (c) {
-          var ch = _dnaCharacter(c.name); if (!ch || ch.length < 3) return;
+          var ch = _dnaCharacter(c.card_name || c.name); if (!ch || ch.length < 3) return;  // collection_items uses card_name
           var setKey = c.set_code || c.set_name || '?';
           (byChar[ch] = byChar[ch] || {})[setKey] = 1;
         });
