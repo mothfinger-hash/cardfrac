@@ -4351,14 +4351,17 @@ function _loadAdmin(){
     // cross-user display is free and NO migration is needed. A dna_ id in
     // cosmetic_equipped resolves to an IMAGE cosmetic (animated SVG), not a
     // box-shadow ring; a DNA frame OVERRIDES the level ring on the avatar.
-    // This batch ships the four avatar FRAMES; the Loyalist spine + Curator
-    // case (kind 'spine'/'case') land in the follow-up and render on their own
-    // surfaces (binder cover / profile), not the avatar.
+    // The four avatar FRAMES overlay the profile avatar; the Loyalist spine
+    // overlays the binder cover and the Curator case features the collector's
+    // top-value card on the public binder page (their own surfaces, not the
+    // avatar). kind routes the render.
     const DNA_COSMETIC_DEFS = [
       { id: 'dna_archivist',  style: 'archivist',  title: 'Archivist Seal',       kind: 'frame', asset: '/cosmetics/dna-archivist.svg' },
       { id: 'dna_treasure',   style: 'treasure',   title: 'Treasure Hunter Dial', kind: 'frame', asset: '/cosmetics/dna-treasure.svg' },
       { id: 'dna_negotiator', style: 'negotiator', title: 'Negotiator Rings',     kind: 'frame', asset: '/cosmetics/dna-negotiator.svg' },
-      { id: 'dna_oracle',     style: 'oracle',     title: 'Oracle Forecast',      kind: 'frame', asset: '/cosmetics/dna-oracle.svg' }
+      { id: 'dna_oracle',     style: 'oracle',     title: 'Oracle Forecast',      kind: 'frame', asset: '/cosmetics/dna-oracle.svg' },
+      { id: 'dna_loyalist',   style: 'loyalist',   title: 'Loyalist Spine',       kind: 'spine', asset: '/cosmetics/dna-loyalist.svg' },
+      { id: 'dna_curator',    style: 'curator',    title: 'Curator Case',         kind: 'case',  asset: '/cosmetics/dna-curator.svg' }
     ];
     function _dnaCosmeticById(id)       { return DNA_COSMETIC_DEFS.find(function (d) { return d.id === id; }) || null; }
     function _dnaCosmeticForStyle(sid)  { return DNA_COSMETIC_DEFS.find(function (d) { return d.style === sid; }) || null; }
@@ -4380,6 +4383,23 @@ function _loadAdmin(){
       if (!def || !def.isDna || def.kind !== 'frame') return '';
       const fp = Math.round(avatarPx * 1.42), off = Math.round((fp - avatarPx) / 2);
       return '<img src="' + def.asset + '" alt="" aria-hidden="true" draggable="false" style="position:absolute;top:-' + off + 'px;left:-' + off + 'px;width:' + fp + 'px;height:' + fp + 'px;pointer-events:none;z-index:2">';
+    }
+    // Spine strip overlay for a binder cover (left edge). The 30px object-fit:cover
+    // strip shows the band detail. Caller wraps the cover in position:relative.
+    function _dnaCosmeticSpineHtml(def) {
+      if (!def || !def.isDna || def.kind !== 'spine') return '';
+      return '<img src="' + def.asset + '" alt="" aria-hidden="true" draggable="false" style="position:absolute;left:0;top:0;height:100%;width:30px;object-fit:cover;border-radius:10px 0 0 10px;pointer-events:none;box-shadow:2px 0 6px rgba(0,0,0,.4);z-index:2">';
+    }
+    // Curator display case featuring a card image in its slot (slot coords from
+    // the case SVG, 384x512: x122 y112 w140 h196). cardUrl may be '' (empty case).
+    function _dnaCosmeticCaseHtml(def, cardUrl, widthPx) {
+      if (!def || !def.isDna || def.kind !== 'case') return '';
+      const w = widthPx || 200;
+      const card = cardUrl
+        ? '<img src="' + _escHtml(cardUrl) + '" alt="" style="position:absolute;left:31.77%;top:21.88%;width:36.46%;height:38.28%;object-fit:cover;border-radius:3px" loading="lazy" decoding="async">'
+        : '';
+      return '<div style="position:relative;width:' + w + 'px;max-width:70vw">' +
+        '<img src="' + def.asset + '" alt="Curator display case" style="width:100%;display:block">' + card + '</div>';
     }
     // Wrap an avatar HTML string with its active cosmetic: image frame -> a
     // relative wrapper + overlay; ring -> the box-shadow span; none -> as-is.
@@ -10549,6 +10569,23 @@ function _loadAdmin(){
         const cardCount   = items?.length || 0;
         const totalValue  = (items||[]).reduce((s,c) => s + ((c.current_value||c.purchase_price||0) * (c.quantity||1)), 0);
 
+        // Owner's active collector cosmetic (Phase 2 DNA): the Loyalist spine
+        // overlays the binder cover; the Curator case features their top card.
+        // Best-effort single read on the public view; absence -> no cosmetic.
+        let _ownerCos = null, _caseCardUrl = '';
+        try {
+          const { data: _cd } = await sb.from('public_collector_display')
+            .select('cosmetic_equipped, collector_xp').eq('id', profile.id).maybeSingle();
+          if (_cd && typeof _pbResolveActiveCosmetic === 'function') {
+            _ownerCos = _pbResolveActiveCosmetic(_cd.cosmetic_equipped || '', _pbLevelForXp(parseInt(_cd.collector_xp || 0, 10) || 0));
+          }
+        } catch (_) {}
+        if (_ownerCos && _ownerCos.kind === 'case') {
+          const _withImg = (items || []).filter(function (c) { return c.card_image_url; })
+            .sort(function (a, b) { return (b.current_value||b.purchase_price||0) - (a.current_value||a.purchase_price||0); });
+          _caseCardUrl = _withImg[0] ? _withImg[0].card_image_url : '';
+        }
+
         // Tier badge
         const tierColors = { free:'var(--muted)', enthusiast:'var(--teal)', vendor:'var(--gold)', shop:'var(--accent)' };
         const tier = profile.subscription_tier || (profile.is_admin ? 'shop' : (profile.is_vendor || profile.is_premium) ? 'enthusiast' : 'free');
@@ -10628,13 +10665,16 @@ function _loadAdmin(){
 
             <!-- The binder itself — secondary, flat cover (no 3D tilt). -->
             <div style="margin-top:16px;font-size:.62rem;letter-spacing:.14em;color:var(--muted);text-transform:uppercase">${binderName ? _escHtml(binderName) : 'Full Collection'}</div>
-            <div onclick="openPublicBinder()" title="Open Binder" style="width:200px;max-width:70vw;cursor:pointer;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55));transition:transform .15s" onmouseenter="this.style.transform='translateY(-3px)'" onmouseleave="this.style.transform=''">
+            <div onclick="openPublicBinder()" title="Open Binder" style="position:relative;width:200px;max-width:70vw;cursor:pointer;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55));transition:transform .15s" onmouseenter="this.style.transform='translateY(-3px)'" onmouseleave="this.style.transform=''">
               ${coverFlat}
+              ${(_ownerCos && _ownerCos.kind === 'spine') ? _dnaCosmeticSpineHtml(_ownerCos) : ''}
             </div>
 
             <button onclick="openPublicBinder()" style="padding:12px 36px;border:none;background:var(--accent);color:var(--surface);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.88rem;font-weight:700;cursor:pointer;letter-spacing:.06em;border-radius:6px">
               Open Binder →
             </button>
+
+            ${(_ownerCos && _ownerCos.kind === 'case') ? `<div style="margin-top:24px;display:flex;flex-direction:column;align-items:center;gap:8px"><div style="font-size:.62rem;letter-spacing:.14em;color:var(--muted);text-transform:uppercase">Featured</div>${_dnaCosmeticCaseHtml(_ownerCos, _caseCardUrl, 200)}</div>` : ''}
           </div>
 
           <!-- ══ CARDS STATE (hidden until opened) ══ -->

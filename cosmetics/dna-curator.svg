@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="512" viewBox="0 0 384 512" role="img" aria-labelledby="title">
+<title id="title">Curator display case</title>
+<defs>
+<linearGradient id="alloy" x1="0%" y1="0%" x2="88%" y2="100%">
+<stop stop-color="#D88A55" stop-opacity=".9"/><stop offset=".38" stop-color="#D88A55" stop-opacity=".22"/><stop offset=".72" stop-color="#D88A55" stop-opacity=".48"/><stop offset="1" stop-color="#D88A55" stop-opacity=".88"/>
+</linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#1AC7A0" stop-opacity=".09"/><stop offset="1" stop-color="#071a1a" stop-opacity=".02"/>
+</linearGradient>
+<linearGradient id="spot" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#5affd8" stop-opacity=".22"/><stop offset="1" stop-color="#5affd8" stop-opacity="0"/>
+</linearGradient>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+<rect x="28" y="28" width="328" height="456" rx="12" fill="url(#glass)" stroke="url(#alloy)" stroke-width="6"/>
+<rect x="40" y="40" width="304" height="432" rx="8" fill="none" stroke="#1AC7A0" stroke-width="1.5" opacity=".6"/>
+<path d="M192 44 L116 300 L268 300 Z" fill="url(#spot)"><animate attributeName="opacity" values=".4;1;.4" dur="4.2s" repeatCount="indefinite"/></path>
+<path d="M140 316 L244 316 L232 338 L152 338 Z" fill="rgba(217,138,78,.12)" stroke="#D88A55" stroke-width="1.5"/>
+<rect x="122" y="112" width="140" height="196" rx="8" fill="#07130f" stroke="#1AC7A0" stroke-width="2"/>
+<rect x="134" y="124" width="116" height="118" rx="4" fill="rgba(26,199,160,.06)" stroke="#2e8586" stroke-width="1"/>
+<path d="M192 196 L196 210 L210 214 L196 218 L192 232 L188 218 L174 214 L188 210 Z" fill="#1AC7A0"><animate attributeName="opacity" values=".4;1;.4" dur="2.6s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="scale" values="0.9;1.12;0.9" dur="2.6s" repeatCount="indefinite" additive="sum"/></path>
+<rect x="132" y="400" width="120" height="40" rx="6" fill="#0a1616" stroke="url(#alloy)" stroke-width="2"/>
+<path d="M150 420 H234" stroke="#1AC7A0" stroke-width="2" opacity=".55"/>
+<path d="M20 48 L20 20 L48 20" fill="none" stroke="#D88A55" stroke-width="3"/>
+<path d="M364 48 L364 20 L336 20" fill="none" stroke="#D88A55" stroke-width="3"/>
+<path d="M20 464 L20 492 L48 492" fill="none" stroke="#D88A55" stroke-width="3"/>
+<path d="M364 464 L364 492 L336 492" fill="none" stroke="#D88A55" stroke-width="3"/>
+<circle cx="192" cy="60" r="3" fill="#D88A55"/>
+</g>
+</svg>
