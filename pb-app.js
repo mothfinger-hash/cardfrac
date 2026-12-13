@@ -4351,16 +4351,16 @@ function _loadAdmin(){
     // cross-user display is free and NO migration is needed. A dna_ id in
     // cosmetic_equipped resolves to an IMAGE cosmetic (animated SVG), not a
     // box-shadow ring; a DNA frame OVERRIDES the level ring on the avatar.
-    // The four avatar FRAMES overlay the profile avatar; the Loyalist spine
-    // overlays the binder cover and the Curator case features the collector's
-    // top-value card on the public binder page (their own surfaces, not the
-    // avatar). kind routes the render.
+    // The four avatar FRAMES overlay the profile avatar; the Loyalist crest is
+    // a corner emblem on the binder cover and the Curator case features the
+    // collector's top-value card on the public binder page (their own surfaces,
+    // not the avatar). kind routes the render.
     const DNA_COSMETIC_DEFS = [
       { id: 'dna_archivist',  style: 'archivist',  title: 'Archivist Seal',       kind: 'frame', asset: '/cosmetics/dna-archivist.svg' },
       { id: 'dna_treasure',   style: 'treasure',   title: 'Treasure Hunter Dial', kind: 'frame', asset: '/cosmetics/dna-treasure.svg' },
       { id: 'dna_negotiator', style: 'negotiator', title: 'Negotiator Rings',     kind: 'frame', asset: '/cosmetics/dna-negotiator.svg' },
       { id: 'dna_oracle',     style: 'oracle',     title: 'Oracle Forecast',      kind: 'frame', asset: '/cosmetics/dna-oracle.svg' },
-      { id: 'dna_loyalist',   style: 'loyalist',   title: 'Loyalist Spine',       kind: 'spine', asset: '/cosmetics/dna-loyalist.svg' },
+      { id: 'dna_loyalist',   style: 'loyalist',   title: 'Loyalist Crest',       kind: 'emblem', asset: '/cosmetics/dna-loyalist.svg' },
       { id: 'dna_curator',    style: 'curator',    title: 'Curator Case',         kind: 'case',  asset: '/cosmetics/dna-curator.svg' }
     ];
     function _dnaCosmeticById(id)       { return DNA_COSMETIC_DEFS.find(function (d) { return d.id === id; }) || null; }
@@ -4384,11 +4384,14 @@ function _loadAdmin(){
       const fp = Math.round(avatarPx * 1.42), off = Math.round((fp - avatarPx) / 2);
       return '<img src="' + def.asset + '" alt="" aria-hidden="true" draggable="false" style="position:absolute;top:-' + off + 'px;left:-' + off + 'px;width:' + fp + 'px;height:' + fp + 'px;pointer-events:none;z-index:2">';
     }
-    // Spine strip overlay for a binder cover (left edge). The 30px object-fit:cover
-    // strip shows the band detail. Caller wraps the cover in position:relative.
-    function _dnaCosmeticSpineHtml(def) {
-      if (!def || !def.isDna || def.kind !== 'spine') return '';
-      return '<img src="' + def.asset + '" alt="" aria-hidden="true" draggable="false" style="position:absolute;left:0;top:0;height:100%;width:30px;object-fit:cover;border-radius:10px 0 0 10px;pointer-events:none;box-shadow:2px 0 6px rgba(0,0,0,.4);z-index:2">';
+    // Corner crest emblem for a binder cover. A small square badge in the
+    // bottom-right corner marks the owner's Loyalist DNA without covering the
+    // cover art (the old left-edge spine strip clashed with the binder art the
+    // default cover already draws). Caller wraps the cover in position:relative.
+    function _dnaCosmeticEmblemHtml(def, px) {
+      if (!def || !def.isDna || def.kind !== 'emblem') return '';
+      const s = px || 52;
+      return '<img src="' + def.asset + '" alt="" aria-hidden="true" draggable="false" style="position:absolute;right:7px;bottom:7px;width:' + s + 'px;height:' + s + 'px;pointer-events:none;filter:drop-shadow(0 2px 5px rgba(0,0,0,.6));z-index:2">';
     }
     // Curator display case featuring a card image in its slot (slot coords from
     // the case SVG, 384x512: x122 y112 w140 h196). cardUrl may be '' (empty case).
@@ -10569,8 +10572,8 @@ function _loadAdmin(){
         const cardCount   = items?.length || 0;
         const totalValue  = (items||[]).reduce((s,c) => s + ((c.current_value||c.purchase_price||0) * (c.quantity||1)), 0);
 
-        // Owner's active collector cosmetic (Phase 2 DNA): the Loyalist spine
-        // overlays the binder cover; the Curator case features their top card.
+        // Owner's active collector cosmetic (Phase 2 DNA): the Loyalist crest
+        // sits in a binder-cover corner; the Curator case features their top card.
         // Best-effort single read on the public view; absence -> no cosmetic.
         let _ownerCos = null, _caseCardUrl = '';
         try {
@@ -10667,7 +10670,7 @@ function _loadAdmin(){
             <div style="margin-top:16px;font-size:.62rem;letter-spacing:.14em;color:var(--muted);text-transform:uppercase">${binderName ? _escHtml(binderName) : 'Full Collection'}</div>
             <div onclick="openPublicBinder()" title="Open Binder" style="position:relative;width:200px;max-width:70vw;cursor:pointer;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55));transition:transform .15s" onmouseenter="this.style.transform='translateY(-3px)'" onmouseleave="this.style.transform=''">
               ${coverFlat}
-              ${(_ownerCos && _ownerCos.kind === 'spine') ? _dnaCosmeticSpineHtml(_ownerCos) : ''}
+              ${(_ownerCos && _ownerCos.kind === 'emblem') ? _dnaCosmeticEmblemHtml(_ownerCos) : ''}
             </div>
 
             <button onclick="openPublicBinder()" style="padding:12px 36px;border:none;background:var(--accent);color:var(--surface);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.88rem;font-weight:700;cursor:pointer;letter-spacing:.06em;border-radius:6px">
