@@ -435,6 +435,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 .lp-features { display:grid; grid-template-columns:repeat(3,1fr); border-top:1.5px solid var(--border); border-bottom:1.5px solid var(--border); background:var(--surface2); }
 .lp-feat-card { padding:14px 18px; border-right:1.5px solid var(--border); cursor:pointer; transition:background .12s; display:flex; align-items:center; gap:12px; }
 .lp-feat-card:last-child { border-right:none; }
+.lp-feat-card:nth-child(3n) { border-right:none; }
+.lp-feat-card:nth-child(n+4) { border-top:1.5px solid var(--border); }
 .lp-feat-card:hover { background:rgba(var(--accent-rgb),.04); }
 .lp-feat-ico { display:none; width:24px; height:24px; border:1.5px solid var(--accent); display:grid; place-items:center; font-family:'Orbitron',monospace; font-weight:900; font-size:9px; color:var(--accent); flex-shrink:0; }
 .lp-feat-body { flex:1; min-width:0; }
@@ -3013,6 +3015,24 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         <div class="lp-feat-ico">⇌</div>
         <div class="lp-feat-title">Trade Analyzer <span class="beta-badge">BETA</span></div>
         <div class="lp-feat-desc">Live TCGplayer + PriceCharting price comparison for confident, fair trades.</div>
+        <span class="lp-feat-arrow">→</span>
+      </div>
+      <div class="lp-feat-card" onclick="openAuthModal('signup')">
+        <div class="lp-feat-ico">◈</div>
+        <div class="lp-feat-title">Collector DNA</div>
+        <div class="lp-feat-desc">Your collecting style — Archivist, Oracle, Loyalist and more — decoded from how you collect, with XP, quests and set-mastery as you level up.</div>
+        <span class="lp-feat-arrow">→</span>
+      </div>
+      <div class="lp-feat-card" onclick="openAuthModal('signup')">
+        <div class="lp-feat-ico">◆</div>
+        <div class="lp-feat-title">Ghost Hunter</div>
+        <div class="lp-feat-desc">Get alerted the moment a card on your wishlist is listed, and share Last Five hunt pages so friends help you finish a set.</div>
+        <span class="lp-feat-arrow">→</span>
+      </div>
+      <div class="lp-feat-card" onclick="openAuthModal('signup')">
+        <div class="lp-feat-ico">⬡</div>
+        <div class="lp-feat-title">Call It</div>
+        <div class="lp-feat-desc">Predict which cards rise or fall each week and climb the collector leaderboard — gamified price-prediction built in.</div>
         <span class="lp-feat-arrow">→</span>
       </div>
     </div>
