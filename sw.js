@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v719';
+const CACHE = 'pathbinder-v720';
 
 const PRECACHE = [
   '/offline.html',
@@ -698,9 +698,15 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      // Keep the persistent card-image cache across version bumps so the
-      // binder's offline art survives a deploy instead of re-downloading.
-      Promise.all(keys.filter(k => k !== CACHE && k !== 'pb-card-imgs' && k !== 'pb-data-cache').map(k => caches.delete(k)))
+      // Delete ONLY our own stale precache buckets (previous pathbinder-v*
+      // versions), never caches we don't own. The old filter deleted EVERY
+      // cache except a 3-name allowlist, which also purged transformers.js's
+      // 'transformers-cache' bucket (the 40MB CLIP scanner model) on every
+      // single version bump — so the first scan after any deploy re-downloaded
+      // the whole model (10-60s cold loads). Our persistent pb-card-imgs /
+      // pb-data-cache buckets aren't pathbinder-v* so they're kept too, as is
+      // any third-party cache (the CLIP model, background-removal assets, etc.).
+      Promise.all(keys.filter(k => k.startsWith('pathbinder-') && k !== CACHE).map(k => caches.delete(k)))
     ).then(() =>
       caches.open(CACHE).then(cache =>
         cache.keys().then(reqs =>
