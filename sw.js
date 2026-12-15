@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v718';
+const CACHE = 'pathbinder-v719';
 
 const PRECACHE = [
   '/offline.html',
@@ -726,6 +726,22 @@ self.addEventListener('message', (event) => {
     self.skipWaiting();
   }
 });
+
+// Host-anchored hostname match: true when `hostname` IS `base` or a real
+// subdomain of it ("xxx.supabase.co" matches "supabase.co"; "evilsupabase.co"
+// does not). This helper was referenced in the fetch handler below but never
+// defined — introduced by the CodeQL "host-anchored URL checks" batch, which
+// swapped loose .includes() checks for _pbHostMatch() calls without adding the
+// function. The result was `ReferenceError: _pbHostMatch is not defined` thrown
+// on every request that reached that branch, which aborted the fetch handler
+// before its cache-first logic ran — silently disabling SW caching of static
+// assets (pb-app.js, pb-scanner.js, CSS, fonts) site-wide and flooding the
+// console. Defining it restores cache-first serving.
+function _pbHostMatch(hostname, base) {
+  hostname = String(hostname || '').toLowerCase();
+  base     = String(base     || '').toLowerCase();
+  return hostname === base || hostname.endsWith('.' + base);
+}
 
 // Fetch: network-first for API/Supabase calls, cache-first for static assets
 self.addEventListener('fetch', e => {
