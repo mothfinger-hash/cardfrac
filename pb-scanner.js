@@ -121,6 +121,13 @@
       const modal = document.getElementById('scannerModal');
       modal.style.display = 'flex';
       if (window._preloadClip) window._preloadClip().catch(() => {});
+      // Warm the Vision OCR serverless function so the first scan doesn't
+      // eat its cold-start (~300ms–1.5s). A bare OPTIONS request boots the
+      // Vercel container + module init without spending Vision budget or
+      // needing an auth token — the handler answers OPTIONS before both.
+      // Fire-and-forget; a failed warm just means the first scan pays the
+      // cold start as it did before.
+      try { fetch('/api/vision-ocr', { method: 'OPTIONS' }).catch(function(){}); } catch(_) {}
     }
 
     function closeCardScanner() {
@@ -3411,18 +3418,29 @@
       });
     }
 
-    async function ocrCardText(dataURL) {
+    async function ocrCardText(dataURL, alreadyResized) {
       try {
         // Resize FIRST so phone photos don't blow the Vercel 4.5MB body
         // limit. Falls back to the raw payload if the resize fails for
         // any reason — better to attempt the upload than to silently
         // drop the OCR.
+        //
+        // `alreadyResized`: the caller already produced an OCR-ready JPEG
+        // (the stitched composite from _stitchForOcr is capped at 1500px
+        // / q0.9 — comfortably under the body limit). Skip the second
+        // decode+re-encode in that case; it only shrank 1500→1200 and
+        // cost 50–200ms of main-thread canvas work per scan for no OCR
+        // benefit (a higher-res composite can only help text detection).
         let base64;
-        try {
-          base64 = await _resizeForOcr(dataURL);
-        } catch (e) {
-          console.warn('[GCV] resize failed, sending raw:', e);
+        if (alreadyResized) {
           base64 = dataURL.indexOf(',') >= 0 ? dataURL.split(',')[1] : dataURL;
+        } else {
+          try {
+            base64 = await _resizeForOcr(dataURL);
+          } catch (e) {
+            console.warn('[GCV] resize failed, sending raw:', e);
+            base64 = dataURL.indexOf(',') >= 0 ? dataURL.split(',')[1] : dataURL;
+          }
         }
         if (!base64) {
           console.warn('[GCV] empty image data');
@@ -4536,6 +4554,18 @@
 
       if (!silent) setScanStatus('Reading card text…');
       try {
+        // ── Scan timing instrumentation (measurement only, no behavior
+        // change) ────────────────────────────────────────────────────────
+        // Perf marks for the network-bound phases so we can see the real
+        // latency split on a real device without a profiler. Logged once
+        // per scan and stashed on window._lastScanTimings. Keys (all ms
+        // from scan start): stitchMs=client stitch+encode done,
+        // ocrMs=OCR text back, clipMs=visual embedding ready,
+        // ocrClipMs=both legs done, catalogOnlyMs=catalog query batch,
+        // catalogMs=total to a ranked match.
+        const _t0  = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        const _now = function(){ return ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - _t0; };
+        const _tmark = {};
         // Step 1: OCR the full image + start CLIP embedding in parallel
         // OCR a top+bottom STITCHED composite of the card image (drops
         // the middle artwork, 2× upscales the bottom band where the
@@ -4545,17 +4575,22 @@
         //
         // If the stitch helper fails (image load error, canvas issue),
         // fall back to OCRing the original dataURL — same behavior as
-        // before this change.
+        // before this change. The stitched composite is already OCR-ready
+        // (≤1500px / q0.9), so pass alreadyResized=true to skip a
+        // redundant second resize; the raw-image fallback still resizes.
         const _stitchedP = _stitchForOcr(dataURL).then(function(stitchedUrl) {
-          return ocrCardText(stitchedUrl);
+          _tmark.stitchMs = Math.round(_now());
+          return ocrCardText(stitchedUrl, true);
         }).catch(function(e) {
           console.warn('[Scanner] stitched OCR failed, falling back to full image:', e);
           return ocrCardText(dataURL);
-        });
+        }).then(function(r){ _tmark.ocrMs = Math.round(_now()); return r; });
+        const _clipP = window._getClipEmbedding(dataURL).then(function(r){ _tmark.clipMs = Math.round(_now()); return r; });
         const [rawFullText, fullEmbedding] = await Promise.all([
           _stitchedP,
-          window._getClipEmbedding(dataURL),
+          _clipP,
         ]);
+        _tmark.ocrClipMs = Math.round(_now());
 
         // Count the scan only now that the backend round-trip succeeded — an
         // offline or errored scan throws above into catch and never burns quota.
@@ -4974,6 +5009,15 @@
             setTotalHits = verifyRes.data || [];
           }
         }
+        // ── Scan timing: network-bound work complete (OCR + embedding +
+        // catalog batch + optional setTotal verify). Everything after this
+        // is synchronous scoring. Log once + stash for inspection. ─────────
+        _tmark.catalogMs     = Math.round(_now());
+        _tmark.catalogOnlyMs = _tmark.catalogMs - (_tmark.ocrClipMs || 0);
+        try {
+          window._lastScanTimings = _tmark;
+          console.log('[Scanner timing]', JSON.stringify(_tmark));
+        } catch (_) {}
         const nameNumHits    = [
           ...(nameNumRes.data       || []),
           ...(nameNumRawRes.data    || []),
