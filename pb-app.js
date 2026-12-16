@@ -18356,6 +18356,7 @@ function _loadAdmin(){
       var regs = _pageRegions(art).map(function (r) { return { url: r.url || null, scale: Number(r.scale) || 1, x: Number(r.x) || 0, y: Number(r.y) || 0, newBlob: null, pockets: (r.pockets || []).slice(), bleed: r.bleed !== false, fit: r.fit === 'contain' ? 'contain' : 'cover' }; });
       if (!regs.length) regs = [{ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }];
       _paState = { page: p, view: view, cols: _viewCols(view), regions: regs, active: 0, bg: (art && art.bg) || '', bgUrl: (art && art.bgUrl) || '', bgBlob: null };
+      _inart.undo = []; _inart.redo = []; _inart.dirty = false; _inart.coKey = null; _inart._preDrag = null; // fresh history per open
       _inart.active = true;
       _inartMount();
     }
@@ -18433,8 +18434,39 @@ function _loadAdmin(){
       var tip = document.getElementById('pbInartTip');
       if (tip) { var hasArt = _paState.regions.some(function (rr) { return !!rr.url; }); tip.textContent = hasArt ? 'Drag to move · scroll to zoom · tap a pocket to fill or clear it' : 'Upload an image, then tap the pockets it should fill'; }
     }
+    // ── P2c undo/redo ──────────────────────────────────────────────────────
+    // Snapshot the editable draft. Discrete actions push once; continuous
+    // gestures (drag, zoom slider/wheel, bg-colour drag) coalesce into ONE
+    // step via a pre-gesture snapshot (drag) or a 700ms same-key window.
+    function _inartSnapshot() {
+      return {
+        regions: _paState.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit }; }),
+        active: _paState.active, bg: _paState.bg, bgUrl: _paState.bgUrl, bgBlob: _paState.bgBlob
+      };
+    }
+    function _inartCommitUndo(snap) {
+      _inart.undo = _inart.undo || []; _inart.undo.push(snap);
+      if (_inart.undo.length > 60) _inart.undo.shift();
+      _inart.redo = []; _inart.dirty = true; _inart.coKey = null;
+    }
+    function _inartPushUndo() { _inartCommitUndo(_inartSnapshot()); }
+    function _inartCoalescedPush(key) {
+      var now = Date.now();
+      if (_inart.coKey !== key || (now - (_inart.coT || 0)) > 700) _inartPushUndo();
+      _inart.coKey = key; _inart.coT = now;
+    }
+    function _inartApplySnapshot(s) {
+      _paState.regions = s.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit }; });
+      _paState.active = Math.max(0, Math.min(s.active, _paState.regions.length - 1));
+      _paState.bg = s.bg; _paState.bgUrl = s.bgUrl; _paState.bgBlob = s.bgBlob;
+      _inartRenderStage(); _inartRenderBar();
+    }
+    function _inartUndo() { if (!_inart.undo || !_inart.undo.length) return; _inart.redo = _inart.redo || []; _inart.redo.push(_inartSnapshot()); _inartApplySnapshot(_inart.undo.pop()); }
+    function _inartRedo() { if (!_inart.redo || !_inart.redo.length) return; _inart.undo = _inart.undo || []; _inart.undo.push(_inartSnapshot()); _inartApplySnapshot(_inart.redo.pop()); }
+    function _inartResetCrop() { var reg = _inartActiveReg(); if (!reg || !reg.url) return; _inartPushUndo(); reg.scale = 1; reg.x = 0; reg.y = 0; _inartRenderStage(); _inartRenderBar(); }
     function _inartRenderBar() {
       var bar = document.getElementById('pbInartBar'); if (!bar) return;
+      var canUndo = !!(_inart.undo && _inart.undo.length), canRedo = !!(_inart.redo && _inart.redo.length);
       var reg = _inartActiveReg(), has = !!(reg && reg.url), tabs = '';
       for (var i = 0; i < _paState.regions.length; i++) {
         var on = i === _paState.active, col = _PA_COLORS[i] || '136,135,128', lreg = _paState.regions[i];
@@ -18458,6 +18490,7 @@ function _loadAdmin(){
           (has ? '<label class="pb-inart-zoom">Zoom<input type="range" min="100" max="400" aria-label="Zoom image" value="' + Math.round((reg.scale || 1) * 100) + '" oninput="_inartZoom(this.value)"></label>' : '') +
           (has ? '<label class="pb-inart-chk" title="Artwork continues between the pockets you select"><input type="checkbox" ' + (reg.bleed !== false ? 'checked' : '') + ' onchange="_inartBleed(this)"> Fill gaps</label>' : '') +
           (has ? '<label class="pb-inart-chk" title="Show the whole image without cropping"><input type="checkbox" ' + (reg.fit === 'contain' ? 'checked' : '') + ' onchange="_inartFit(this)"> Fit image</label>' : '') +
+          (has ? '<button type="button" class="pb-inart-btn" onclick="_inartResetCrop()" title="Reset this image to 100% zoom, centered">Reset crop</button>' : '') +
           (has ? '<button type="button" class="pb-inart-btn warn" onclick="_inartRemove()">Remove image</button>' : '') +
           '<span class="pb-inart-bg">Background' +
             '<input type="color" aria-label="Background colour" value="' + (_paState.bg || '#0b0e14') + '" oninput="_inartBgColor(this)">' +
@@ -18467,35 +18500,41 @@ function _loadAdmin(){
           '</span>' +
         '</div>' +
         '<div class="pb-inart-actions">' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartUndo()" aria-label="Undo"' + (canUndo ? '' : ' disabled') + '>Undo</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartRedo()" aria-label="Redo"' + (canRedo ? '' : ' disabled') + '>Redo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
           '<button type="button" class="pb-inart-btn done" onclick="_inartSave()">Save design</button>' +
         '</div>';
     }
     function _inartBgFile(e) {
       var f = e.target.files && e.target.files[0]; if (!f) return;
+      _inartPushUndo();
       _paState.bgBlob = f; _paState.bgUrl = URL.createObjectURL(f);
       e.target.value = '';
       _inartRenderStage(); _inartRenderBar();
     }
-    function _inartBgClear() { _paState.bg = ''; _paState.bgUrl = ''; _paState.bgBlob = null; _inartRenderStage(); _inartRenderBar(); }
+    function _inartBgClear() { _inartPushUndo(); _paState.bg = ''; _paState.bgUrl = ''; _paState.bgBlob = null; _inartRenderStage(); _inartRenderBar(); }
     function _inartSelectRegion(i) { _paState.active = i; _inartRenderStage(); _inartRenderBar(); }
-    function _inartAddRegion() { if (_paState.regions.length >= 3) return; _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = _paState.regions.length - 1; _inartRenderStage(); _inartRenderBar(); }
+    function _inartAddRegion() { if (_paState.regions.length >= 3) return; _inartPushUndo(); _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = _paState.regions.length - 1; _inartRenderStage(); _inartRenderBar(); }
     function _inartUpload(e) {
       var f = e.target.files && e.target.files[0]; if (!f) return;
-      var reg = _inartActiveReg(); if (!reg) { _inartAddRegion(); reg = _inartActiveReg(); }
+      var reg = _inartActiveReg();
+      if (!reg) { _inartAddRegion(); reg = _inartActiveReg(); } // _inartAddRegion already pushes undo
+      else { _inartPushUndo(); }                                // replacing into an existing layer
       reg.newBlob = f; reg.url = URL.createObjectURL(f); reg.scale = 1; reg.x = 0; reg.y = 0;
       if (!reg.pockets.length) reg.pockets = _inartDefaultPockets(); // show across the whole page immediately; tap cells to trim
       e.target.value = '';
       _inartRenderStage(); _inartRenderBar();
     }
-    function _inartZoom(v) { var reg = _inartActiveReg(); if (reg) { reg.scale = Math.max(1, (Number(v) || 100) / 100); _inartRenderStage(); } }
-    function _inartBleed(el) { var reg = _inartActiveReg(); if (reg) { reg.bleed = !!el.checked; _inartRenderStage(); } }
-    function _inartFit(el) { var reg = _inartActiveReg(); if (reg) { reg.fit = el.checked ? 'contain' : 'cover'; _inartRenderStage(); } }
-    function _inartBgColor(el) { _paState.bg = el.value || ''; _inartRenderStage(); }
-    function _inartRemove() { if (!_paState.regions.length) return; _paState.regions.splice(_paState.active, 1); if (!_paState.regions.length) _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = Math.min(_paState.active, _paState.regions.length - 1); _inartRenderStage(); _inartRenderBar(); }
+    function _inartZoom(v) { var reg = _inartActiveReg(); if (!reg) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, (Number(v) || 100) / 100); _inartRenderStage(); }
+    function _inartBleed(el) { var reg = _inartActiveReg(); if (!reg) return; _inartPushUndo(); reg.bleed = !!el.checked; _inartRenderStage(); }
+    function _inartFit(el) { var reg = _inartActiveReg(); if (!reg) return; _inartPushUndo(); reg.fit = el.checked ? 'contain' : 'cover'; _inartRenderStage(); }
+    function _inartBgColor(el) { _inartCoalescedPush('bg'); _paState.bg = el.value || ''; _inartRenderStage(); }
+    function _inartRemove() { if (!_paState.regions.length) return; _inartPushUndo(); _paState.regions.splice(_paState.active, 1); if (!_paState.regions.length) _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = Math.min(_paState.active, _paState.regions.length - 1); _inartRenderStage(); _inartRenderBar(); }
     function _inartTogglePocket(i) {
       if (_inart._moved) { _inart._moved = false; return; } // a drag, not a tap
       var reg = _inartActiveReg(); if (!reg) return;
+      _inartPushUndo();
       var inActive = reg.pockets.indexOf(i) !== -1;
       _paState.regions.forEach(function (r) { var idx = r.pockets.indexOf(i); if (idx !== -1) r.pockets.splice(idx, 1); });
       if (!inActive) reg.pockets.push(i);
@@ -18521,6 +18560,7 @@ function _loadAdmin(){
       _inart._moved = false; // reset BEFORE the url guard so a prior drag never suppresses the next tap
       var reg = _inartActiveReg(); if (!reg || !reg.url) return;
       _inart.dragging = true;
+      _inart._preDrag = _inartSnapshot(); // committed on up only if a real drag happened (taps toggle instead)
       var p = e.touches ? e.touches[0] : e;
       _inart.lx = _inart.sx = p.clientX; _inart.ly = _inart.sy = p.clientY;
     }
@@ -18535,8 +18575,11 @@ function _loadAdmin(){
       _inartRenderStage();
       if (e.cancelable) e.preventDefault();
     }
-    function _inartUp() { _inart.dragging = false; }
-    function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url) return; reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
+    function _inartUp() {
+      if (_inart.dragging && _inart._moved && _inart._preDrag) _inartCommitUndo(_inart._preDrag); // one undo step per drag
+      _inart._preDrag = null; _inart.dragging = false;
+    }
+    function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
     async function _inartSave() {
       // Confirm (tear down) only after the save actually completes; on failure
       // savePageArt keeps its own error toast up and we leave the draft open so
@@ -18544,7 +18587,16 @@ function _loadAdmin(){
       var ok = false; try { ok = await savePageArt(); } catch (_) { ok = false; }
       if (ok) _inartTeardown();
     }
-    function _inartCancel() { _inartTeardown(); try { renderBinder(); } catch (_) {} }
+    async function _inartCancel() {
+      // Confirm before throwing away unsaved edits (dirty = any mutation pushed an undo step).
+      if (_inart.dirty) {
+        var discard = false;
+        try { discard = await pbConfirm('Discard your unsaved changes to this page design?', { confirmText: 'Discard', cancelText: 'Keep editing', danger: true }); }
+        catch (_) { discard = true; } // if the confirm UI fails, don't trap the user in the editor
+        if (!discard) return;
+      }
+      _inartTeardown(); try { renderBinder(); } catch (_) {}
+    }
     function _inartTeardown() {
       _inart.active = false;
       var ov = document.getElementById('pbInartOverlay'); if (ov) ov.remove();

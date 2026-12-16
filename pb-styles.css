@@ -3350,6 +3350,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .pb-inart-btn.warn{border-color:var(--copper);color:var(--copper)}
     .pb-inart-btn.ghost{border-color:var(--border);color:var(--muted)}
     .pb-inart-btn.done{background:var(--accent);color:var(--surface);border-color:var(--accent)}
+    .pb-inart-btn[disabled]{opacity:.38;cursor:not-allowed}
     .pb-inart-zoom,.pb-inart-chk{display:flex;align-items:center;gap:5px;font-size:.62rem;color:var(--muted)}
     .pb-inart-zoom input[type=range]{width:92px}
     .pb-inart-title{font-family:'Orbitron',monospace;font-size:.58rem;letter-spacing:.14em;
