@@ -3330,9 +3330,18 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       display:flex;align-items:flex-start;justify-content:flex-end;padding:3px;transition:border-color .12s}
     .pb-inart-cell.on{border-style:solid;border-color:rgba(var(--accent-rgb),.55)}
     .pb-inart-cell.active{border-color:var(--copper)}
+    .pb-inart-cell.locked{border-style:dotted;cursor:not-allowed}
     .pb-inart-cellnum{font-family:'Space Mono',monospace;font-size:.6rem;font-weight:700;
       color:var(--text);background:rgba(3,6,12,.6);border-radius:3px;padding:0 5px;line-height:1.4;pointer-events:none}
     .pb-inart-cell:not(.on) .pb-inart-cellnum{opacity:.55}
+    /* Clean preview: strip the editor chrome, leaving only the rendered art. */
+    .pb-inart-clean .pb-inart-tip,.pb-inart-clean .pb-inart-bar{display:none}
+    .pb-inart-clean .pb-inart-cell{border-color:transparent;cursor:default;pointer-events:none}
+    .pb-inart-clean .pb-inart-cellnum{display:none}
+    .pb-inart-exitpreview{position:fixed;top:14px;right:14px;z-index:10053;display:none;pointer-events:auto;
+      font-family:'Space Mono','Share Tech Mono',monospace;font-size:.62rem;font-weight:700;letter-spacing:.04em;
+      padding:7px 13px;border:1px solid var(--copper);background:rgba(3,6,12,.82);color:var(--copper);border-radius:4px;cursor:pointer}
+    .pb-inart-clean .pb-inart-exitpreview{display:block}
     .pb-inart-bar{position:fixed;left:0;right:0;bottom:0;z-index:10051;pointer-events:auto;
       background:var(--surface);border-top:1px solid var(--border);padding:10px 12px;
       display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;
