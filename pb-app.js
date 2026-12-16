@@ -20349,6 +20349,46 @@ function _loadAdmin(){
         return result;
       } catch (_) { return null; }
     }
+    // Pick the representative TCGplayer market price from a pokemontcg.io
+    // `tcgplayer.prices` object, plus the finish it came from (for an
+    // honest basis label). Mirrors the backend sync priority
+    // (sync_tcgcsv.py `_BASE_SUBTYPE_PRIORITY`): normal-tier first (the
+    // product page's default, and it dodges reverse-holo spikes), and —
+    // critically — UNLIMITED before 1st-Edition. Base/Jungle/Fossil-era
+    // cards expose BOTH `unlimitedHolofoil` and `1stEditionHolofoil`; the
+    // old client order (`holofoil || normal || 1stEdition`) silently
+    // dropped `unlimitedHolofoil`, so an unlimited Fossil Gengar #5 was
+    // priced at its $725 1st-Edition finish instead of its ~$223 unlimited
+    // market. One helper so every surface (detail, add-to-collection,
+    // wishlist, trade) reports the SAME finish for the SAME card.
+    // Returns { value, finish } or null.
+    function _bestTcgMarket(tcgp, cm) {
+      tcgp = tcgp || {};
+      var order = [
+        ['normal',             'Normal'],
+        ['holofoil',           'Holofoil'],
+        ['unlimitedHolofoil',  'Unlimited Holofoil'],
+        ['unlimited',          'Unlimited'],
+        ['unlimitedNormal',    'Unlimited'],
+        ['reverseHolofoil',    'Reverse Holo'],
+        ['1stEditionHolofoil', '1st Edition Holofoil'],
+        ['1stEditionNormal',   '1st Edition'],
+      ];
+      for (var i = 0; i < order.length; i++) {
+        var o = tcgp[order[i][0]];
+        var m = o && Number(o.market);
+        if (m && m > 0) return { value: m, finish: order[i][1] };
+      }
+      // Any other finish pokemontcg.io exposes (odd promos / etched) so a
+      // real market never shows as "no price".
+      for (var k in tcgp) {
+        var mm = tcgp[k] && Number(tcgp[k].market);
+        if (mm && mm > 0) return { value: mm, finish: k };
+      }
+      var cmAvg = cm && Number(cm.averageSellPrice);
+      if (cmAvg && cmAvg > 0) return { value: cmAvg, finish: 'CardMarket Avg' };
+      return null;
+    }
     // Computes a single "Estimated Value" from the comp sources. PREFERS the
     // TCGplayer market price — it's the most reliable single figure for US
     // card value — and falls back to PriceCharting only when TCGplayer has no
@@ -20368,7 +20408,8 @@ function _loadAdmin(){
     // patches it from the comp lookup, so we don't repeat the average
     // here. The Sets modal has no such tile; it inlines its own
     // estimate row in _renderSetsModalExtrasPlaceholder.
-    function _buildExtrasHtml(extras, fallbackTcgUrl, cardName) {
+    function _buildExtrasHtml(extras, fallbackTcgUrl, cardName, opts) {
+      opts = opts || {};
       const pcRow  = extras && extras.pricecharting;
       const tcgRow = extras && extras.tcgplayer;
       const tcgUrl = tcgAffiliateUrl((tcgRow && tcgRow.source_url)
@@ -20388,7 +20429,14 @@ function _loadAdmin(){
       const _pcVal = pcRow && pcRow.value != null && Number(pcRow.value) > 0 ? Number(pcRow.value) : null;
       const rows = [];
       if (_pcVal != null) rows.push({ label: 'PriceCharting', val: _pcVal, url: pcUrl, color: '184,115,51' });
-      rows.push({ label: 'TCGplayer', val: (tcgRow ? tcgRow.value : null), url: tcgUrl, color: '26,199,160' });
+      // opts.skipTcg: the Sets detail already renders TCGplayer finishes in
+      // its pokemontcg.io MARKET PRICES block, so re-adding a 'TCGplayer' row
+      // here would show a second, possibly-different TCGplayer number for the
+      // same card. Suppress it there; the binder path (no such block) keeps it.
+      if (!opts.skipTcg) {
+        const _tcgDate = (tcgRow && tcgRow.recorded_at) ? _fmtDate(tcgRow.recorded_at) : null;
+        rows.push({ label: 'TCGplayer' + (_tcgDate ? ' · ' + _tcgDate : ''), val: (tcgRow ? tcgRow.value : null), url: tcgUrl, color: '26,199,160' });
+      }
       if (!rows.length) return '';
       return `<div style="margin-top:10px;border:1px solid rgba(var(--accent-rgb),.12);background:rgba(var(--accent-rgb),.02);border-radius:var(--r-md);overflow:hidden">
         ${rows.map(function(r, i) {
@@ -20497,40 +20545,34 @@ function _loadAdmin(){
           tcgplayer_url: (catRows.find(function(r){ return String(r.id).indexOf('en-') === 0 && r.tcgplayer_url; }) ||
                           catRows.find(function(r){ return r.tcgplayer_url; }) || {}).tcgplayer_url || null,
         };
-        // PriceCharting: prefer any catalog.current_value > 0. If
-        // multiple, pick the FRESHER one by checking whether a
-        // card_prices source='pricecharting' row also exists with a
-        // newer recorded_at — that indicates active sync coverage.
-        const catWithVal = catRows.filter(function(r){
-          return r.current_value && Number(r.current_value) > 0;
+        // PriceCharting VALUE comes ONLY from a real source='pricecharting'
+        // card_price — never catalog.current_value. After the TCGplayer
+        // reseat, current_value is a TCGplayer-sourced number; labelling it
+        // "PriceCharting" invented a quote the provider never gave and made
+        // the Sets detail show the SAME figure under both provider names
+        // (the audit's exact finding). Mirror the binder path
+        // (_loadExtraPricesByCatalogId): no real PC price -> link-only row,
+        // which the renderer hides as noise.
+        const pcRows = cpRows.filter(function(r){
+          return r.source === 'pricecharting' && r.value && Number(r.value) > 0;
         });
-        if (catWithVal.length) {
-          // Tiebreaker: prefer `en-` prefixed rows first. They follow
-          // the newer pokedata sync convention and have active daily
-          // PriceCharting CSV sync coverage. Legacy bare-prefix rows
-          // (`swshp-SWSH260` etc.) were imported by older sync paths
-          // and often go stale. Secondary: prefer rows with an
-          // explicit price_source_url (what the most-recent sync
-          // writes). Tertiary: alphabetical by id for stability.
-          // Example: Charizard V SWSH260 had en-swsd-SWSH260 ($45.50,
-          // fresh) AND swshp-SWSH260 ($85.88, stale). Without the
-          // en- preference, the stale row won by virtue of having a
-          // price_source_url set.
-          catWithVal.sort(function(a, b) {
-            const aIsEn = String(a.id).startsWith('en-') ? 1 : 0;
-            const bIsEn = String(b.id).startsWith('en-') ? 1 : 0;
-            if (aIsEn !== bIsEn) return bIsEn - aIsEn;
-            const aHasUrl = a.price_source_url ? 1 : 0;
-            const bHasUrl = b.price_source_url ? 1 : 0;
-            if (aHasUrl !== bHasUrl) return bHasUrl - aHasUrl;
-            return String(a.id).localeCompare(String(b.id));
-          });
-          const best = catWithVal[0];
-          const pcUrl = best.price_source_url
-            || (best.pricecharting_id
-                  ? 'https://www.pricecharting.com/offers?product=' + encodeURIComponent(best.pricecharting_id)
-                  : null);
-          result.pricecharting = { value: Number(best.current_value), source_url: pcUrl };
+        // PC LINK (not value): prefer an en- shard's pointer (active daily
+        // PriceCharting CSV sync coverage), else any matched shard's.
+        const pcLinkRow = catRows.find(function(r){ return String(r.id).indexOf('en-') === 0 && (r.price_source_url || r.pricecharting_id); })
+                       || catRows.find(function(r){ return r.price_source_url || r.pricecharting_id; })
+                       || null;
+        const pcLink = pcLinkRow
+          ? (pcLinkRow.price_source_url
+              || (pcLinkRow.pricecharting_id
+                    ? 'https://www.pricecharting.com/offers?product=' + encodeURIComponent(pcLinkRow.pricecharting_id)
+                    : null))
+          : null;
+        if (pcRows.length) {
+          pcRows.sort(function(a, b) { return new Date(b.recorded_at) - new Date(a.recorded_at); });
+          const p = pcRows[0];
+          result.pricecharting = { value: Number(p.value), source_url: p.source_url || pcLink };
+        } else if (pcLink) {
+          result.pricecharting = { value: null, source_url: pcLink };
         }
         // TCGplayer: from card_prices. Pick the freshest one across
         // all matched catalog ids.
@@ -20585,12 +20627,15 @@ function _loadAdmin(){
         // Per-source price rows ARE the links now (shared _buildExtrasHtml) —
         // the source name + value open that product page, so the two big
         // TCGPLAYER / PRICECHARTING buttons are gone (matches binder detail).
-        const extraPricesHtml = _buildExtrasHtml(extras, fallbackTcgUrl, cardName);
-        // Same Estimated Value row as the binder path. When PriceCharting
-        // is missing but TCGplayer has a row (or vice versa) the user
-        // still sees a single dollar figure rather than just the per-
-        // source breakdown.
-        const _setsEst = _computeEstimateFromExtras(extras);
+        // skipTcg when pokemontcg.io already rendered TCGplayer finishes
+        // above — otherwise the detail shows two TCGplayer numbers for one
+        // card. Only the (pokemontcg-less) PriceCharting comp is additive.
+        const extraPricesHtml = _buildExtrasHtml(extras, fallbackTcgUrl, cardName, { skipTcg: hadPokemontcgPrices });
+        // Estimated Value row — ONLY when pokemontcg.io gave no prices (new
+        // EN / JP sets). When it did, the headline above already states the
+        // estimate + its finish basis, so a second copper figure here would
+        // just be a possibly-divergent duplicate.
+        const _setsEst = hadPokemontcgPrices ? null : _computeEstimateFromExtras(extras);
         const estHtml = _setsEst
           ? `<div style="margin-top:10px;border:1px solid var(--copper-dim);padding:8px 12px;background:rgba(184,115,51,.04);display:flex;justify-content:space-between;align-items:center;border-radius:var(--r-md)">
               <span style="font-size:.6rem;color:var(--copper);letter-spacing:.08em">ESTIMATED VALUE</span>
@@ -23044,11 +23089,16 @@ function _loadAdmin(){
       const cm   = card.cardmarket?.prices || {};
       const priceRows = [];
       const _p = (label, val) => val ? priceRows.push({label, val}) : null;
-      _p('Normal',         tcgp.normal?.market);
-      _p('Holofoil',       tcgp.holofoil?.market);
-      _p('Reverse Holo',   tcgp.reverseHolofoil?.market);
-      _p('1st Edition',    tcgp['1stEditionHolofoil']?.market || tcgp['1stEditionNormal']?.market);
-      _p('CardMarket Avg', cm.averageSellPrice);
+      _p('Normal',             tcgp.normal?.market);
+      _p('Holofoil',           tcgp.holofoil?.market);
+      _p('Reverse Holo',       tcgp.reverseHolofoil?.market);
+      // Unlimited BEFORE 1st Edition — Base/Jungle/Fossil cards expose both,
+      // and the common unlimited market is the honest headline (not the
+      // premium 1st-Ed finish). Each finish shows as its own labelled row.
+      _p('Unlimited Holofoil', tcgp.unlimitedHolofoil?.market);
+      _p('Unlimited',          tcgp.unlimited?.market || tcgp.unlimitedNormal?.market);
+      _p('1st Edition',        tcgp['1stEditionHolofoil']?.market || tcgp['1stEditionNormal']?.market);
+      _p('CardMarket Avg',     cm.averageSellPrice);
 
       // ── Magic prices via Scryfall ──────────────────────────────────────
       // If the card came from our Scryfall fallback (_fallbackMagic),
@@ -23097,7 +23147,12 @@ function _loadAdmin(){
         }
       }
 
-      const bestPrice = priceRows[0]?.val || null;
+      // Headline uses the canonical finish priority (unlimited before 1st-Ed),
+      // not display order; falls back to the first row for non-Pokemon games
+      // (Magic / Yu-Gi-Oh) whose prices live only in priceRows.
+      const _bestTcg   = _bestTcgMarket(tcgp, cm);
+      const bestPrice  = (_bestTcg && _bestTcg.value) || (priceRows[0]?.val || null);
+      const bestFinish = _bestTcg ? _bestTcg.finish : null;
 
       const priceHtml = priceRows.length
         ? `<div style="margin-top:12px;border:1px solid rgba(var(--accent-rgb),.15);padding:10px 12px;background:rgba(var(--accent-rgb),.03)">
@@ -23162,7 +23217,7 @@ function _loadAdmin(){
             ${card.rarity ? `<span style="padding:2px 10px;border:1px solid rgba(var(--accent-rgb),.28);font-size:.57rem;color:rgba(var(--accent-rgb),.55);letter-spacing:.08em">${_escHtml(card.rarity)}</span>` : ''}
             ${card.artist ? `<div style="font-size:.57rem;color:rgba(var(--accent-rgb),.32);margin-top:6px">&#10022; ${_escHtml(card.artist)}</div>` : ''}
             ${bestPrice ? `<div style="font-size:1.05rem;font-weight:700;color:#1AC7A0;margin-top:10px;text-shadow:0 0 12px rgba(var(--accent-rgb),.5)">~$${Number(bestPrice).toFixed(2)}</div>
-              <div style="font-size:.56rem;color:rgba(var(--accent-rgb),.38);letter-spacing:.06em">best market price</div>` : ''}
+              <div style="font-size:.56rem;color:rgba(var(--accent-rgb),.38);letter-spacing:.06em">${bestFinish ? (bestFinish === 'CardMarket Avg' ? 'CardMarket average' : 'TCGplayer market &middot; ' + bestFinish) : 'best market price'}</div>` : ''}
           </div>
           ${priceHtml}
           <!-- Extra prices (PriceCharting from catalog, TCGplayer from
@@ -28950,15 +29005,11 @@ function _loadAdmin(){
             var apiData = await apiRes.json();
             var pricesObj = apiData.data && apiData.data.tcgplayer && apiData.data.tcgplayer.prices;
             if (!pricesObj) return null;
-            var variants = ['holofoil','reverseHolofoil','normal','1stEditionHolofoil','unlimitedHolofoil'];
-            for (var vi = 0; vi < variants.length; vi++) {
-              var vp = pricesObj[variants[vi]];
-              if (vp && vp.market != null) return vp.market;
-            }
-            for (var key in pricesObj) {
-              if (pricesObj[key] && pricesObj[key].market != null) return pricesObj[key].market;
-            }
-            return null;
+            // Same canonical finish priority as every other surface
+            // (unlimited before 1st-Edition) so a trade can't value an
+            // unlimited Fossil Gengar at its $725 1st-Edition finish.
+            var _bm = _bestTcgMarket(pricesObj, null);
+            return _bm ? _bm.value : null;
           } catch(_) { return null; }
         })();
 
@@ -28994,12 +29045,8 @@ function _loadAdmin(){
               for (var mi = 0; mi < matches.length; mi++) {
                 var mPrices = matches[mi].tcgplayer && matches[mi].tcgplayer.prices;
                 if (!mPrices) continue;
-                var mVariants = ['holofoil','reverseHolofoil','normal','1stEditionHolofoil','unlimitedHolofoil'];
-                for (var mvi = 0; mvi < mVariants.length; mvi++) {
-                  var mvp = mPrices[mVariants[mvi]];
-                  if (mvp && mvp.market != null) { tcgPrice = mvp.market; break; }
-                }
-                if (tcgPrice != null) break;
+                var _mbm = _bestTcgMarket(mPrices, null);
+                if (_mbm) { tcgPrice = _mbm.value; break; }
               }
             }
           } catch(_) {}
@@ -34201,12 +34248,21 @@ function _loadAdmin(){
       const cm   = card.cardmarket?.prices || {};
       const priceRows = [];
       const _p = (label, val) => val ? priceRows.push({label, val}) : null;
-      _p('Normal',        tcgp.normal?.market);
-      _p('Holofoil',      tcgp.holofoil?.market);
-      _p('Reverse Holo',  tcgp.reverseHolofoil?.market);
-      _p('1st Edition',   tcgp['1stEditionHolofoil']?.market || tcgp['1stEditionNormal']?.market);
-      _p('CardMarket Avg',cm.averageSellPrice);
-      const bestPrice = priceRows[0]?.val || null;
+      _p('Normal',             tcgp.normal?.market);
+      _p('Holofoil',           tcgp.holofoil?.market);
+      _p('Reverse Holo',       tcgp.reverseHolofoil?.market);
+      // Unlimited BEFORE 1st Edition — see _bestTcgMarket. Both finishes
+      // render as their own labelled rows so the basis is explicit.
+      _p('Unlimited Holofoil', tcgp.unlimitedHolofoil?.market);
+      _p('Unlimited',          tcgp.unlimited?.market || tcgp.unlimitedNormal?.market);
+      _p('1st Edition',        tcgp['1stEditionHolofoil']?.market || tcgp['1stEditionNormal']?.market);
+      _p('CardMarket Avg',     cm.averageSellPrice);
+      // Headline uses the canonical finish priority (unlimited before 1st-Ed),
+      // not display order; falls back to the first row for non-Pokemon games
+      // (Magic / Yu-Gi-Oh) whose prices live only in priceRows.
+      const _bestTcg   = _bestTcgMarket(tcgp, cm);
+      const bestPrice  = (_bestTcg && _bestTcg.value) || (priceRows[0]?.val || null);
+      const bestFinish = _bestTcg ? _bestTcg.finish : null;
 
       const priceHtml = priceRows.length
         ? `<div style="margin-top:12px;border:1px solid rgba(var(--accent-rgb),.15);padding:10px 12px;background:rgba(var(--accent-rgb),.03)">
@@ -34258,7 +34314,7 @@ function _loadAdmin(){
             ${card.rarity ? `<span style="padding:2px 10px;border:1px solid rgba(var(--accent-rgb),.28);font-size:.57rem;color:rgba(var(--accent-rgb),.55);letter-spacing:.08em">${_escHtml(card.rarity)}</span>` : ''}
             ${card.artist ? `<div style="font-size:.57rem;color:rgba(var(--accent-rgb),.32);margin-top:6px">&#10022; ${_escHtml(card.artist)}</div>` : ''}
             ${bestPrice ? `<div style="font-size:1.05rem;font-weight:700;color:#1AC7A0;margin-top:10px;text-shadow:0 0 12px rgba(var(--accent-rgb),.5)">~$${Number(bestPrice).toFixed(2)}</div>
-              <div style="font-size:.56rem;color:rgba(var(--accent-rgb),.38);letter-spacing:.06em">best market price</div>` : ''}
+              <div style="font-size:.56rem;color:rgba(var(--accent-rgb),.38);letter-spacing:.06em">${bestFinish ? (bestFinish === 'CardMarket Avg' ? 'CardMarket average' : 'TCGplayer market &middot; ' + bestFinish) : 'best market price'}</div>` : ''}
           </div>
 
           ${priceHtml}
@@ -34304,7 +34360,7 @@ function _loadAdmin(){
       const bestPrice = (() => {
         const tcgp = card.tcgplayer?.prices || {};
         const cm   = card.cardmarket?.prices || {};
-        return tcgp.holofoil?.market || tcgp.normal?.market || cm.averageSellPrice || null;
+        return _bestTcgMarket(tcgp, cm)?.value || null;
       })();
       openAddToCollectionModal({
         cardName:     card.name,
@@ -34329,7 +34385,7 @@ function _loadAdmin(){
       const bestPrice = (() => {
         const tcgp = card.tcgplayer?.prices || {};
         const cm   = card.cardmarket?.prices || {};
-        return tcgp.holofoil?.market || tcgp.normal?.market || cm.averageSellPrice || null;
+        return _bestTcgMarket(tcgp, cm)?.value || null;
       })();
 
       const row = {
@@ -34402,7 +34458,7 @@ function _loadAdmin(){
         image_url: card.images?.small || '',
         rarity: card.rarity || '',
         purchase_price: null,
-        current_value: card.cardmarket?.prices?.averageSellPrice || card.tcgplayer?.prices?.holofoil?.market || null,
+        current_value: _bestTcgMarket(card.tcgplayer?.prices, card.cardmarket?.prices)?.value || null,
         binder_id: binderId || null,
         quantity: 1,
         condition: 'raw',
@@ -34429,10 +34485,7 @@ function _loadAdmin(){
       const card = window._setsDetailCards && window._setsDetailCards[idx];
       if (!card || !currentUser) { showToast('Sign in to add to wishlist'); return; }
       document.getElementById('setCardDetailSheet')?.remove();
-      const bestPrice = card.tcgplayer?.prices?.holofoil?.market
-        || card.tcgplayer?.prices?.normal?.market
-        || card.cardmarket?.prices?.averageSellPrice
-        || null;
+      const bestPrice = _bestTcgMarket(card.tcgplayer?.prices, card.cardmarket?.prices)?.value || null;
       openAddToWishlistModal({
         cardName:   card.name,
         setName:    card.set?.name  || '',
