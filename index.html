@@ -3539,7 +3539,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
                     style="border-color:var(--border);color:var(--muted);padding:3px 11px;letter-spacing:.05em;font-size:14px;line-height:1">⋯</button>
             <div id="binderOverflowPop" class="binder-pop binder-pop-right" role="menu" aria-labelledby="binderOverflowBtn">
               <button id="vendorBulkImportBtn" onclick="openVendorImportModal();closeBinderPops()" class="binder-pop-item js-bulk-import-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--gold)">↧</span><span>Import</span></button>
-              <button onclick="openPageArtEditor();closeBinderPops()" class="binder-pop-item js-page-art-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Page Artwork</span></button>
+              <button onclick="enterInlineArtEdit();closeBinderPops()" class="binder-pop-item js-page-art-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Page Artwork</span></button>
+              <button onclick="openPageArtEditor();closeBinderPops()" class="binder-pop-item js-page-art-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Artwork (panel)</span></button>
               <button id="shareBinderBtn" onclick="copyShareLink();closeBinderPops()" class="binder-pop-item js-share-binder-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--teal)">⇗</span><span>Share Binder</span></button>
               <button id="shareStatsCardBtn" onclick="shareMyCollection();closeBinderPops()" class="binder-pop-item" role="menuitem"><span class="binder-pop-ico" style="color:var(--accent)">◈</span><span>Share Stats Card</span></button>
             </div>
@@ -3636,7 +3637,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
                     style="border-color:var(--border);color:var(--muted);padding:3px 9px;letter-spacing:.05em;font-size:14px;line-height:1">⋯</button>
             <div id="acOverflowPop" class="binder-pop binder-pop-right" role="menu" aria-labelledby="acOverflowBtn">
               <button class="js-bulk-import-btn binder-pop-item" onclick="openVendorImportModal();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--gold)">↧</span><span>Import</span></button>
-              <button class="js-page-art-btn binder-pop-item" onclick="openPageArtEditor();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Page Artwork</span></button>
+              <button class="js-page-art-btn binder-pop-item" onclick="enterInlineArtEdit();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Page Artwork</span></button>
+              <button class="js-page-art-btn binder-pop-item" onclick="openPageArtEditor();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Artwork (panel)</span></button>
               <button class="js-share-binder-btn binder-pop-item" onclick="copyShareLink();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--teal)">⇗</span><span>Share Binder</span></button>
             </div>
           </div>

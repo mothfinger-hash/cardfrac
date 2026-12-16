@@ -3309,6 +3309,41 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .binder-grid-1x1{display:grid;grid-template-columns:1fr;gap:16px;max-width:380px;margin:0 auto}
     @media(max-width:480px){.binder-grid-3x3{gap:6px}.binder-grid-2x2{gap:10px}}
 
+    /* ── Michi Method — in-page (WYSIWYG) artwork editor ──
+       A fixed overlay whose "stage" is anchored over #binderGrid and mirrors
+       its grid tracks (set inline from getComputedStyle), so the art renders
+       exactly where it will live. The big box-shadow dims the rest of the page
+       without blocking it. */
+    .pb-inart-overlay{position:fixed;inset:0;z-index:10050;pointer-events:none}
+    .pb-inart-stage{position:fixed;display:grid;pointer-events:auto;border-radius:10px;
+      box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,6,12,.72);
+      cursor:grab;touch-action:none;overflow:hidden}
+    .pb-inart-stage:active{cursor:grabbing}
+    .pb-inart-cell{position:relative;z-index:1;background:transparent;
+      border:1px dashed rgba(var(--accent-rgb),.35);border-radius:6px;cursor:pointer;
+      display:flex;align-items:flex-start;justify-content:flex-end;padding:3px;transition:border-color .12s}
+    .pb-inart-cell.on{border-style:solid;border-color:rgba(var(--accent-rgb),.55)}
+    .pb-inart-cell.active{border-color:var(--copper)}
+    .pb-inart-cellnum{font-family:'Space Mono',monospace;font-size:.6rem;font-weight:700;
+      color:var(--text);background:rgba(3,6,12,.6);border-radius:3px;padding:0 5px;line-height:1.4;pointer-events:none}
+    .pb-inart-cell:not(.on) .pb-inart-cellnum{opacity:.55}
+    .pb-inart-bar{position:fixed;left:0;right:0;bottom:0;z-index:10051;pointer-events:auto;
+      background:var(--surface);border-top:1px solid var(--border);padding:10px 12px;
+      display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;
+      font-family:'Space Mono','Share Tech Mono',monospace;box-shadow:0 -6px 24px rgba(3,6,12,.5)}
+    .pb-inart-tabs,.pb-inart-controls,.pb-inart-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+    .pb-inart-tab{padding:5px 11px;border:1px solid var(--border);background:transparent;color:var(--muted);
+      font-family:inherit;font-size:.62rem;font-weight:700;cursor:pointer;border-radius:4px}
+    .pb-inart-tab.dashed{border-style:dashed}
+    .pb-inart-btn{padding:7px 13px;border:1px solid var(--accent);background:transparent;color:var(--accent);
+      font-family:inherit;font-size:.66rem;font-weight:700;cursor:pointer;border-radius:4px}
+    .pb-inart-btn.warn{border-color:var(--copper);color:var(--copper)}
+    .pb-inart-btn.ghost{border-color:var(--border);color:var(--muted)}
+    .pb-inart-btn.done{background:var(--accent);color:var(--surface);border-color:var(--accent)}
+    .pb-inart-zoom,.pb-inart-chk{display:flex;align-items:center;gap:5px;font-size:.62rem;color:var(--muted)}
+    .pb-inart-zoom input[type=range]{width:92px}
+    @media(max-width:600px){.pb-inart-bar{gap:8px;padding:8px}.pb-inart-btn{padding:6px 10px}}
+
     /* ── DESKTOP: binder pages fit vertically without scroll ──
        On wide viewports the binder grid should feel like one physical
        page — all 9 / 4 / 1 cards visible at once. We constrain the

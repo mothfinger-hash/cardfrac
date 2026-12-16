@@ -18333,6 +18333,166 @@ function _loadAdmin(){
       _paRefresh();
     }
 
+    // ── Michi Method — in-page (WYSIWYG) editor ────────────────────────────
+    // Edits page artwork ON the real binder page. A fixed overlay anchors a
+    // "stage" exactly over #binderGrid and renders the art with the SAME
+    // _pbRegionBg helper the live page uses, so what you drag is what you get.
+    // Reuses the modal editor's _paState + savePageArt; renderBinder is NOT
+    // modified, so a bug here cannot break normal rendering. The classic modal
+    // editor (openPageArtEditor) stays available as a fallback.
+    var _inart = { active: false, _moved: false };
+    function _inartActiveReg() { return _paState.regions[_paState.active] || null; }
+    function _inartDefaultPockets() { var n = (_paState.cols || 3) * (_paState.cols || 3), a = []; for (var i = 0; i < n; i++) a.push(i); return a; }
+    function enterInlineArtEdit(page) {
+      if (!currentUser) { showToast('Sign in first'); return; }
+      if (currentBinderId === null) { showToast('Open a specific binder to add page artwork'); return; }
+      try { closeBinderPops(); } catch (_) {}
+      if (!document.getElementById('binderGrid')) { showToast('Open the binder page first'); return; }
+      var p = page || ((binderPage || 0) + 1);
+      var b = binders.find(function (x) { return String(x.id) === String(currentBinderId); });
+      var view = (binderView === '2x2' || binderView === '1x1') ? binderView : '3x3';
+      var art = _artEntry(b, view, p);
+      var regs = _pageRegions(art).map(function (r) { return { url: r.url || null, scale: Number(r.scale) || 1, x: Number(r.x) || 0, y: Number(r.y) || 0, newBlob: null, pockets: (r.pockets || []).slice(), bleed: r.bleed !== false, fit: r.fit === 'contain' ? 'contain' : 'cover' }; });
+      if (!regs.length) regs = [{ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }];
+      _paState = { page: p, view: view, cols: _viewCols(view), regions: regs, active: 0, bg: (art && art.bg) || '', bgUrl: (art && art.bgUrl) || '', bgBlob: null };
+      _inart.active = true;
+      _inartMount();
+    }
+    function _inartMount() {
+      _inartTeardown(); // clears any prior overlay (also sets active=false) — re-set below
+      _inart.active = true;
+      var ov = document.createElement('div');
+      ov.id = 'pbInartOverlay';
+      ov.className = 'pb-inart-overlay';
+      ov.innerHTML = '<div class="pb-inart-stage" id="pbInartStage"></div><div class="pb-inart-bar" id="pbInartBar"></div>';
+      document.body.appendChild(ov);
+      _inartSyncRect();
+      _inartRenderStage();
+      _inartRenderBar();
+      _inartBindDrag();
+      window.addEventListener('resize', _inartSyncRect);
+      window.addEventListener('scroll', _inartSyncRect, true);
+      showToast('Drag the art to position · tap a pocket to open or close it');
+    }
+    function _inartSyncRect() {
+      var grid = document.getElementById('binderGrid'), stage = document.getElementById('pbInartStage');
+      if (!grid || !stage) return;
+      var r = grid.getBoundingClientRect();
+      stage.style.left = r.left + 'px'; stage.style.top = r.top + 'px';
+      stage.style.width = r.width + 'px'; stage.style.height = r.height + 'px';
+      // Mirror the live grid's track sizing so _pbRegionBg lands on the right cells.
+      var cs = getComputedStyle(grid);
+      stage.style.gridTemplateColumns = cs.gridTemplateColumns;
+      stage.style.gridTemplateRows = cs.gridTemplateRows;
+      stage.style.gap = cs.gap;
+    }
+    function _inartRenderStage() {
+      var stage = document.getElementById('pbInartStage'); if (!stage) return;
+      var cols = _paState.cols || 3, n = cols * cols;
+      stage.style.background = _paState.bg || 'rgba(5,10,18,.35)';
+      // Art layers first (grid children, pointer-events:none), then tappable cells.
+      var html = _pbRegionBg(_paState.regions, cols);
+      for (var i = 0; i < n; i++) {
+        var r = Math.floor(i / cols), c = i % cols, owner = -1;
+        for (var k = 0; k < _paState.regions.length; k++) { if (_paState.regions[k].pockets.indexOf(i) !== -1) { owner = k; break; } }
+        var isActive = owner === _paState.active;
+        var cls = 'pb-inart-cell' + (owner >= 0 ? ' on' : '') + (isActive ? ' active' : '');
+        html += '<button type="button" class="' + cls + '" data-i="' + i + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')"><span class="pb-inart-cellnum">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
+      }
+      stage.innerHTML = html;
+    }
+    function _inartRenderBar() {
+      var bar = document.getElementById('pbInartBar'); if (!bar) return;
+      var reg = _inartActiveReg(), has = !!(reg && reg.url), tabs = '';
+      for (var i = 0; i < _paState.regions.length; i++) {
+        var on = i === _paState.active, col = _PA_COLORS[i] || '136,135,128';
+        tabs += '<button type="button" class="pb-inart-tab" onclick="_inartSelectRegion(' + i + ')" style="border-color:rgb(' + col + ');background:' + (on ? 'rgb(' + col + ')' : 'transparent') + ';color:' + (on ? 'var(--surface)' : 'rgb(' + col + ')') + '">Img ' + (i + 1) + '</button>';
+      }
+      if (_paState.regions.length < 3) tabs += '<button type="button" class="pb-inart-tab dashed" onclick="_inartAddRegion()">+ Add</button>';
+      bar.innerHTML =
+        '<div class="pb-inart-tabs">' + tabs + '</div>' +
+        '<div class="pb-inart-controls">' +
+          '<button type="button" class="pb-inart-btn" onclick="document.getElementById(\'inartFile\').click()">' + (has ? 'Replace image' : 'Upload image') + '</button>' +
+          '<input id="inartFile" type="file" accept="image/*" style="display:none" onchange="_inartUpload(event)">' +
+          (has ? '<label class="pb-inart-zoom">Zoom<input type="range" min="100" max="400" value="' + Math.round((reg.scale || 1) * 100) + '" oninput="_inartZoom(this.value)"></label>' : '') +
+          (has ? '<label class="pb-inart-chk"><input type="checkbox" ' + (reg.bleed !== false ? 'checked' : '') + ' onchange="_inartBleed(this)"> Bleed</label>' : '') +
+          (has ? '<label class="pb-inart-chk"><input type="checkbox" ' + (reg.fit === 'contain' ? 'checked' : '') + ' onchange="_inartFit(this)"> Fit whole</label>' : '') +
+          '<label class="pb-inart-chk">Page bg <input type="color" value="' + (_paState.bg || '#0b0e14') + '" oninput="_inartBgColor(this)"></label>' +
+          (has ? '<button type="button" class="pb-inart-btn warn" onclick="_inartRemove()">Remove image</button>' : '') +
+        '</div>' +
+        '<div class="pb-inart-actions">' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
+          '<button type="button" class="pb-inart-btn done" onclick="_inartSave()">Done</button>' +
+        '</div>';
+    }
+    function _inartSelectRegion(i) { _paState.active = i; _inartRenderStage(); _inartRenderBar(); }
+    function _inartAddRegion() { if (_paState.regions.length >= 3) return; _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = _paState.regions.length - 1; _inartRenderStage(); _inartRenderBar(); }
+    function _inartUpload(e) {
+      var f = e.target.files && e.target.files[0]; if (!f) return;
+      var reg = _inartActiveReg(); if (!reg) { _inartAddRegion(); reg = _inartActiveReg(); }
+      reg.newBlob = f; reg.url = URL.createObjectURL(f); reg.scale = 1; reg.x = 0; reg.y = 0;
+      if (!reg.pockets.length) reg.pockets = _inartDefaultPockets(); // show across the whole page immediately; tap cells to trim
+      e.target.value = '';
+      _inartRenderStage(); _inartRenderBar();
+    }
+    function _inartZoom(v) { var reg = _inartActiveReg(); if (reg) { reg.scale = Math.max(1, (Number(v) || 100) / 100); _inartRenderStage(); } }
+    function _inartBleed(el) { var reg = _inartActiveReg(); if (reg) { reg.bleed = !!el.checked; _inartRenderStage(); } }
+    function _inartFit(el) { var reg = _inartActiveReg(); if (reg) { reg.fit = el.checked ? 'contain' : 'cover'; _inartRenderStage(); } }
+    function _inartBgColor(el) { _paState.bg = el.value || ''; _inartRenderStage(); }
+    function _inartRemove() { if (!_paState.regions.length) return; _paState.regions.splice(_paState.active, 1); if (!_paState.regions.length) _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = Math.min(_paState.active, _paState.regions.length - 1); _inartRenderStage(); _inartRenderBar(); }
+    function _inartTogglePocket(i) {
+      if (_inart._moved) { _inart._moved = false; return; } // a drag, not a tap
+      var reg = _inartActiveReg(); if (!reg) return;
+      var inActive = reg.pockets.indexOf(i) !== -1;
+      _paState.regions.forEach(function (r) { var idx = r.pockets.indexOf(i); if (idx !== -1) r.pockets.splice(idx, 1); });
+      if (!inActive) reg.pockets.push(i);
+      _inartRenderStage();
+    }
+    // Drag state lives on _inart (module-level) so the window move/up handlers
+    // can be bound ONCE ever — the stage is a fresh element each mount, so
+    // keying the binding off the element would leak a listener set per open.
+    function _inartBindDrag() {
+      var stage = document.getElementById('pbInartStage'); if (!stage) return;
+      stage.addEventListener('mousedown', _inartDown);
+      stage.addEventListener('touchstart', _inartDown, { passive: true });
+      stage.addEventListener('wheel', _inartWheel, { passive: false });
+      if (!_inart._winWired) {
+        _inart._winWired = true;
+        window.addEventListener('mousemove', _inartMove);
+        window.addEventListener('mouseup', _inartUp);
+        window.addEventListener('touchmove', _inartMove, { passive: false });
+        window.addEventListener('touchend', _inartUp);
+      }
+    }
+    function _inartDown(e) {
+      _inart._moved = false; // reset BEFORE the url guard so a prior drag never suppresses the next tap
+      var reg = _inartActiveReg(); if (!reg || !reg.url) return;
+      _inart.dragging = true;
+      var p = e.touches ? e.touches[0] : e;
+      _inart.lx = _inart.sx = p.clientX; _inart.ly = _inart.sy = p.clientY;
+    }
+    function _inartMove(e) {
+      if (!_inart.dragging) return; var reg = _inartActiveReg(); if (!reg) return;
+      var p = e.touches ? e.touches[0] : e;
+      var st = document.getElementById('pbInartStage'), w = (st && st.clientWidth) || 1, h = (st && st.clientHeight) || 1;
+      reg.x = Math.max(-1, Math.min(1, (reg.x || 0) + (p.clientX - _inart.lx) / w));
+      reg.y = Math.max(-1, Math.min(1, (reg.y || 0) + (p.clientY - _inart.ly) / h));
+      _inart.lx = p.clientX; _inart.ly = p.clientY;
+      if (Math.abs(p.clientX - _inart.sx) > 4 || Math.abs(p.clientY - _inart.sy) > 4) _inart._moved = true;
+      _inartRenderStage();
+      if (e.cancelable) e.preventDefault();
+    }
+    function _inartUp() { _inart.dragging = false; }
+    function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url) return; reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
+    async function _inartSave() { try { await savePageArt(); } catch (_) {} _inartTeardown(); }
+    function _inartCancel() { _inartTeardown(); try { renderBinder(); } catch (_) {} }
+    function _inartTeardown() {
+      _inart.active = false;
+      var ov = document.getElementById('pbInartOverlay'); if (ov) ov.remove();
+      window.removeEventListener('resize', _inartSyncRect);
+      window.removeEventListener('scroll', _inartSyncRect, true);
+    }
+
     // One Organize-view reorder row (extracted so the flat list and the
     // Michi flow list share it). dispPage/dispSlot override the shown
     // location; showAddPocket adds the "+◧ open a pocket here" button.
