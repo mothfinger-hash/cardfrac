@@ -10308,6 +10308,36 @@ function _loadAdmin(){
       });
       return bb;
     }
+    // Does a page-art entry hold VISIBLE art — a region with an image URL, or a
+    // page background? Blanks-only entries (reserved open pockets, no image) do
+    // NOT count: there's nothing to show on a card-less page, so they must not
+    // conjure a reachable blank page.
+    function _pageHasVisibleArt(e) {
+      if (!e) return false;
+      if (e.bg || e.bgUrl) return true;
+      if (Array.isArray(e.regions)) {
+        for (var i = 0; i < e.regions.length; i++) { if (e.regions[i] && e.regions[i].url) return true; }
+      }
+      return false;
+    }
+    // Highest 1-based page (for view v) that has visible art. Used to extend the
+    // page count so an art page with no cards — a cover/divider page, or a page
+    // whose cards were later removed — stays reachable and numbered instead of
+    // vanishing (its art was otherwise stranded past the last card page).
+    function _maxArtPageForView(binder, v) {
+      var pa = binder && binder.page_art; if (!pa) return 0;
+      var pref = v === '3x3' ? '' : v + ':';
+      var maxP = 0;
+      Object.keys(pa).forEach(function(k){
+        var pageStr;
+        if (v === '3x3') { if (!/^\d+$/.test(k)) return; pageStr = k; }
+        else { if (k.indexOf(pref) !== 0) return; pageStr = k.slice(pref.length); if (!/^\d+$/.test(pageStr)) return; }
+        if (!_pageHasVisibleArt(pa[k])) return;
+        var p = parseInt(pageStr, 10);
+        if (p > maxP) maxP = p;
+      });
+      return maxP;
+    }
     function _regionForPocket(regions, i) {
       for (var k = 0; k < regions.length; k++) { if ((regions[k].pockets || []).indexOf(i) !== -1) return regions[k]; }
       return null;
@@ -10439,7 +10469,9 @@ function _loadAdmin(){
       const blanksByPage = _blanksByView(_pbBinder, window._pbView);
       const hasBlanks = Object.keys(blanksByPage).length > 0;
       const layout = hasBlanks ? _pageFlowLayout(items, dims.per, blanksByPage) : null;
-      const pages = layout ? Math.max(1, layout.length) : Math.max(1, Math.ceil(items.length / dims.per));
+      const pages = Math.max(
+        layout ? Math.max(1, layout.length) : Math.max(1, Math.ceil(items.length / dims.per)),
+        _maxArtPageForView(_pbBinder, window._pbView));
       if (window._pbPage < 0) window._pbPage = 0;
       if (window._pbPage > pages - 1) window._pbPage = pages - 1;
       const art = _artEntry(_pbBinder, window._pbView, window._pbPage + 1);
@@ -19093,7 +19125,12 @@ function _loadAdmin(){
         const _bb = _blanksByView(_binderForArt, effectiveView);
         if (Object.keys(_bb).length) _artLayout = _pageFlowLayout(activeItems, perPage, _bb);
       }
-      const totalPages = _artLayout ? Math.max(1, _artLayout.length) : Math.ceil(activeItems.length / perPage);
+      const _cardPages = _artLayout ? Math.max(1, _artLayout.length) : Math.ceil(activeItems.length / perPage);
+      // Extend the page count to include any art page past the last card page
+      // (zero-card art pages: a cover/divider, or a page whose cards were later
+      // removed) so it stays reachable and numbered instead of vanishing. A null
+      // binder (all-cards / list view) -> _maxArtPageForView returns 0, no change.
+      const totalPages = Math.max(_cardPages, _maxArtPageForView(_binderForArt, effectiveView));
       binderPage = Math.max(0, Math.min(binderPage, Math.max(0, totalPages - 1)));
       const pageStart = binderPage * perPage;
       const pageItems = _artLayout ? (_artLayout[binderPage] || []) : activeItems.slice(pageStart, pageStart + perPage);
