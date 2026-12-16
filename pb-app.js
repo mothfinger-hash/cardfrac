@@ -18960,7 +18960,7 @@ function _loadAdmin(){
               '<span class="pb-cin-prompt">Add another card?</span>' +
               '<div class="pb-cin-actions">' +
                 '<button class="pb-cin-btn pb-cin-yes"  onclick="(function(){document.getElementById(\'pbAddCinematic\').remove();if(typeof showPage===\'function\'){showPage(\'addCard\');}if(typeof setMobileNav===\'function\'){setMobileNav(\'addCard\');}})()">YES</button>' +
-                '<button class="pb-cin-btn pb-cin-no"   onclick="document.getElementById(\'pbAddCinematic\').remove()">DONE</button>' +
+                '<button class="pb-cin-btn pb-cin-no"   onclick="document.getElementById(\'pbAddCinematic\').remove();if(typeof closeAddCardOverlay===\'function\')closeAddCardOverlay();if(typeof renderBinder===\'function\'){try{renderBinder()}catch(_e){}}">DONE</button>' +
               '</div>' +
             '</div>' +
           '</div>';
