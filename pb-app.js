@@ -18286,7 +18286,7 @@ function _loadAdmin(){
     }
     async function savePageArt() {
       var b = binders.find(function(x){ return String(x.id) === String(currentBinderId); });
-      if (!b) { showToast('Binder not found'); return; }
+      if (!b) { showToast('Binder not found'); return false; }
       try {
         var regions = [];
         for (var i = 0; i < _paState.regions.length; i++) {
@@ -18314,14 +18314,15 @@ function _loadAdmin(){
         } else delete pa[_k];
         var res = await sb.from('binders').update({ page_art: pa }).eq('id', currentBinderId).select('id');
         if (res.error) {
-          if (/column|schema|page_art/i.test(res.error.message || '')) { showToast('Could not save right now — please try again.'); console.log('%cMichi page-art migration:', 'color:orange;font-weight:bold', "alter table public.binders add column if not exists page_art jsonb not null default '{}'::jsonb;"); return; }
-          showToast('Save failed: ' + res.error.message); return;
+          if (/column|schema|page_art/i.test(res.error.message || '')) { showToast('Could not save right now — please try again.'); console.log('%cMichi page-art migration:', 'color:orange;font-weight:bold', "alter table public.binders add column if not exists page_art jsonb not null default '{}'::jsonb;"); return false; }
+          showToast('Save failed: ' + res.error.message); return false;
         }
         b.page_art = pa;
         closeModal('pageArtModal');
         showToast('Page artwork saved');
         try { renderBinder(); } catch(_) {}
-      } catch(e) { showToast('Save failed: ' + (e.message || 'error')); }
+        return true;
+      } catch(e) { showToast('Save failed: ' + (e.message || 'error')); return false; }
     }
     // "Remove image" = drop the active image; saving persists (an all-empty
     // page deletes its art entry).
@@ -18364,32 +18365,52 @@ function _loadAdmin(){
       var ov = document.createElement('div');
       ov.id = 'pbInartOverlay';
       ov.className = 'pb-inart-overlay';
-      ov.innerHTML = '<div class="pb-inart-stage" id="pbInartStage"></div><div class="pb-inart-bar" id="pbInartBar"></div>';
+      ov.innerHTML = '<div class="pb-inart-tip" id="pbInartTip"></div><div class="pb-inart-stage" id="pbInartStage"></div><div class="pb-inart-bar" id="pbInartBar"></div>';
       document.body.appendChild(ov);
+      _inartRenderBar();   // render the bar first so _inartSyncRect can measure its height
       _inartSyncRect();
       _inartRenderStage();
-      _inartRenderBar();
       _inartBindDrag();
       window.addEventListener('resize', _inartSyncRect);
       window.addEventListener('scroll', _inartSyncRect, true);
-      showToast('Drag the art to position · tap a pocket to open or close it');
+      // the bar's height / wrapping settles after first paint — re-fit once more.
+      requestAnimationFrame(_inartSyncRect);
     }
+    // Fit the editing stage into the space BETWEEN the guidance tip and the
+    // bottom toolbar, preserving the grid's aspect ratio, so every pocket AND
+    // the Save button stay visible together (the toolbar no longer covers the
+    // bottom row). This scales the CANVAS only — the saved crop (reg.scale/x/y)
+    // is never touched. 1fr tracks + a 4px gap match _pbRegionBg's seam math.
     function _inartSyncRect() {
-      var grid = document.getElementById('binderGrid'), stage = document.getElementById('pbInartStage');
+      var grid = document.getElementById('binderGrid'), stage = document.getElementById('pbInartStage'), bar = document.getElementById('pbInartBar');
       if (!grid || !stage) return;
-      var r = grid.getBoundingClientRect();
-      stage.style.left = r.left + 'px'; stage.style.top = r.top + 'px';
-      stage.style.width = r.width + 'px'; stage.style.height = r.height + 'px';
-      // Mirror the live grid's track sizing so _pbRegionBg lands on the right cells.
-      var cs = getComputedStyle(grid);
-      stage.style.gridTemplateColumns = cs.gridTemplateColumns;
-      stage.style.gridTemplateRows = cs.gridTemplateRows;
-      stage.style.gap = cs.gap;
+      var gr = grid.getBoundingClientRect();
+      var cols = _paState.cols || 3;
+      var aspect = (gr.width > 0 && gr.height > 0) ? (gr.width / gr.height) : 1;
+      var barH = bar ? bar.getBoundingClientRect().height : 0;
+      var pad = 14, tipH = 34;
+      var vw = window.innerWidth, vh = window.innerHeight;
+      var top = tipH + pad;
+      var availH = Math.max(120, vh - barH - top - pad);
+      var availW = Math.max(120, Math.min(gr.width || vw, vw - pad * 2));
+      var w = availW, h = w / aspect;
+      if (h > availH) { h = availH; w = h * aspect; }
+      if (gr.width > 0 && w > gr.width) { w = gr.width; h = w / aspect; } // never upscale past the real page size
+      stage.style.left = Math.max(pad, (vw - w) / 2) + 'px';
+      stage.style.top = top + 'px';
+      stage.style.width = w + 'px';
+      stage.style.height = h + 'px';
+      stage.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
+      stage.style.gridTemplateRows = 'repeat(' + cols + ',1fr)';
+      stage.style.gap = '4px';
     }
     function _inartRenderStage() {
       var stage = document.getElementById('pbInartStage'); if (!stage) return;
       var cols = _paState.cols || 3, n = cols * cols;
-      stage.style.background = _paState.bg || 'rgba(5,10,18,.35)';
+      // OPAQUE background — a translucent stage let the page's ALREADY-SAVED art
+      // show through behind the draft (the "faint duplicate in the released
+      // pocket" bug). Opaque means the stage shows only the current draft.
+      stage.style.background = _paState.bg || '#0b0e14';
       // Art layers first (grid children, pointer-events:none), then tappable cells.
       var html = _pbRegionBg(_paState.regions, cols);
       for (var i = 0; i < n; i++) {
@@ -18400,6 +18421,8 @@ function _loadAdmin(){
         html += '<button type="button" class="' + cls + '" data-i="' + i + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')"><span class="pb-inart-cellnum">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
       }
       stage.innerHTML = html;
+      var tip = document.getElementById('pbInartTip');
+      if (tip) { var hasArt = _paState.regions.some(function (rr) { return !!rr.url; }); tip.textContent = hasArt ? 'Drag to move · scroll to zoom · tap a pocket to fill or clear it' : 'Upload an image, then tap the pockets it should fill'; }
     }
     function _inartRenderBar() {
       var bar = document.getElementById('pbInartBar'); if (!bar) return;
@@ -18484,7 +18507,13 @@ function _loadAdmin(){
     }
     function _inartUp() { _inart.dragging = false; }
     function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url) return; reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
-    async function _inartSave() { try { await savePageArt(); } catch (_) {} _inartTeardown(); }
+    async function _inartSave() {
+      // Confirm (tear down) only after the save actually completes; on failure
+      // savePageArt keeps its own error toast up and we leave the draft open so
+      // the collector can fix and press Done again.
+      var ok = false; try { ok = await savePageArt(); } catch (_) { ok = false; }
+      if (ok) _inartTeardown();
+    }
     function _inartCancel() { _inartTeardown(); try { renderBinder(); } catch (_) {} }
     function _inartTeardown() {
       _inart.active = false;
