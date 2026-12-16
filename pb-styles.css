@@ -3341,6 +3341,10 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .pb-inart-tab{padding:5px 11px;border:1px solid var(--border);background:transparent;color:var(--muted);
       font-family:inherit;font-size:.62rem;font-weight:700;cursor:pointer;border-radius:4px}
     .pb-inart-tab.dashed{border-style:dashed}
+    .pb-inart-thumb{width:36px;height:36px;padding:0;background-size:cover;background-position:center;
+      background-repeat:no-repeat;border-width:2px;position:relative;flex:0 0 auto}
+    .pb-inart-thumb-num{position:absolute;top:-5px;right:-5px;min-width:14px;height:14px;line-height:14px;
+      text-align:center;font-size:.5rem;font-weight:700;color:var(--surface);border-radius:50%;padding:0 2px}
     .pb-inart-btn{padding:7px 13px;border:1px solid var(--accent);background:transparent;color:var(--accent);
       font-family:inherit;font-size:.66rem;font-weight:700;cursor:pointer;border-radius:4px}
     .pb-inart-btn.warn{border-color:var(--copper);color:var(--copper)}

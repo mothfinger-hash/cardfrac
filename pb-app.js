@@ -18421,7 +18421,13 @@ function _loadAdmin(){
         for (var k = 0; k < _paState.regions.length; k++) { if (_paState.regions[k].pockets.indexOf(i) !== -1) { owner = k; break; } }
         var isActive = owner === _paState.active;
         var cls = 'pb-inart-cell' + (owner >= 0 ? ' on' : '') + (isActive ? ' active' : '');
-        html += '<button type="button" class="' + cls + '" data-i="' + i + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')"><span class="pb-inart-cellnum">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
+        // Descriptive label = position + contents + the exact action this tap
+        // performs (clear / move to active / fill), matching _inartTogglePocket.
+        var aria;
+        if (owner === _paState.active) aria = 'Pocket ' + (i + 1) + ', filled with Image ' + (owner + 1) + ', tap to clear';
+        else if (owner >= 0) aria = 'Pocket ' + (i + 1) + ', filled with Image ' + (owner + 1) + ', tap to move to Image ' + (_paState.active + 1);
+        else aria = 'Pocket ' + (i + 1) + ', empty, tap to fill with Image ' + (_paState.active + 1);
+        html += '<button type="button" class="' + cls + '" data-i="' + i + '" aria-label="' + aria + '" title="' + aria + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')"><span class="pb-inart-cellnum" aria-hidden="true">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
       }
       stage.innerHTML = html;
       var tip = document.getElementById('pbInartTip');
@@ -18431,8 +18437,14 @@ function _loadAdmin(){
       var bar = document.getElementById('pbInartBar'); if (!bar) return;
       var reg = _inartActiveReg(), has = !!(reg && reg.url), tabs = '';
       for (var i = 0; i < _paState.regions.length; i++) {
-        var on = i === _paState.active, col = _PA_COLORS[i] || '136,135,128';
-        tabs += '<button type="button" class="pb-inart-tab" aria-label="Image layer ' + (i + 1) + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="_inartSelectRegion(' + i + ')" style="border-color:rgb(' + col + ');background:' + (on ? 'rgb(' + col + ')' : 'transparent') + ';color:' + (on ? 'var(--surface)' : 'rgb(' + col + ')') + (on ? ';box-shadow:0 0 0 2px var(--copper)' : '') + '">Img ' + (i + 1) + '</button>';
+        var on = i === _paState.active, col = _PA_COLORS[i] || '136,135,128', lreg = _paState.regions[i];
+        var sel = on ? ';box-shadow:0 0 0 2px var(--copper)' : '';
+        if (lreg && lreg.url) {
+          // Thumbnail tab: the layer's own image, colour-coded border + number badge.
+          tabs += '<button type="button" class="pb-inart-tab pb-inart-thumb" aria-label="Image layer ' + (i + 1) + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="_inartSelectRegion(' + i + ')" style="border-color:rgb(' + col + ');background-image:url(\'' + lreg.url + '\')' + sel + '"><span class="pb-inart-thumb-num" style="background:rgb(' + col + ')" aria-hidden="true">' + (i + 1) + '</span></button>';
+        } else {
+          tabs += '<button type="button" class="pb-inart-tab" aria-label="Image layer ' + (i + 1) + ' (empty)" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="_inartSelectRegion(' + i + ')" style="border-color:rgb(' + col + ');background:' + (on ? 'rgb(' + col + ')' : 'transparent') + ';color:' + (on ? 'var(--surface)' : 'rgb(' + col + ')') + sel + '">Img ' + (i + 1) + '</button>';
+        }
       }
       if (_paState.regions.length < 3) tabs += '<button type="button" class="pb-inart-tab dashed" onclick="_inartAddRegion()" title="Add another image layer (up to 3)">Add image</button>';
       else tabs += '<span class="pb-inart-hint" title="A page holds up to three image layers">3 image max</span>';
