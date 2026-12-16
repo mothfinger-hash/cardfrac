@@ -609,9 +609,17 @@ def backfill_products(game_type, category_id, group_to_setcode, dry_run, limit, 
 # source='tcgplayer' (the headline), and each other finish gets its own source
 # (tcgplayer_foil, tcgplayer_reverse_holo, tcgplayer_holo, ...). That fixes
 # foil/holo cards reading the cheap non-foil price.
+# UNLIMITED before 1st Edition: Base/Jungle/Fossil-era products expose both
+# "1st Edition Holofoil" and "Unlimited Holofoil" subtypes. The headline
+# 'tcgplayer' source (and, after the reseat, current_value) must be the common
+# UNLIMITED market, not the premium 1st-Edition finish — otherwise an unlimited
+# Fossil Gengar #5 reads $725 (its 1st-Ed price) instead of ~$223. The
+# un-picked finishes still get their own tcgplayer_<finish> rows below, so the
+# 1st-Edition price is preserved, just not as the headline.
 _BASE_SUBTYPE_PRIORITY = [
-    "Normal", "Holofoil", "1st Edition Holofoil", "1st Edition",
+    "Normal", "Holofoil",
     "Unlimited Holofoil", "Unlimited",
+    "1st Edition Holofoil", "1st Edition",
 ]
 # Stable source slugs for the common finishes; anything else gets a generated
 # tcgplayer_<slug> source.

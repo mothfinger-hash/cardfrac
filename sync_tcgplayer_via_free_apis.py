@@ -243,9 +243,15 @@ def bulk_fetch_pokemon():
             # holo-only printings (most Rare Holo Charizards etc. don't
             # have a `normal` entry — they fall through naturally).
             best = None
-            for finish in ("normal", "unlimited",
-                           "1stEditionNormal",
-                           "holofoil", "reverseHolofoil", "1stEditionHolofoil"):
+            # UNLIMITED before 1st Edition (same rule as sync_tcgcsv's
+            # _BASE_SUBTYPE_PRIORITY): Fossil/Base/Jungle cards expose
+            # unlimitedHolofoil + 1stEditionHolofoil; the headline must be the
+            # common unlimited market, not the premium 1st-Ed finish. The old
+            # list omitted unlimitedHolofoil/unlimitedNormal entirely, so those
+            # cards fell through to 1stEditionHolofoil.
+            for finish in ("normal", "unlimited", "unlimitedNormal",
+                           "holofoil", "unlimitedHolofoil", "reverseHolofoil",
+                           "1stEditionNormal", "1stEditionHolofoil"):
                 if finish in prices:
                     mkt = (prices[finish] or {}).get("market")
                     if mkt and mkt > 0:
