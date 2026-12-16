@@ -18356,7 +18356,7 @@ function _loadAdmin(){
       var regs = _pageRegions(art).map(function (r) { return { url: r.url || null, scale: Number(r.scale) || 1, x: Number(r.x) || 0, y: Number(r.y) || 0, newBlob: null, pockets: (r.pockets || []).slice(), bleed: r.bleed !== false, fit: r.fit === 'contain' ? 'contain' : 'cover' }; });
       if (!regs.length) regs = [{ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }];
       _paState = { page: p, view: view, cols: _viewCols(view), regions: regs, active: 0, bg: (art && art.bg) || '', bgUrl: (art && art.bgUrl) || '', bgBlob: null };
-      _inart.undo = []; _inart.redo = []; _inart.dirty = false; _inart.coKey = null; _inart._preDrag = null; // fresh history per open
+      _inart.undo = []; _inart.redo = []; _inart.dirty = false; _inart.coKey = null; _inart._preDrag = null; _inart.clean = false; // fresh history + no leftover preview per open
       _inart.active = true;
       _inartMount();
     }
@@ -18366,7 +18366,7 @@ function _loadAdmin(){
       var ov = document.createElement('div');
       ov.id = 'pbInartOverlay';
       ov.className = 'pb-inart-overlay';
-      ov.innerHTML = '<div class="pb-inart-tip" id="pbInartTip"></div><div class="pb-inart-stage" id="pbInartStage"></div><div class="pb-inart-bar" id="pbInartBar"></div>';
+      ov.innerHTML = '<div class="pb-inart-tip" id="pbInartTip"></div><div class="pb-inart-stage" id="pbInartStage"></div><div class="pb-inart-bar" id="pbInartBar"></div><button type="button" id="pbInartExitPreview" class="pb-inart-exitpreview" onclick="_inartToggleClean()">Exit preview</button>';
       document.body.appendChild(ov);
       _inartRenderBar();   // render the bar first so _inartSyncRect can measure its height
       _inartSyncRect();
@@ -18421,13 +18421,16 @@ function _loadAdmin(){
         var r = Math.floor(i / cols), c = i % cols, owner = -1;
         for (var k = 0; k < _paState.regions.length; k++) { if (_paState.regions[k].pockets.indexOf(i) !== -1) { owner = k; break; } }
         var isActive = owner === _paState.active;
-        var cls = 'pb-inart-cell' + (owner >= 0 ? ' on' : '') + (isActive ? ' active' : '');
+        var ownerLocked = owner >= 0 && _paState.regions[owner] && _paState.regions[owner].locked;
+        var activeLocked = _paState.regions[_paState.active] && _paState.regions[_paState.active].locked;
+        var cls = 'pb-inart-cell' + (owner >= 0 ? ' on' : '') + (isActive ? ' active' : '') + (ownerLocked ? ' locked' : '');
         // Descriptive label = position + contents + the exact action this tap
-        // performs (clear / move to active / fill), matching _inartTogglePocket.
-        var aria;
-        if (owner === _paState.active) aria = 'Pocket ' + (i + 1) + ', filled with Image ' + (owner + 1) + ', tap to clear';
-        else if (owner >= 0) aria = 'Pocket ' + (i + 1) + ', filled with Image ' + (owner + 1) + ', tap to move to Image ' + (_paState.active + 1);
-        else aria = 'Pocket ' + (i + 1) + ', empty, tap to fill with Image ' + (_paState.active + 1);
+        // performs (clear / move to active / fill), matching _inartTogglePocket;
+        // a locked owner (or locked active layer) announces that it cannot change.
+        var aria, base = 'Pocket ' + (i + 1) + ', filled with Image ' + (owner + 1);
+        if (owner === _paState.active) aria = base + (activeLocked ? ', locked' : ', tap to clear');
+        else if (owner >= 0) aria = base + ((ownerLocked || activeLocked) ? ', locked' : ', tap to move to Image ' + (_paState.active + 1));
+        else aria = 'Pocket ' + (i + 1) + (activeLocked ? ', empty, active layer locked' : ', empty, tap to fill with Image ' + (_paState.active + 1));
         html += '<button type="button" class="' + cls + '" data-i="' + i + '" aria-label="' + aria + '" title="' + aria + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')"><span class="pb-inart-cellnum" aria-hidden="true">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
       }
       stage.innerHTML = html;
@@ -18440,7 +18443,7 @@ function _loadAdmin(){
     // step via a pre-gesture snapshot (drag) or a 700ms same-key window.
     function _inartSnapshot() {
       return {
-        regions: _paState.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit }; }),
+        regions: _paState.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit, locked: r.locked }; }),
         active: _paState.active, bg: _paState.bg, bgUrl: _paState.bgUrl, bgBlob: _paState.bgBlob
       };
     }
@@ -18456,14 +18459,14 @@ function _loadAdmin(){
       _inart.coKey = key; _inart.coT = now;
     }
     function _inartApplySnapshot(s) {
-      _paState.regions = s.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit }; });
+      _paState.regions = s.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit, locked: r.locked }; });
       _paState.active = Math.max(0, Math.min(s.active, _paState.regions.length - 1));
       _paState.bg = s.bg; _paState.bgUrl = s.bgUrl; _paState.bgBlob = s.bgBlob;
       _inartRenderStage(); _inartRenderBar();
     }
     function _inartUndo() { if (!_inart.undo || !_inart.undo.length) return; _inart.redo = _inart.redo || []; _inart.redo.push(_inartSnapshot()); _inartApplySnapshot(_inart.undo.pop()); }
     function _inartRedo() { if (!_inart.redo || !_inart.redo.length) return; _inart.undo = _inart.undo || []; _inart.undo.push(_inartSnapshot()); _inartApplySnapshot(_inart.redo.pop()); }
-    function _inartResetCrop() { var reg = _inartActiveReg(); if (!reg || !reg.url) return; _inartPushUndo(); reg.scale = 1; reg.x = 0; reg.y = 0; _inartRenderStage(); _inartRenderBar(); }
+    function _inartResetCrop() { var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return; _inartPushUndo(); reg.scale = 1; reg.x = 0; reg.y = 0; _inartRenderStage(); _inartRenderBar(); }
     function _inartRenderBar() {
       var bar = document.getElementById('pbInartBar'); if (!bar) return;
       var canUndo = !!(_inart.undo && _inart.undo.length), canRedo = !!(_inart.redo && _inart.redo.length);
@@ -18481,16 +18484,18 @@ function _loadAdmin(){
       if (_paState.regions.length < 3) tabs += '<button type="button" class="pb-inart-tab dashed" onclick="_inartAddRegion()" title="Add another image layer (up to 3)">Add image</button>';
       else tabs += '<span class="pb-inart-hint" title="A page holds up to three image layers">3 image max</span>';
       var bgSet = !!(_paState.bgUrl || _paState.bg);
+      var lk = !!(reg && reg.locked), lkd = lk ? ' disabled' : ''; // locked layer: freeze move/crop controls
       bar.innerHTML =
         '<div class="pb-inart-title">Michi Method</div>' +
         '<div class="pb-inart-tabs">' + tabs + '</div>' +
         '<div class="pb-inart-controls">' +
           '<button type="button" class="pb-inart-btn" onclick="document.getElementById(\'inartFile\').click()">' + (has ? 'Replace image' : 'Upload image') + '</button>' +
           '<input id="inartFile" type="file" accept="image/*" style="display:none" onchange="_inartUpload(event)">' +
-          (has ? '<label class="pb-inart-zoom">Zoom<input type="range" min="100" max="400" aria-label="Zoom image" value="' + Math.round((reg.scale || 1) * 100) + '" oninput="_inartZoom(this.value)"></label>' : '') +
-          (has ? '<label class="pb-inart-chk" title="Artwork continues between the pockets you select"><input type="checkbox" ' + (reg.bleed !== false ? 'checked' : '') + ' onchange="_inartBleed(this)"> Fill gaps</label>' : '') +
-          (has ? '<label class="pb-inart-chk" title="Show the whole image without cropping"><input type="checkbox" ' + (reg.fit === 'contain' ? 'checked' : '') + ' onchange="_inartFit(this)"> Fit image</label>' : '') +
-          (has ? '<button type="button" class="pb-inart-btn" onclick="_inartResetCrop()" title="Reset this image to 100% zoom, centered">Reset crop</button>' : '') +
+          (has ? '<label class="pb-inart-zoom">Zoom<input type="range" min="100" max="400" aria-label="Zoom image" value="' + Math.round((reg.scale || 1) * 100) + '" oninput="_inartZoom(this.value)"' + lkd + '></label>' : '') +
+          (has ? '<label class="pb-inart-chk" title="Artwork continues between the pockets you select"><input type="checkbox" ' + (reg.bleed !== false ? 'checked' : '') + ' onchange="_inartBleed(this)"' + lkd + '> Fill gaps</label>' : '') +
+          (has ? '<label class="pb-inart-chk" title="Show the whole image without cropping"><input type="checkbox" ' + (reg.fit === 'contain' ? 'checked' : '') + ' onchange="_inartFit(this)"' + lkd + '> Fit image</label>' : '') +
+          (has ? '<button type="button" class="pb-inart-btn" onclick="_inartResetCrop()" title="Reset this image to 100% zoom, centered"' + lkd + '>Reset crop</button>' : '') +
+          (has ? '<button type="button" class="pb-inart-btn' + (lk ? ' done' : '') + '" onclick="_inartToggleLock()" title="' + (lk ? 'Unlock this image' : 'Lock this image so it cannot be moved, zoomed or reassigned by accident') + '">' + (lk ? 'Locked' : 'Lock') + '</button>' : '') +
           (has ? '<button type="button" class="pb-inart-btn warn" onclick="_inartRemove()">Remove image</button>' : '') +
           '<span class="pb-inart-bg">Background' +
             '<input type="color" aria-label="Background colour" value="' + (_paState.bg || '#0b0e14') + '" oninput="_inartBgColor(this)">' +
@@ -18500,6 +18505,7 @@ function _loadAdmin(){
           '</span>' +
         '</div>' +
         '<div class="pb-inart-actions">' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartToggleClean()" title="Hide the outlines and controls to preview the page (Esc to exit)">Preview</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartUndo()" aria-label="Undo"' + (canUndo ? '' : ' disabled') + '>Undo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartRedo()" aria-label="Redo"' + (canRedo ? '' : ' disabled') + '>Redo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
@@ -18526,19 +18532,68 @@ function _loadAdmin(){
       e.target.value = '';
       _inartRenderStage(); _inartRenderBar();
     }
-    function _inartZoom(v) { var reg = _inartActiveReg(); if (!reg) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, (Number(v) || 100) / 100); _inartRenderStage(); }
-    function _inartBleed(el) { var reg = _inartActiveReg(); if (!reg) return; _inartPushUndo(); reg.bleed = !!el.checked; _inartRenderStage(); }
-    function _inartFit(el) { var reg = _inartActiveReg(); if (!reg) return; _inartPushUndo(); reg.fit = el.checked ? 'contain' : 'cover'; _inartRenderStage(); }
+    function _inartZoom(v) { var reg = _inartActiveReg(); if (!reg || reg.locked) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, (Number(v) || 100) / 100); _inartRenderStage(); }
+    function _inartBleed(el) { var reg = _inartActiveReg(); if (!reg || reg.locked) return; _inartPushUndo(); reg.bleed = !!el.checked; _inartRenderStage(); }
+    function _inartFit(el) { var reg = _inartActiveReg(); if (!reg || reg.locked) return; _inartPushUndo(); reg.fit = el.checked ? 'contain' : 'cover'; _inartRenderStage(); }
     function _inartBgColor(el) { _inartCoalescedPush('bg'); _paState.bg = el.value || ''; _inartRenderStage(); }
     function _inartRemove() { if (!_paState.regions.length) return; _inartPushUndo(); _paState.regions.splice(_paState.active, 1); if (!_paState.regions.length) _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = Math.min(_paState.active, _paState.regions.length - 1); _inartRenderStage(); _inartRenderBar(); }
-    function _inartTogglePocket(i) {
+    async function _inartTogglePocket(i) {
       if (_inart._moved) { _inart._moved = false; return; } // a drag, not a tap
+      if (_inart.clean) return;                              // clean preview is non-interactive
       var reg = _inartActiveReg(); if (!reg) return;
-      _inartPushUndo();
+      if (reg.locked) { showToast('This layer is locked — unlock it to edit its pockets'); return; }
       var inActive = reg.pockets.indexOf(i) !== -1;
+      if (!inActive) {
+        // Can't steal a pocket away from a LOCKED layer.
+        var stealLocked = _paState.regions.some(function (r) { return r !== reg && r.locked && r.pockets.indexOf(i) !== -1; });
+        if (stealLocked) { showToast('That pocket belongs to a locked layer'); return; }
+        // Reflow warning: filling an occupied pocket can push a card to a later
+        // page. Fully fail-safe — any doubt computing it means no warning at all.
+        var moved = null; try { moved = _inartReflowImpact(i); } catch (_) { moved = null; }
+        if (moved && moved.length) {
+          var nm = moved.map(function (c) { return c.card_name || c.name || 'a card'; });
+          var msg = moved.length === 1
+            ? 'Filling this pocket pushes ' + nm[0] + ' to a later page. Continue?'
+            : 'Filling this pocket pushes ' + moved.length + ' cards (' + nm[0] + ', …) to later pages. Continue?';
+          var go = false;
+          try { go = await pbConfirm(msg, { confirmText: 'Fill anyway', cancelText: 'Keep card here' }); } catch (_) { go = true; }
+          if (!go) return;
+        }
+      }
+      _inartPushUndo();
       _paState.regions.forEach(function (r) { var idx = r.pockets.indexOf(i); if (idx !== -1) r.pockets.splice(idx, 1); });
       if (!inActive) reg.pockets.push(i);
       _inartRenderStage();
+    }
+    // Which owned cards would be pushed to a LATER page if art pocket `i` on the
+    // current page were opened? Reuses the app's own flow layout so it matches
+    // what the binder renders. Returns [] when nothing crosses a page boundary.
+    function _inartReflowImpact(i) {
+      var b = binders.find(function (x) { return String(x.id) === String(currentBinderId); });
+      if (!b) return [];
+      var view = _paState.view || '3x3', per = (_paState.cols || 3) * (_paState.cols || 3);
+      var cards = collectionItems.filter(function (c) { return !c.sold_offline && String(c.binder_id) === String(currentBinderId); });
+      if (!cards.length) return [];
+      var pageIdx = (_paState.page || 1) - 1;
+      var base = _blanksByView(b, view);
+      var entry = _artEntry(b, view, _paState.page) || {};
+      var reserved = Array.isArray(entry.blanks) ? entry.blanks : [];
+      function uniq(a) { var o = []; a.forEach(function (x) { if (o.indexOf(x) === -1) o.push(x); }); return o; }
+      var draftArt = []; _paState.regions.forEach(function (r) { (r.pockets || []).forEach(function (pk) { draftArt.push(pk); }); });
+      var curOpen = uniq(draftArt.concat(reserved));
+      if (curOpen.indexOf(i) !== -1) return []; // already open (a steal/move) — card occupancy is unchanged
+      var beforeB = Object.assign({}, base); beforeB[pageIdx] = curOpen;
+      var afterB = Object.assign({}, base); afterB[pageIdx] = uniq(curOpen.concat([i]));
+      var before = _pageFlowLayout(cards, per, beforeB), after = _pageFlowLayout(cards, per, afterB);
+      function pageOf(layout, id) { for (var p = 0; p < layout.length; p++) { for (var s = 0; s < layout[p].length; s++) { var c = layout[p][s]; if (c && String(c.id) === String(id)) return p; } } return -1; }
+      var moved = [];
+      cards.forEach(function (c) { var pb = pageOf(before, c.id), pa = pageOf(after, c.id); if (pb === pageIdx && pa > pageIdx) moved.push(c); });
+      return moved;
+    }
+    function _inartToggleLock() { var reg = _inartActiveReg(); if (!reg || !reg.url) return; reg.locked = !reg.locked; _inartRenderStage(); _inartRenderBar(); }
+    function _inartToggleClean() {
+      _inart.clean = !_inart.clean;
+      var ov = document.getElementById('pbInartOverlay'); if (ov) ov.classList.toggle('pb-inart-clean', _inart.clean);
     }
     // Drag state lives on _inart (module-level) so the window move/up handlers
     // can be bound ONCE ever — the stage is a fresh element each mount, so
@@ -18554,11 +18609,17 @@ function _loadAdmin(){
         window.addEventListener('mouseup', _inartUp);
         window.addEventListener('touchmove', _inartMove, { passive: false });
         window.addEventListener('touchend', _inartUp);
+        window.addEventListener('keydown', _inartKey);
       }
+    }
+    function _inartKey(e) {
+      if (!_inart.active) return;
+      if (e.key === 'Escape' && _inart.clean) { _inartToggleClean(); if (e.preventDefault) e.preventDefault(); } // leave preview; don't hijack Cancel otherwise
     }
     function _inartDown(e) {
       _inart._moved = false; // reset BEFORE the url guard so a prior drag never suppresses the next tap
-      var reg = _inartActiveReg(); if (!reg || !reg.url) return;
+      if (_inart.clean) return;                            // clean preview is non-interactive
+      var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return;
       _inart.dragging = true;
       _inart._preDrag = _inartSnapshot(); // committed on up only if a real drag happened (taps toggle instead)
       var p = e.touches ? e.touches[0] : e;
@@ -18579,7 +18640,7 @@ function _loadAdmin(){
       if (_inart.dragging && _inart._moved && _inart._preDrag) _inartCommitUndo(_inart._preDrag); // one undo step per drag
       _inart._preDrag = null; _inart.dragging = false;
     }
-    function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
+    function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
     async function _inartSave() {
       // Confirm (tear down) only after the save actually completes; on failure
       // savePageArt keeps its own error toast up and we leave the draft open so
