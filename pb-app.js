@@ -3354,7 +3354,7 @@ function _loadAdmin(){
       let marketHtml = '';
       if (marketPrice && price) {
         const diff = price - marketPrice;
-        const diffPct = ((diff / marketPrice) * 100).toFixed(1);
+        const _absPct = Math.abs((diff / marketPrice) * 100).toFixed(1);
         const isAbove = diff > 0;
         const _atMarket = Math.abs(diff / marketPrice) < 0.02;
         const _stripAccent = _atMarket ? 'var(--accent)'
@@ -3362,7 +3362,7 @@ function _loadAdmin(){
                             :            'var(--green)';
         marketHtml = `<div class="market-price-line" style="border-left-color:${_stripAccent}">
           <span>Market: <strong style="color:var(--text)">$${Number(marketPrice).toLocaleString()}</strong></span>
-          <span class="${isAbove ? 'price-diff-neg' : 'price-diff-pos'}">${isAbove ? '+' : ''}${diffPct}% vs market</span>
+          <span class="${isAbove ? 'price-diff-neg' : 'price-diff-pos'}">${_atMarket ? 'About at market price' : _absPct + '% ' + (isAbove ? 'above' : 'below') + ' market'}</span>
         </div>`;
       }
 
@@ -3665,7 +3665,7 @@ function _loadAdmin(){
       const change = prices[prices.length-1] - prices[0];
       const pct = ((change/prices[0])*100).toFixed(1);
       const ind = document.getElementById(`priceChangeIndicator_${listingId}`);
-      if (ind) ind.innerHTML = `<span style="color:${change>=0?'var(--green)':'var(--red)'}">${change>=0?'↑':'↓'} ${Math.abs(pct)}%</span> <span style="color:var(--muted)">from $${prices[0]} to $${prices[prices.length-1]}</span>`;
+      if (ind) ind.innerHTML = `<span style="color:${change>=0?'var(--green)':'var(--red)'}">${change>=0?'↑':'↓'} ${Math.abs(pct)}%</span> <span style="color:var(--muted)">from $${Number(prices[0]).toFixed(2)} to $${Number(prices[prices.length-1]).toFixed(2)}</span>`;
     }
 
     function changeGallery(idx, listingId) {
@@ -7831,11 +7831,11 @@ function _loadAdmin(){
       content.innerHTML = `<div class="ndash-wrap">
 
         <!-- ── Stat Ribbon ───────────────────────────────── -->
-        ${_activationTrialBanner()}
-        ${_grantedTierExpiryWarning()}
-        ${_subsidiaryInvitesBanner()}
         ${_giveawayWinBanner()}
+        ${_grantedTierExpiryWarning()}
+        ${_activationTrialBanner()}
         ${_giveawayBanner()}
+        ${_subsidiaryInvitesBanner()}
         ${_masteredShowcaseStrip()}
         ${_renderCollectorDnaCard()}
         <div class="ndash-ribbon-wrap">
@@ -17878,6 +17878,17 @@ function _loadAdmin(){
       if (!error && data) binders = data;
     }
 
+    // Compact monogram for a cover-less binder tile in the sidebar rail:
+    // word-initials ("Night City" -> "NC") or the first two letters of a
+    // single-word name ("Charizards" -> "Ch"). The full name stays in the
+    // tile's title tooltip. Replaces a hard 4-char slice that showed "Nigh".
+    function _binderMonogram(name) {
+      var n = String(name || '').trim();
+      if (!n) return '?';
+      var words = n.split(/\s+/).filter(Boolean);
+      if (words.length > 1) return words.map(function (w) { return w[0]; }).join('').slice(0, 3).toUpperCase();
+      return n.slice(0, 2).toUpperCase();
+    }
     function renderBinderTabs() {
       renderBinderSidebar();
       const wrap = document.getElementById('binderTabsWrap');
@@ -17978,8 +17989,8 @@ function _loadAdmin(){
         const active = currentBinderId === b.id;
         const bg = b.color || '#444';
         const imgHtml = b.cover_image_url
-          ? `<img src="${_pickThumbVariant(b.cover_image_url, 200)}" data-fallback="${b.cover_image_url}" alt="${b.name}" loading="lazy" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.display='none';this.nextElementSibling&&(this.nextElementSibling.style.display='flex');this.onerror=null}"><div class="bsb-fallback" style="display:none;background:${bg}28;color:${bg}" title="${b.name}">${b.name.slice(0,4)}</div>`
-          : `<div class="bsb-fallback" style="background:${bg}28;color:${bg}" title="${b.name}">${b.name.slice(0,4)}</div>`;
+          ? `<img src="${_pickThumbVariant(b.cover_image_url, 200)}" data-fallback="${b.cover_image_url}" alt="${b.name}" loading="lazy" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.display='none';this.nextElementSibling&&(this.nextElementSibling.style.display='flex');this.onerror=null}"><div class="bsb-fallback" style="display:none;background:${bg}28;color:${bg}" title="${b.name}">${_binderMonogram(b.name)}</div>`
+          : `<div class="bsb-fallback" style="background:${bg}28;color:${bg}" title="${b.name}">${_binderMonogram(b.name)}</div>`;
         // Three ways to open the edit modal:
         //   1. ✎ overlay button (always visible, top-right of the icon)
         //   2. Right-click on the icon (desktop power users)
@@ -18202,7 +18213,7 @@ function _loadAdmin(){
         var col = rIdx >= 0 ? _PA_COLORS[rIdx] : null;
         var bg = col ? ('rgba(' + col + ',' + (isActive ? '.45' : '.20') + ')') : 'var(--surface2)';
         var bd = col ? ('rgb(' + col + ')') : 'var(--border)';
-        html += '<button onclick="_paTogglePocket(' + i + ')" style="aspect-ratio:245/342;border:' + (isActive ? '2px' : '1px') + ' solid ' + bd + ';background:' + bg + ';color:' + (col ? ('rgb(' + col + ')') : 'var(--muted)') + ';font-family:inherit;font-size:.55rem;font-weight:700;cursor:pointer;border-radius:3px;display:flex;align-items:center;justify-content:center">' + (rIdx >= 0 ? (rIdx + 1) : '') + '</button>';
+        html += '<button onclick="_paTogglePocket(' + i + ')" title="Pocket ' + (i + 1) + '" aria-label="Pocket ' + (i + 1) + '" style="aspect-ratio:245/342;border:' + (isActive ? '2px' : '1px') + ' solid ' + bd + ';background:' + bg + ';color:' + (col ? ('rgb(' + col + ')') : 'var(--muted)') + ';font-family:inherit;font-size:.55rem;font-weight:700;cursor:pointer;border-radius:3px;display:flex;align-items:center;justify-content:center">' + (rIdx >= 0 ? (rIdx + 1) : '') + '</button>';
       }
       wrap.innerHTML = html;
     }

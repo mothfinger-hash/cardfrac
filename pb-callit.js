@@ -50,6 +50,7 @@
   var _side = null;       // 'bull' | 'bear'
   var _conv = 1;          // conviction 1..3
   var _loading = false;
+  var _loadError = false;  // movers load failed (vs a genuinely quiet market) → offer Retry
   var _submitting = false;
   var _booted = false;
   // ── Phase 2 state ───────────────────────────────────────────────
@@ -302,7 +303,7 @@
         p_game_type: GAME, p_days_back: 7, p_top_n: 12,
         p_min_pct: 2, p_sort: 'percent', p_product_type: 'single', p_max_pct: 500
       });
-      if (!res || res.error || !Array.isArray(res.data)) return [];
+      if (!res || res.error || !Array.isArray(res.data)) { _loadError = true; return []; }
       // Interleave biggest gainers and losers — both are callable.
       var rows = res.data.map(function (r) {
         return {
@@ -314,7 +315,7 @@
       }).filter(function (r) { return r.id && isFinite(r.current) && r.current > 0; });
       rows.sort(function (a, b) { return Math.abs(b.deltaPct) - Math.abs(a.deltaPct); });
       return rows;
-    } catch (_) { return []; }
+    } catch (_) { _loadError = true; return []; }
   }
 
   async function loadOpenCalls() {
@@ -577,8 +578,14 @@
 
     var card = current();
     if (!card) {
-      stage.innerHTML =
-        '<div class="pbci-empty">' +
+      stage.innerHTML = _loadError
+        ? '<div class="pbci-empty">' +
+            spriteImg('inspect', 'pbci-m2') +
+            '<div>Could not load the market right now. Check your connection and try again.</div>' +
+            '<button type="button" class="pbci-lock" style="max-width:200px;margin:14px auto 0" ' +
+              'onclick="if(window.PBCallIt)window.PBCallIt.open()">RETRY</button>' +
+          '</div>'
+        : '<div class="pbci-empty">' +
           spriteImg('point', 'pbci-m2') +
           '<div>No cards to call right now — the market is quiet. ' +
           'Check back as prices move, or revisit your open calls below.</div>' +
@@ -825,6 +832,7 @@
 
     // Always re-render the shell; refresh data each open so prices/calls are live.
     _loading = true;
+    _loadError = false;
     _side = null;
     render();
 
