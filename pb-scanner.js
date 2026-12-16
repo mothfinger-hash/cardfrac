@@ -4870,12 +4870,25 @@
         })();
         const _hasNumVariants = _cardNumVariants.length > 0;
 
+        // ── Per-leg catalog timing (diagnostic). Each wrapped leg records its
+        // own resolve time (ms since the batch started) on _tmark, so ONE scan
+        // shows exactly which query in the parallel batch is the long pole,
+        // instead of only the aggregate catalogOnlyMs. Preserves the resolved
+        // value untouched, so the destructuring below is unaffected.
+        const _legStart = _now();
+        const _timeLeg = function(key, p){
+          return Promise.resolve(p).then(
+            function(r){ _tmark[key] = Math.round(_now() - _legStart); return r; },
+            function(e){ _tmark[key] = Math.round(_now() - _legStart); throw e; }
+          );
+        };
+
         const [clipRes, nameNumRes, nameNumRawRes, baseNameNumRes, baseNameNumRawRes, numRes, numRawRes, nameRes, baseNameRes, setTotalRes, setConfirmRes, expandedRes, trainerPokemonRes, jpNumRes, ygoSetCodeRes] = await Promise.all([
-          _runClipMatch(),
+          _timeLeg('clipRpcMs', _runClipMatch()),
           // A — exact cardName + any card_number variant
-          (_hasNumVariants && cardName)
+          _timeLeg('aNameNumMs', (_hasNumVariants && cardName)
             ? q().ilike('name', '%' + cardName + '%').in('card_number', _cardNumVariants).limit(8)
-            : Promise.resolve({ data: [] }),
+            : Promise.resolve({ data: [] })),
           // B — kept as a no-op placeholder; query A now covers all
           //     number variants in one round-trip via .in(...).
           Promise.resolve({ data: [] }),
@@ -4890,28 +4903,28 @@
           // B2 — placeholder; A2 now covers all variants.
           Promise.resolve({ data: [] }),
           // C — number only, any variant
-          _hasNumVariants
+          _timeLeg('cNumMs', _hasNumVariants
             ? q().in('card_number', _cardNumVariants).limit(30)
-            : Promise.resolve({ data: [] }),
+            : Promise.resolve({ data: [] })),
           // D — placeholder; C now covers all variants.
           Promise.resolve({ data: [] }),
           // E
-          cardName
+          _timeLeg('eNameMs', cardName
             ? q().ilike('name', '%' + cardName + '%').limit(12)
-            : Promise.resolve({ data: [] }),
+            : Promise.resolve({ data: [] })),
           // F
           baseName
             ? q().ilike('name', '%' + baseName + '%').limit(12)
             : Promise.resolve({ data: [] }),
           // G — set fingerprint RPC (requires SQL function)
-          (numStripped && numTotal)
+          _timeLeg('gSetTotalRpcMs', (numStripped && numTotal)
             ? Promise.resolve(sb.rpc('match_card_in_set_by_total', { p_number: numStripped, p_total: numTotal })).catch(() => ({ data: [] }))
-            : Promise.resolve({ data: [] }),
+            : Promise.resolve({ data: [] })),
           // H — client-side set confirmation: which set_codes contain a card numbered exactly numTotal?
           //     No extra SQL needed — query the existing catalog table directly.
-          numTotal
+          _timeLeg('hSetConfirmMs', numTotal
             ? q().select('set_code').eq('card_number', numTotal).limit(100)
-            : Promise.resolve({ data: [] }),
+            : Promise.resolve({ data: [] })),
           // I — expanded trainer name: "N's Zekrom" (when OCR produced "N'Zekrom")
           expandedName
             ? q().ilike('name', '%' + expandedName + '%').limit(10)
@@ -4961,6 +4974,7 @@
               })()
             : Promise.resolve({ data: [] })
         ]);
+        _tmark.batchMs = Math.round(_now() - _legStart);
 
         if (clipRes.error) {
           if (clipRes.error.code === 'PGRST202' || (clipRes.error.message && clipRes.error.message.includes('match_cards'))) {
@@ -5002,10 +5016,12 @@
           let _ids = _rawSetTotal.map(function(h){ return h.id; });
           if (_posIdSet) _ids = _ids.filter(function(id){ return _posIdSet.has(id); });
           if (_ids.length > 0) {
+            const _vStart = _now();
             const verifyRes = await sb.from('catalog')
               .select('id,name,set_name,set_code,card_number,rarity,image_url')
               .in('id', _ids)
               .eq('game_type', _effectiveTcg);
+            _tmark.verifyMs = Math.round(_now() - _vStart);
             setTotalHits = verifyRes.data || [];
           }
         }
