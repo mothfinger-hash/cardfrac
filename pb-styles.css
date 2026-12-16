@@ -3315,8 +3315,14 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
        exactly where it will live. The big box-shadow dims the rest of the page
        without blocking it. */
     .pb-inart-overlay{position:fixed;inset:0;z-index:10050;pointer-events:none}
+    /* Non-interactive guidance line above the canvas. pointer-events:none is
+       load-bearing: a tappable tip over the bottom toolbar used to swallow the
+       Img-layer tap, leaving the wrong layer active. */
+    .pb-inart-tip{position:fixed;top:8px;left:0;right:0;z-index:10052;pointer-events:none;
+      text-align:center;padding:0 12px;font-family:'Space Mono','Share Tech Mono',monospace;
+      font-size:.64rem;color:var(--text);text-shadow:0 1px 4px rgba(0,0,0,.95)}
     .pb-inart-stage{position:fixed;display:grid;pointer-events:auto;border-radius:10px;
-      box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,6,12,.72);
+      box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,6,12,.93);
       cursor:grab;touch-action:none;overflow:hidden}
     .pb-inart-stage:active{cursor:grabbing}
     .pb-inart-cell{position:relative;z-index:1;background:transparent;
