@@ -7853,11 +7853,11 @@ function _loadAdmin(){
             ${gainPct !== null ? `<div class="ndash-stat-delta ${totalGain<0?'neg':''}">${gainSign}${gainPct}% all time</div>` : ''}
           </div>
           <div class="ndash-stat">
-            <div class="ndash-stat-lbl">Total Cards</div>
+            <div class="ndash-stat-lbl" title="Every copy you own across all games (duplicates counted)">Total Cards</div>
             <div class="ndash-stat-val">${totalCards.toLocaleString()}</div>
           </div>
           <div class="ndash-stat">
-            <div class="ndash-stat-lbl">Ghost Cards</div>
+            <div class="ndash-stat-lbl" title="Wishlist cards you are tracking to buy — not yet in your collection">Ghost Cards</div>
             <div class="ndash-stat-val">${ghostCards.length}</div>
           </div>
           <div class="ndash-stat">
@@ -31924,7 +31924,7 @@ function _loadAdmin(){
           <div style="padding:16px 0 8px">
             ${_setsTabsHtml()}
             <p style="font-size:.76rem;color:var(--muted);margin-bottom:14px">
-              ${currentUser ? totalOwned + ' cards owned across your binder' : 'Log in to track your collection'}
+              ${currentUser ? totalOwned + ' cards owned across your collection (all games)' : 'Log in to track your collection'}
             </p>
             <!-- Search + autocomplete -->
             <div style="position:relative;margin-bottom:14px">
