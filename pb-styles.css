@@ -1420,11 +1420,20 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
        (binder, dashboard, etc.) instead of replacing it. The existing
        pdex CRT visual already lives inside #addCardPage; we just
        reposition the page as a fixed overlay and dim the backdrop. */
+    /* Overlay stack sits ABOVE the fixed nav (z-index:9999) but below
+       the modal layer (.modal-overlay z-index:10002) and the add-card
+       cinematic (.pb-cin-overlay z-index:10006). Earlier values
+       (8998/8999/9001) rendered the whole dialog — including its close
+       button — BEHIND the right-hand nav, so on desktop the nav's
+       "collapse sidebar" chevron covered the × at (top:16,right:16) and
+       a click there toggled the sidebar instead of closing Add Card
+       (the "Add Card trap"). Raising the stack above the nav also dims
+       and disables the nav while Add Card is open, containing focus. */
     body.pb-addcard-overlay::before{
-      content:'';position:fixed;inset:0;z-index:8998;background:rgba(0,0,0,.78);
+      content:'';position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.78);
     }
     #addCardPage.pb-overlay{
-      position:fixed!important;inset:0!important;z-index:8999!important;
+      position:fixed!important;inset:0!important;z-index:10001!important;
       display:flex!important;align-items:center!important;justify-content:center!important;
       background:transparent!important;min-height:0!important;padding:0!important;
       animation:pbAddCardOverlayIn .22s ease-out;
@@ -1434,7 +1443,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       to  {opacity:1;transform:scale(1)}
     }
     .pb-addcard-overlay-close{
-      position:fixed;top:16px;right:16px;z-index:9001;
+      position:fixed;top:16px;right:16px;z-index:10001;
       width:38px;height:38px;border-radius:var(--r-pill,999px);
       background:rgba(0,0,0,.85);border:1.5px solid var(--accent);
       color:var(--accent);font-size:1.2rem;font-weight:700;line-height:1;
