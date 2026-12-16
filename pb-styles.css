@@ -3348,7 +3348,13 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .pb-inart-btn.done{background:var(--accent);color:var(--surface);border-color:var(--accent)}
     .pb-inart-zoom,.pb-inart-chk{display:flex;align-items:center;gap:5px;font-size:.62rem;color:var(--muted)}
     .pb-inart-zoom input[type=range]{width:92px}
-    @media(max-width:600px){.pb-inart-bar{gap:8px;padding:8px}.pb-inart-btn{padding:6px 10px}}
+    .pb-inart-title{font-family:'Orbitron',monospace;font-size:.58rem;letter-spacing:.14em;
+      text-transform:uppercase;color:var(--copper);align-self:center;white-space:nowrap}
+    .pb-inart-bg{display:flex;align-items:center;gap:6px;font-size:.62rem;color:var(--muted)}
+    .pb-inart-bg input[type=color]{width:30px;height:24px;padding:0;border:1px solid var(--border);
+      background:transparent;cursor:pointer;border-radius:4px}
+    .pb-inart-hint{font-size:.58rem;color:var(--muted);align-self:center;opacity:.7;white-space:nowrap}
+    @media(max-width:600px){.pb-inart-bar{gap:8px;padding:8px}.pb-inart-btn{padding:6px 10px}.pb-inart-title{display:none}}
 
     /* ── DESKTOP: binder pages fit vertically without scroll ──
        On wide viewports the binder grid should feel like one physical

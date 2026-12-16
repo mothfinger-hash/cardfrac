@@ -3504,7 +3504,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     <!-- Binder controls panel -->
     <div class="pb-panel" style="margin-bottom:12px">
       <div class="pb-panel-h">
-        <div class="pb-panel-title">
+        <div class="pb-panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <!-- View toggle — collapsed into a single trigger that opens a popover with the four layout options (3×3/2×2/1×1/List). -->
           <div id="binderViewToggle" style="position:relative">
             <button id="binderViewBtn" class="binder-view-btn active" onclick="toggleBinderViewPop(event)"
@@ -3525,6 +3525,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
               <button class="binder-pop-item"        id="binderBtnlist" onclick="setBinderView('list')" role="menuitem"><span class="binder-pop-ico">⇅</span><span>Organize</span></button>
             </div>
           </div>
+          <button id="designPageBtn" class="binder-view-btn js-page-art-btn" onclick="enterInlineArtEdit()" aria-label="Design this page with Michi Method artwork" title="Design this page (Michi Method)" style="display:none;align-items:center;gap:7px"><span class="binder-pop-ico" style="color:var(--copper)" aria-hidden="true">▦</span><span>Design page</span></button>
         </div>
         <!-- ADD CARD + ⋯ live in pb-panel-h so they share a row with the
              Layout selector in specific-binder view. In All Cards view
@@ -3539,7 +3540,6 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
                     style="border-color:var(--border);color:var(--muted);padding:3px 11px;letter-spacing:.05em;font-size:14px;line-height:1">⋯</button>
             <div id="binderOverflowPop" class="binder-pop binder-pop-right" role="menu" aria-labelledby="binderOverflowBtn">
               <button id="vendorBulkImportBtn" onclick="openVendorImportModal();closeBinderPops()" class="binder-pop-item js-bulk-import-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--gold)">↧</span><span>Import</span></button>
-              <button onclick="enterInlineArtEdit();closeBinderPops()" class="binder-pop-item js-page-art-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Page Artwork</span></button>
               <button onclick="openPageArtEditor();closeBinderPops()" class="binder-pop-item js-page-art-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Artwork (panel)</span></button>
               <button id="shareBinderBtn" onclick="copyShareLink();closeBinderPops()" class="binder-pop-item js-share-binder-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--teal)">⇗</span><span>Share Binder</span></button>
               <button id="shareStatsCardBtn" onclick="shareMyCollection();closeBinderPops()" class="binder-pop-item" role="menuitem"><span class="binder-pop-ico" style="color:var(--accent)">◈</span><span>Share Stats Card</span></button>
@@ -3637,7 +3637,6 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
                     style="border-color:var(--border);color:var(--muted);padding:3px 9px;letter-spacing:.05em;font-size:14px;line-height:1">⋯</button>
             <div id="acOverflowPop" class="binder-pop binder-pop-right" role="menu" aria-labelledby="acOverflowBtn">
               <button class="js-bulk-import-btn binder-pop-item" onclick="openVendorImportModal();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--gold)">↧</span><span>Import</span></button>
-              <button class="js-page-art-btn binder-pop-item" onclick="enterInlineArtEdit();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Page Artwork</span></button>
               <button class="js-page-art-btn binder-pop-item" onclick="openPageArtEditor();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Artwork (panel)</span></button>
               <button class="js-share-binder-btn binder-pop-item" onclick="copyShareLink();closeBinderPops()" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--teal)">⇗</span><span>Share Binder</span></button>
             </div>

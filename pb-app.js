@@ -18410,7 +18410,10 @@ function _loadAdmin(){
       // OPAQUE background — a translucent stage let the page's ALREADY-SAVED art
       // show through behind the draft (the "faint duplicate in the released
       // pocket" bug). Opaque means the stage shows only the current draft.
-      stage.style.background = _paState.bg || '#0b0e14';
+      // Render the page background IMAGE too (cover) when set, over the colour.
+      stage.style.backgroundColor = _paState.bg || '#0b0e14';
+      if (_paState.bgUrl) { stage.style.backgroundImage = "url('" + _paState.bgUrl + "')"; stage.style.backgroundSize = 'cover'; stage.style.backgroundPosition = 'center'; }
+      else { stage.style.backgroundImage = 'none'; }
       // Art layers first (grid children, pointer-events:none), then tappable cells.
       var html = _pbRegionBg(_paState.regions, cols);
       for (var i = 0; i < n; i++) {
@@ -18429,25 +18432,40 @@ function _loadAdmin(){
       var reg = _inartActiveReg(), has = !!(reg && reg.url), tabs = '';
       for (var i = 0; i < _paState.regions.length; i++) {
         var on = i === _paState.active, col = _PA_COLORS[i] || '136,135,128';
-        tabs += '<button type="button" class="pb-inart-tab" onclick="_inartSelectRegion(' + i + ')" style="border-color:rgb(' + col + ');background:' + (on ? 'rgb(' + col + ')' : 'transparent') + ';color:' + (on ? 'var(--surface)' : 'rgb(' + col + ')') + '">Img ' + (i + 1) + '</button>';
+        tabs += '<button type="button" class="pb-inart-tab" aria-label="Image layer ' + (i + 1) + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="_inartSelectRegion(' + i + ')" style="border-color:rgb(' + col + ');background:' + (on ? 'rgb(' + col + ')' : 'transparent') + ';color:' + (on ? 'var(--surface)' : 'rgb(' + col + ')') + (on ? ';box-shadow:0 0 0 2px var(--copper)' : '') + '">Img ' + (i + 1) + '</button>';
       }
-      if (_paState.regions.length < 3) tabs += '<button type="button" class="pb-inart-tab dashed" onclick="_inartAddRegion()">+ Add</button>';
+      if (_paState.regions.length < 3) tabs += '<button type="button" class="pb-inart-tab dashed" onclick="_inartAddRegion()" title="Add another image layer (up to 3)">Add image</button>';
+      else tabs += '<span class="pb-inart-hint" title="A page holds up to three image layers">3 image max</span>';
+      var bgSet = !!(_paState.bgUrl || _paState.bg);
       bar.innerHTML =
+        '<div class="pb-inart-title">Michi Method</div>' +
         '<div class="pb-inart-tabs">' + tabs + '</div>' +
         '<div class="pb-inart-controls">' +
           '<button type="button" class="pb-inart-btn" onclick="document.getElementById(\'inartFile\').click()">' + (has ? 'Replace image' : 'Upload image') + '</button>' +
           '<input id="inartFile" type="file" accept="image/*" style="display:none" onchange="_inartUpload(event)">' +
-          (has ? '<label class="pb-inart-zoom">Zoom<input type="range" min="100" max="400" value="' + Math.round((reg.scale || 1) * 100) + '" oninput="_inartZoom(this.value)"></label>' : '') +
-          (has ? '<label class="pb-inart-chk"><input type="checkbox" ' + (reg.bleed !== false ? 'checked' : '') + ' onchange="_inartBleed(this)"> Bleed</label>' : '') +
-          (has ? '<label class="pb-inart-chk"><input type="checkbox" ' + (reg.fit === 'contain' ? 'checked' : '') + ' onchange="_inartFit(this)"> Fit whole</label>' : '') +
-          '<label class="pb-inart-chk">Page bg <input type="color" value="' + (_paState.bg || '#0b0e14') + '" oninput="_inartBgColor(this)"></label>' +
+          (has ? '<label class="pb-inart-zoom">Zoom<input type="range" min="100" max="400" aria-label="Zoom image" value="' + Math.round((reg.scale || 1) * 100) + '" oninput="_inartZoom(this.value)"></label>' : '') +
+          (has ? '<label class="pb-inart-chk" title="Artwork continues between the pockets you select"><input type="checkbox" ' + (reg.bleed !== false ? 'checked' : '') + ' onchange="_inartBleed(this)"> Fill gaps</label>' : '') +
+          (has ? '<label class="pb-inart-chk" title="Show the whole image without cropping"><input type="checkbox" ' + (reg.fit === 'contain' ? 'checked' : '') + ' onchange="_inartFit(this)"> Fit image</label>' : '') +
           (has ? '<button type="button" class="pb-inart-btn warn" onclick="_inartRemove()">Remove image</button>' : '') +
+          '<span class="pb-inart-bg">Background' +
+            '<input type="color" aria-label="Background colour" value="' + (_paState.bg || '#0b0e14') + '" oninput="_inartBgColor(this)">' +
+            '<button type="button" class="pb-inart-tab" onclick="document.getElementById(\'inartBgFile\').click()" title="Use an image as the page background">Image</button>' +
+            '<input id="inartBgFile" type="file" accept="image/*" style="display:none" onchange="_inartBgFile(event)">' +
+            (bgSet ? '<button type="button" class="pb-inart-tab" onclick="_inartBgClear()" title="Remove background image and colour">Clear</button>' : '') +
+          '</span>' +
         '</div>' +
         '<div class="pb-inart-actions">' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
-          '<button type="button" class="pb-inart-btn done" onclick="_inartSave()">Done</button>' +
+          '<button type="button" class="pb-inart-btn done" onclick="_inartSave()">Save design</button>' +
         '</div>';
     }
+    function _inartBgFile(e) {
+      var f = e.target.files && e.target.files[0]; if (!f) return;
+      _paState.bgBlob = f; _paState.bgUrl = URL.createObjectURL(f);
+      e.target.value = '';
+      _inartRenderStage(); _inartRenderBar();
+    }
+    function _inartBgClear() { _paState.bg = ''; _paState.bgUrl = ''; _paState.bgBlob = null; _inartRenderStage(); _inartRenderBar(); }
     function _inartSelectRegion(i) { _paState.active = i; _inartRenderStage(); _inartRenderBar(); }
     function _inartAddRegion() { if (_paState.regions.length >= 3) return; _paState.regions.push({ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }); _paState.active = _paState.regions.length - 1; _inartRenderStage(); _inartRenderBar(); }
     function _inartUpload(e) {
