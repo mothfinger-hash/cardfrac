@@ -28844,6 +28844,24 @@ function _loadAdmin(){
 
       if (!needleEl) return;
 
+      // P0 pricing integrity: if any card on either side is unpriced, NEVER
+      // show a winner or a percentage. Neutral needle + an explicit
+      // "couldn't price" line; the collector resolves it in #ftIncompleteNotice.
+      if (window._ftPricingIncomplete) {
+        needleEl.style.transition = 'transform 0.4s ease';
+        _ftSetNeedleAngle(needleEl, 0);
+        if (labelL) labelL.textContent = '';
+        if (labelR) labelR.textContent = '';
+        var _uc = (window._ftUnpriced && window._ftUnpriced[0]) || null;
+        if (verdict) {
+          verdict.textContent = _uc
+            ? ('Couldn’t price ' + _uc.name + ' on Side ' + _uc.side + ' — enter a value to compare')
+            : 'Some cards aren’t priced — enter a value to compare';
+          verdict.style.color = 'var(--yellow,#f59e0b)';
+        }
+        return;
+      }
+
       var hasValues = (totalA > 0 || totalB > 0);
       if (!hasValues) {
         needleEl.style.transition = 'transform 0.4s ease';
@@ -28906,6 +28924,11 @@ function _loadAdmin(){
       var labelR = document.getElementById('ftLabelRight');
       if (labelL) labelL.textContent = '';
       if (labelR) labelR.textContent = '';
+      // Clear P0 pricing-integrity state for the next analysis.
+      window._ftPricingIncomplete = false;
+      window._ftUnpriced = [];
+      var _incEl = document.getElementById('ftIncompleteNotice');
+      if (_incEl) { _incEl.style.display = 'none'; _incEl.innerHTML = ''; }
       // Reset coin flip ready state
       _ftFlipReadyA = false; _ftFlipReadyB = false; _ftFlipSessionId = null;
       if (_ftFlipCountdownTimer) { clearInterval(_ftFlipCountdownTimer); _ftFlipCountdownTimer = null; }
@@ -29083,10 +29106,16 @@ function _loadAdmin(){
       ['A','B'].forEach(function(side) {
         _ftCards[side].forEach(function(c) {
           var p = fetched[c.id];
-          if (p) { c.prices = { tcg: p.tcg, pc: p.pc }; c.avgPrice = p.avg; }
-          else   { c.prices = { tcg: null, pc: null };   c.avgPrice = null;  }
+          if (p) { c.prices = { tcg: p.tcg, pc: p.pc }; c.avgPrice = p.avg; c.fromBinder = !!p.fromBinder; c.manualPrice = false; }
+          else   { c.prices = { tcg: null, pc: null };   c.avgPrice = null;  c.fromBinder = false; c.manualPrice = false; }
         });
       });
+      // P0: flag any unpriced card, surface it, and gate Accept BEFORE the
+      // verdict renders — a missing quote must never pass as $0 and tip the
+      // trade (the "same Gengar lost a trade against itself" bug).
+      _ftEvalPricingState();
+      _ftRenderIncompleteNotice();
+      _ftUpdateAcceptGate();
 
       // ── Fluid cinematic transition: gauge slams down from above (same
       // motion as the QR slam). When it lands on the cards/glass at the
@@ -29209,7 +29238,9 @@ function _loadAdmin(){
           var p = fetched[c.id] || { tcg: null, pc: null, avg: null };
           var tcgStr = p.tcg != null ? '$' + p.tcg.toFixed(2) : '—';
           var pcStr  = p.pc  != null ? '$' + p.pc.toFixed(2)  : '—';
-          var avgStr = p.avg != null ? '$' + p.avg.toFixed(2) + (p.fromBinder ? ' *' : '') : '—';
+          var avgStr = p.avg != null
+            ? '$' + p.avg.toFixed(2) + (p.fromBinder ? ' *' : (p.manual ? ' †' : ''))
+            : '<span style="color:var(--yellow,#f59e0b);font-weight:700">not priced</span>';
           var totalStr = (p.avg != null && c.qty > 1) ? '$' + (p.avg * c.qty).toFixed(2) : '';
           return '<tr style="border-bottom:1px solid var(--border)">' +
             '<td style="padding:6px 8px;font-size:.75rem">' + _escHtml(c.name) +
@@ -29235,12 +29266,119 @@ function _loadAdmin(){
             '<tbody>' + rows + '</tbody>' +
           '</table>' +
           (cash > 0 ? '<div style="font-size:.73rem;color:var(--muted);text-align:right;margin-bottom:2px">+ Cash: $' + cash.toFixed(2) + '</div>' : '') +
-          '<div style="font-size:.78rem;font-weight:700;text-align:right;color:' + color + ';margin-bottom:14px">Side ' + label + ' Total: $' + sideTotal.toFixed(2) + '</div>';
+          '<div style="font-size:.78rem;font-weight:700;text-align:right;color:' + color + ';margin-bottom:14px">Side ' + label + ' Total: $' + sideTotal.toFixed(2) + (cards.some(function(cc){ return cc.avgPrice == null; }) ? ' <span style="color:var(--yellow,#f59e0b)">· incomplete</span>' : '') + '</div>';
       }
 
       content.innerHTML = sideTable('A', 'A', 'var(--teal)') + sideTable('B', 'B', 'var(--gold)');
       bd.style.display = 'block';
     }
+
+    // ── P0 pricing-integrity helpers ────────────────────────────────────
+    // An unpriced card must never produce a winner, a percentage, or an
+    // Accept path. ftAnalyzeTrade flags unresolved cards after the fetch;
+    // the collector resolves each one (retry the lookup, enter a value, or
+    // review the printing) before the gauge will show a verdict.
+    function _ftEvalPricingState() {
+      var unpriced = [];
+      ['A','B'].forEach(function(side) {
+        (_ftCards[side] || []).forEach(function(c, i) {
+          if (c.avgPrice == null) unpriced.push({ side: side, idx: i, name: c.name, number: c.number || '' });
+        });
+      });
+      window._ftUnpriced = unpriced;
+      window._ftPricingIncomplete = unpriced.length > 0;
+    }
+
+    function _ftRenderIncompleteNotice() {
+      var el = document.getElementById('ftIncompleteNotice');
+      if (!el) return;
+      var list = window._ftUnpriced || [];
+      if (!list.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+      var rows = list.map(function(u) {
+        var inId = 'ftManual_' + u.side + '_' + u.idx;
+        return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px">' +
+          '<span style="font-size:.74rem"><strong>Side ' + u.side + '</strong> · ' + _escHtml(u.name) + (u.number ? ' #' + _escHtml(String(u.number)) : '') + '</span>' +
+          '<input id="' + inId + '" type="number" step="any" inputmode="decimal" placeholder="$ value" style="width:92px;padding:5px 8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:.74rem" />' +
+          '<button onclick="_ftApplyManualPrice(\'' + u.side + '\',' + u.idx + ',\'' + inId + '\')" style="padding:5px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:inherit;font-size:.72rem;cursor:pointer">Set</button>' +
+          '<button onclick="_ftReviewPrinting(\'' + u.side + '\',' + u.idx + ')" style="padding:5px 12px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;font-size:.72rem;cursor:pointer">Review printing</button>' +
+        '</div>';
+      }).join('');
+      el.innerHTML =
+        '<div style="border:1px solid var(--yellow,#f59e0b);background:rgba(245,158,11,.08);border-radius:6px;padding:12px;margin-top:10px">' +
+          '<div style="font-size:.78rem;font-weight:700;color:var(--yellow,#f59e0b);letter-spacing:.04em;text-align:center">INCOMPLETE PRICING</div>' +
+          '<div style="font-size:.72rem;color:var(--muted);margin-top:4px;text-align:center">We couldn’t price ' + (list.length === 1 ? 'a card' : (list.length + ' cards')) + '. No winner is shown until every card has a value.</div>' +
+          rows +
+          '<div style="margin-top:12px;text-align:center"><button onclick="ftAnalyzeTrade()" style="padding:6px 16px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:inherit;font-size:.72rem;cursor:pointer;letter-spacing:.04em">Retry prices</button></div>' +
+        '</div>';
+      el.style.display = 'block';
+    }
+
+    function _ftApplyManualPrice(side, idx, inputId) {
+      var input = document.getElementById(inputId);
+      if (!input) return;
+      var val = parseFloat(input.value);
+      if (!(val >= 0)) { showToast('Enter a valid number'); return; }
+      var card = (_ftCards[side] || [])[idx];
+      if (!card) return;
+      card.avgPrice    = val;
+      card.manualPrice = true;
+      card.fromBinder  = false;
+      if (!card.prices) card.prices = { tcg: null, pc: null };
+      _ftAfterPricingChange();
+    }
+
+    function _ftReviewPrinting(side, idx) {
+      var cards = _ftCards[side] || [];
+      if (!cards[idx]) return;
+      var off = (((idx - (_ftCardIndex[side] || 0)) % cards.length) + cards.length) % cards.length;
+      if (typeof ftViewCardAt === 'function') ftViewCardAt(side, off);
+    }
+
+    // Recompute everything price-dependent after a manual entry.
+    function _ftAfterPricingChange() {
+      _ftEvalPricingState();
+      _ftRenderIncompleteNotice();
+      _ftRenderBreakdown(_ftFetchedFromCards());
+      _ftUpdateAcceptGate();
+      ftRecalc();
+    }
+
+    function _ftFetchedFromCards() {
+      var f = {};
+      ['A','B'].forEach(function(side) {
+        (_ftCards[side] || []).forEach(function(c) {
+          f[c.id] = {
+            tcg: c.prices ? c.prices.tcg : null,
+            pc:  c.prices ? c.prices.pc  : null,
+            avg: c.avgPrice,
+            fromBinder: !!c.fromBinder,
+            manual: !!c.manualPrice,
+          };
+        });
+      });
+      return f;
+    }
+
+    function _ftUpdateAcceptGate() {
+      var btn = document.getElementById('ftAcceptBtn');
+      if (!btn) return;
+      if (window._ftPricingIncomplete) {
+        btn.disabled = true;
+        btn.style.opacity = '0.45';
+        btn.style.cursor = 'not-allowed';
+        btn.title = 'Price every card before accepting';
+      } else {
+        btn.disabled = false;
+        btn.style.opacity = '';
+        btn.style.cursor = 'pointer';
+        btn.title = '';
+      }
+    }
+
+    // onclick targets live in dynamically-rendered HTML — expose explicitly
+    // so they resolve regardless of this scope's global-ness.
+    window._ftApplyManualPrice = _ftApplyManualPrice;
+    window._ftReviewPrinting   = _ftReviewPrinting;
 
     function ftReset() {
       ftInitPage();  // resets state to 'input' and clears all cards/fields
@@ -29361,6 +29499,14 @@ function _loadAdmin(){
     async function ftAcceptTrade() {
       if (!currentUser) {
         showToast('Log in to accept trades and update your binder');
+        return;
+      }
+
+      // P0: never accept while any card is unpriced — a missing quote must
+      // not pass as $0 and tip the trade.
+      if (window._ftPricingIncomplete) {
+        var _uA = (window._ftUnpriced && window._ftUnpriced[0]) || null;
+        showToast(_uA ? ('Price ' + _uA.name + ' on Side ' + _uA.side + ' before accepting') : 'Price every card before accepting');
         return;
       }
 

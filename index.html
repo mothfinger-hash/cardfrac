@@ -4037,6 +4037,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
             </div>
           </div>
           <div id="ftVerdict" style="font-size:.9rem;font-weight:700;letter-spacing:.06em;margin-top:6px;min-height:22px;transition:color .4s"></div>
+          <!-- P0: incomplete-pricing notice — replaces a false winner when any card is unpriced; populated by _ftRenderIncompleteNotice. -->
+          <div id="ftIncompleteNotice" style="display:none"></div>
           <!-- ── Coin Flip ── -->
           <div id="ftCoinFlipWrap" style="text-align:center;margin-top:14px">
             <div id="ftCoinFlipStatus" style="font-size:.65rem;color:var(--muted);letter-spacing:.06em;min-height:18px;margin-bottom:6px;transition:color .2s"></div>
@@ -4059,6 +4061,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           <p style="font-size:.62rem;color:var(--muted);margin-top:12px;line-height:1.6;text-align:center">
             Prices sourced from TCGPlayer (via Pokémon TCG API) and PriceCharting. Values are estimates — verify before trading.
           * Price pulled from your binder (no market data found for this card).
+          † Value you entered manually.
           </p>
         </div>
 
