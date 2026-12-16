@@ -5,6 +5,19 @@
 // Do NOT edit by hand — re-run the extraction script.
 // =========================================================
 
+// ── Feature flags ────────────────────────────────────
+// PriceCharting is HIDDEN app-wide until we re-add and reconfigure the
+// data source. We no longer have a PriceCharting API, and the stored PC
+// values can be mis-mapped (the fuzzy-match "mismatch"), so showing them
+// is misleading. Flip this to true to restore EVERY PC surface at once:
+// the comp/extras price rows, the Est-value tooltip, the Trade Analyzer
+// PriceCharting column + its /api/lookup-price fetch, the JP price chip,
+// and all "View on PriceCharting" links/buttons. No DB data is touched —
+// this only gates display and the lookup-price calls that fed PC values.
+// (A few static strings in index.html — input placeholders + landing /
+// disclaimer copy — are NOT gated by this flag; restore those by hand.)
+const PRICECHARTING_ENABLED = false;
+
 // ── Block 1 ──────────────────────────────────────────
     function _loadJsPDF(cb) {
       if (window.jspdf) { cb(); return; }
@@ -3588,9 +3601,11 @@ function _loadAdmin(){
       // Honest name searches only; there is no exact product to point at.
       var pcUrl = listing._catalogPriceSourceUrl || listing.priceSourceUrl || '';
       var tcgUrl = tcgAffiliateUrl('https://www.tcgplayer.com/search/all/product?q=' + encodeURIComponent(name), 'listing-comps');
-      var pcBtn = pcUrl
+      var pcBtn = !PRICECHARTING_ENABLED
+        ? ''
+        : (pcUrl
         ? '<a href="' + pcUrl + '" target="_blank" rel="noopener" style="' + btnStyle + ';border-color:var(--copper-dim);color:var(--copper)" onmouseover="this.style.borderColor=\'var(--copper)\'" onmouseout="this.style.borderColor=\'var(--copper-dim)\'">PriceCharting ↗</a>'
-        : '<span style="' + btnStyle + ';opacity:.4">PriceCharting (no link)</span>';
+        : '<span style="' + btnStyle + ';opacity:.4">PriceCharting (no link)</span>');
       var tcgBtn = '<a href="' + tcgUrl + '" target="_blank" rel="noopener" style="' + btnStyle + ';border-color:var(--accent);color:var(--accent)" onmouseover="this.style.borderColor=\'var(--accent2)\';this.style.color=\'var(--accent2)\'" onmouseout="this.style.borderColor=\'var(--accent)\';this.style.color=\'var(--accent)\'">TCGplayer ↗</a>';
 
       compsEl.innerHTML = pcBtn + tcgBtn + ebayBtn;
@@ -8907,7 +8922,7 @@ function _loadAdmin(){
               // value per source if multiple rows exist (e.g. variants).
               if (rr.source === 'tcgplayer') {
                 if (!perId[rr.catalog_id].tcg || vv > perId[rr.catalog_id].tcg) perId[rr.catalog_id].tcg = vv;
-              } else if (rr.source === 'pricecharting' && !perId[rr.catalog_id].pc) {
+              } else if (PRICECHARTING_ENABLED && rr.source === 'pricecharting' && !perId[rr.catalog_id].pc) {
                 perId[rr.catalog_id].pc = vv;
               }
             }
@@ -9537,7 +9552,7 @@ function _loadAdmin(){
           '</div>' +
           '<div style="display:flex;flex-direction:column;gap:8px">' +
             '<button onclick="document.getElementById(\'moversCardSheet\').remove();openAddToWishlistModal({cardName:\'' + safeName + '\',setName:\'' + safeSet + '\',cardNumber:\'' + safeNum + '\',cardImageUrl:\'' + safeImg + '\',rarity:\'' + safeRar + '\',apiCardId:\'' + catalogId + '\'})" style="width:100%;padding:11px;border:1px solid var(--teal);background:rgba(var(--accent-rgb),.1);color:var(--teal);font-family:\'Space Mono\',\'Share Tech Mono\',monospace;font-size:.78rem;font-weight:700;cursor:pointer;letter-spacing:.06em">♡ ADD TO WISHLIST</button>' +
-            (card.price_source_url
+            (PRICECHARTING_ENABLED && card.price_source_url
               ? '<a href="' + card.price_source_url + '" target="_blank" rel="noopener" style="display:block;text-align:center;width:100%;padding:9px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:\'Space Mono\',monospace;font-size:.7rem;cursor:pointer;text-decoration:none;letter-spacing:.04em">↗ View on PriceCharting</a>'
               : '') +
             // TCGplayer comp — a name search, wrapped through our Impact
@@ -13154,7 +13169,7 @@ function _loadAdmin(){
         });
         if (res.ok) {
           const { price } = await res.json();
-          if (price) {
+          if (price && PRICECHARTING_ENABLED) {
             document.getElementById('lcMarketPriceResult').innerHTML =
               `Market price: <strong style="color:var(--accent)">$${price.toFixed(2)}</strong> <span style="color:var(--muted)">(PriceCharting)</span>`;
             // Store for comparison
@@ -15264,7 +15279,7 @@ function _loadAdmin(){
             '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center">' +
               '<input type="file" id="bgrevFile_' + _escJsAttr(r.id) + '" accept="image/*" style="display:none" onchange="adminBgReviewUpload(\'' + _escJsAttr(r.id) + '\', this.files[0])">' +
               '<button onclick="document.getElementById(\'bgrevFile_' + _escJsAttr(r.id) + '\').click()" style="font-family:\'Space Mono\',monospace;font-size:.58rem;letter-spacing:.05em;padding:5px 10px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">Upload Cleaned Image</button>' +
-              (r.price_source_url
+              (PRICECHARTING_ENABLED && r.price_source_url
                 ? '<a href="' + _escHtml(r.price_source_url) + '" target="_blank" rel="noopener" style="font-family:\'Space Mono\',monospace;font-size:.58rem;letter-spacing:.05em;padding:5px 10px;border:1px solid var(--border);color:var(--muted);text-decoration:none">↗ PC Page</a>'
                 : '') +
               '<button onclick="adminBgReviewApproveAsIs(\'' + _escJsAttr(r.id) + '\')" style="font-family:\'Space Mono\',monospace;font-size:.58rem;letter-spacing:.05em;padding:5px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer" title="Mark this product as OK with its current image — clears the flag without uploading a new image">Approve As-Is</button>' +
@@ -20335,7 +20350,7 @@ function _loadAdmin(){
             pcPrice = val; pcPriceUrl = r.source_url || null;
           }
         });
-        if (pcPrice != null || pcLink) {
+        if (PRICECHARTING_ENABLED && (pcPrice != null || pcLink)) {
           result.pricecharting = { value: pcPrice, source_url: pcPriceUrl || pcLink };
         }
         const VARIANT_SOURCE = {
@@ -20567,12 +20582,14 @@ function _loadAdmin(){
                     ? 'https://www.pricecharting.com/offers?product=' + encodeURIComponent(pcLinkRow.pricecharting_id)
                     : null))
           : null;
-        if (pcRows.length) {
-          pcRows.sort(function(a, b) { return new Date(b.recorded_at) - new Date(a.recorded_at); });
-          const p = pcRows[0];
-          result.pricecharting = { value: Number(p.value), source_url: p.source_url || pcLink };
-        } else if (pcLink) {
-          result.pricecharting = { value: null, source_url: pcLink };
+        if (PRICECHARTING_ENABLED) {
+          if (pcRows.length) {
+            pcRows.sort(function(a, b) { return new Date(b.recorded_at) - new Date(a.recorded_at); });
+            const p = pcRows[0];
+            result.pricecharting = { value: Number(p.value), source_url: p.source_url || pcLink };
+          } else if (pcLink) {
+            result.pricecharting = { value: null, source_url: pcLink };
+          }
         }
         // TCGplayer: from card_prices. Pick the freshest one across
         // all matched catalog ids.
@@ -20711,8 +20728,12 @@ function _loadAdmin(){
         // If card_prices has no PC row but we know one from catalog,
         // synthesize so the comps panel still shows the comparison.
         const haveSources = new Set(rows.map(function(r){ return r.source; }));
-        const merged = rows.slice();
-        if (!haveSources.has('pricecharting') && fallbackPcValue && Number(fallbackPcValue) > 0) {
+        // PriceCharting hidden app-wide — drop any PC card_price row and skip
+        // the catalog fallback synth so the comps panel shows only live sources.
+        const merged = PRICECHARTING_ENABLED
+          ? rows.slice()
+          : rows.filter(function(r){ return r.source !== 'pricecharting'; });
+        if (PRICECHARTING_ENABLED && !haveSources.has('pricecharting') && fallbackPcValue && Number(fallbackPcValue) > 0) {
           merged.unshift({ source: 'pricecharting', value: Number(fallbackPcValue), source_url: null });
         }
         const html = _priceCompsHtml(merged);
@@ -20852,7 +20873,7 @@ function _loadAdmin(){
             </div>
 
             <div style="display:flex;gap:8px;margin-top:16px">
-              <a href="${_pcUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:9px 8px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;text-decoration:none;letter-spacing:.03em">↗ PriceCharting</a>
+              ${PRICECHARTING_ENABLED ? `<a href="${_pcUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:9px 8px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;text-decoration:none;letter-spacing:.03em">↗ PriceCharting</a>` : ''}
               <a href="${_tcgUrl}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:9px 8px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;text-decoration:none;letter-spacing:.03em">↗ TCGplayer</a>
             </div>
           </div>
@@ -21293,7 +21314,7 @@ function _loadAdmin(){
           const data = await res.json();
           if (data && data.price) {
             price = data.price;
-            src   = data.source === 'url' ? 'price source URL' : 'PriceCharting';
+            src   = data.source === 'url' ? 'price source URL' : (PRICECHARTING_ENABLED ? 'PriceCharting' : 'market lookup');
           }
         }
 
@@ -21435,7 +21456,7 @@ function _loadAdmin(){
               }
             }
           } catch(_) { /* fail silent — user can still save without prefetch */ }
-          urlField.placeholder = 'PriceCharting URL for tracking';
+          urlField.placeholder = PRICECHARTING_ENABLED ? 'PriceCharting URL for tracking' : 'Price source URL for tracking';
         })();
       }
     }
@@ -22279,7 +22300,9 @@ function _loadAdmin(){
         return;
       }
 
-      const lines = result.prices.map(p => {
+      const lines = result.prices
+        .filter(p => PRICECHARTING_ENABLED || p.source !== 'pricecharting')
+        .map(p => {
         const usd = p.price_usd  ? `$${p.price_usd.toFixed(2)}`  : '—';
         const loc = p.price_local
           ? `${p.currency === 'JPY' ? '¥' : p.currency === 'EUR' ? '€' : '$'}${p.price_local.toLocaleString()}`
@@ -22287,7 +22310,7 @@ function _loadAdmin(){
         const src = { pricecharting: 'PC', yuyutei: 'YY', cardmarket: 'CM' }[p.source] || p.source;
         return loc ? `${usd} (${loc}) [${src}]` : `${usd} [${src}]`;
       });
-      el.textContent = lines.join(' · ');
+      el.textContent = lines.length ? lines.join(' · ') : 'Price unavailable';
     }
 
     // ── Desktop game switcher (cross-TCG) ──────────────────────────────────────
@@ -23411,7 +23434,7 @@ function _loadAdmin(){
               }
             }
           } catch(_) { /* fail silent, user can paste manually */ }
-          urlField.placeholder = 'PriceCharting or eBay URL for auto-price tracking';
+          urlField.placeholder = PRICECHARTING_ENABLED ? 'PriceCharting or eBay URL for auto-price tracking' : 'Price source or eBay URL for auto-price tracking';
         })();
       }
     }
@@ -29013,8 +29036,8 @@ function _loadAdmin(){
           } catch(_) { return null; }
         })();
 
-        // 2. PriceCharting via /api/lookup-price
-        var pcPromise = (async function() {
+        // 2. PriceCharting via /api/lookup-price — skipped while PC is hidden
+        var pcPromise = !PRICECHARTING_ENABLED ? Promise.resolve(null) : (async function() {
           try {
             var pcRes = await fetch('/api/lookup-price', {
               method: 'POST',
@@ -29247,7 +29270,7 @@ function _loadAdmin(){
               '<div style="font-size:.63rem;color:var(--muted)">' + _escHtml(c.set || '') + (c.number ? ' #' + c.number : '') + '</div></td>' +
             '<td style="padding:6px 8px;font-size:.75rem;text-align:center">' + c.qty + '</td>' +
             '<td style="padding:6px 8px;font-size:.75rem;text-align:right;color:var(--muted)">' + tcgStr + '</td>' +
-            '<td style="padding:6px 8px;font-size:.75rem;text-align:right;color:var(--muted)">' + pcStr + '</td>' +
+            (PRICECHARTING_ENABLED ? '<td style="padding:6px 8px;font-size:.75rem;text-align:right;color:var(--muted)">' + pcStr + '</td>' : '') +
             '<td style="padding:6px 8px;font-size:.75rem;text-align:right;font-weight:700">' + avgStr +
               (totalStr ? '<div style="font-size:.63rem;color:var(--muted)">×' + c.qty + ' = ' + totalStr + '</div>' : '') + '</td>' +
           '</tr>';
@@ -29260,7 +29283,7 @@ function _loadAdmin(){
               '<th style="padding:6px 8px;font-size:.67rem;text-align:left;color:var(--muted);font-weight:600">CARD</th>' +
               '<th style="padding:6px 8px;font-size:.67rem;text-align:center;color:var(--muted);font-weight:600">QTY</th>' +
               '<th style="padding:6px 8px;font-size:.67rem;text-align:right;color:var(--muted);font-weight:600">TCGPlayer</th>' +
-              '<th style="padding:6px 8px;font-size:.67rem;text-align:right;color:var(--muted);font-weight:600">PriceCharting</th>' +
+              (PRICECHARTING_ENABLED ? '<th style="padding:6px 8px;font-size:.67rem;text-align:right;color:var(--muted);font-weight:600">PriceCharting</th>' : '') +
               '<th style="padding:6px 8px;font-size:.67rem;text-align:right;color:var(--muted);font-weight:600">AVG</th>' +
             '</tr></thead>' +
             '<tbody>' + rows + '</tbody>' +
@@ -32080,7 +32103,7 @@ function _loadAdmin(){
           '<div style="display:flex;gap:8px;width:100%;max-width:360px">' +
             '<button onclick="_sealedAddFromModal(\'' + _escJsAttr(prod.id) + '\')" ' +
               'style="flex:1;padding:11px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:\'Space Mono\',monospace;font-weight:700;font-size:.78rem;letter-spacing:.04em;cursor:pointer;border-radius:2px">+ ADD TO BINDER</button>' +
-            (prod.price_source_url
+            (PRICECHARTING_ENABLED && prod.price_source_url
               ? '<a href="' + _escHtml(prod.price_source_url) + '" target="_blank" rel="noopener" ' +
                 'style="flex:0 0 auto;padding:11px 14px;border:1px solid var(--border);color:var(--muted);font-family:\'Space Mono\',monospace;font-size:.7rem;letter-spacing:.04em;cursor:pointer;text-decoration:none;border-radius:2px;display:flex;align-items:center" ' +
                 'title="View on PriceCharting">↗ PC</a>'
