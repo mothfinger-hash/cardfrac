@@ -2154,7 +2154,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
       <div class="form-group" style="margin-bottom:14px">
         <label>Price Source URL (optional)</label>
-        <input type="text" class="atc-input" id="atcPriceUrl" placeholder="PriceCharting or eBay URL for auto-price tracking" style="width:100%" />
+        <input type="text" class="atc-input" id="atcPriceUrl" placeholder="Price source or eBay URL for auto-price tracking" style="width:100%" />
         <!-- Populated from catalog.current_value at modal-open time when an
              api_card_id is attached. Shows the live daily-refreshed market
              price so the user knows what the card is worth right now. -->
@@ -2209,7 +2209,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       </div>
       <div class="form-group" style="margin-bottom:14px">
         <label>Price Source URL (optional)</label>
-        <input type="text" class="atc-input" id="wishlistPriceUrl" placeholder="PriceCharting URL for tracking" style="width:100%" />
+        <input type="text" class="atc-input" id="wishlistPriceUrl" placeholder="Price source URL for tracking" style="width:100%" />
         <!-- Populated from catalog.current_value at modal-open time when an
              api_card_id is attached. Shows the live daily-refreshed market
              price so the user can sanity-check their target. -->
@@ -3014,7 +3014,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       <div class="lp-feat-card" onclick="showPage('fairTrade');setMobileNav('')" id="lpTrade">
         <div class="lp-feat-ico">⇌</div>
         <div class="lp-feat-title">Trade Analyzer <span class="beta-badge">BETA</span></div>
-        <div class="lp-feat-desc">Live TCGplayer + PriceCharting price comparison for confident, fair trades.</div>
+        <div class="lp-feat-desc">Live TCGplayer price comparison for confident, fair trades.</div>
         <span class="lp-feat-arrow">→</span>
       </div>
       <div class="lp-feat-card" onclick="openAuthModal('signup')">
@@ -4059,7 +4059,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:var(--muted);margin-bottom:8px">PRICE BREAKDOWN</div>
           <div id="ftBreakdownContent"></div>
           <p style="font-size:.62rem;color:var(--muted);margin-top:12px;line-height:1.6;text-align:center">
-            Prices sourced from TCGPlayer (via Pokémon TCG API) and PriceCharting. Values are estimates — verify before trading.
+            Prices sourced from TCGPlayer (via Pokémon TCG API). Values are estimates — verify before trading.
           * Price pulled from your binder (no market data found for this card).
           † Value you entered manually.
           </p>
@@ -4105,7 +4105,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
       <h4>Analyze Trade</h4>
       <p>
-        Runs prices in parallel through TCGPlayer and PriceCharting,
+        Runs prices through TCGPlayer,
         then drops you on the verdict gauge. Use this for an offline
         in-person valuation.
       </p>
