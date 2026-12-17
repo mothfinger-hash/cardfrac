@@ -4555,13 +4555,16 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   /* transparent tap target: no disc/window behind the logo, just a copper glow on the mark itself */
   #pbOrbNav .pb-logo{position:absolute;left:0;right:0;bottom:8px;margin:0 auto;width:72px;height:72px;border-radius:50%!important;
     display:grid;place-items:center;pointer-events:auto;border:0;padding:0;background:none!important;box-shadow:none!important;
-    transition:transform .22s ease-out;will-change:transform}
+    transition:transform .22s ease-out,width .22s ease-out,height .22s ease-out,bottom .22s ease-out;will-change:transform}
   /* scroll-follow (item 1): slide PB toward the left safe inset while scrolling the
      mobile dashboard so it never sits on the content; 'tab' hugs the edge as a last
      resort when both center and left are blocked. Reduced-motion: rule above makes it
      instant. Only ever applies in compact mode (the dock is hidden otherwise). */
   #pbOrbNav[data-mode="compact"][data-pos="left"] .pb-logo{transform:translateX(calc(48px + env(safe-area-inset-left,0px) - 50vw))}
-  #pbOrbNav[data-mode="compact"][data-pos="tab"] .pb-logo{transform:translateX(calc(40px + env(safe-area-inset-left,0px) - 50vw))}
+  /* compact recessed tab: smaller (>=48px) button hugging the left edge, fully on-screen,
+     optionally lifted vertically (--pb-tab-lift) when the bottom band is fully blocked.
+     Its moved+resized footprint means the old centered footprint cannot intercept taps. */
+  #pbOrbNav[data-mode="compact"][data-pos="tab"] .pb-logo{width:52px;height:52px;bottom:calc(14px + var(--pb-tab-lift,0px));transform:translateX(calc(30px + env(safe-area-inset-left,0px) - 50vw))}
   #pbOrbNav .pb-logo-glyph{width:66%;height:66%;object-fit:contain;pointer-events:none;
     filter:drop-shadow(0 0 7px rgba(239,164,103,.6)) drop-shadow(0 0 3px rgba(239,164,103,.9)) drop-shadow(0 1px 2px #000)}
   #pbOrbNav .pb-logo:active{scale:.94}
@@ -4983,7 +4986,10 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   function sfRects(){
     const vw=innerWidth,vh=innerHeight,W=72,top=vh-8-W-26,bottom=vh;
     const mk=left=>({left,right:left+W,top,bottom});
-    return {center:mk((vw-W)/2),left:mk(12),tab:mk(4),top,bottom};
+    // Tab is the smaller (52px) recessed edge button, optionally lifted up `lift`px.
+    const TW=52,gap=14;
+    const tabAt=lift=>({left:4,right:4+TW,top:vh-gap-TW-(lift||0),bottom:vh-gap-(lift||0)});
+    return {center:mk((vw-W)/2),left:mk(12),top,bottom,tabAt};
   }
   function sfControls(top){
     const out=[],vh=innerHeight,vw=innerWidth;
@@ -5000,17 +5006,26 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   function sfHit(a,b){const p=6;return !(a.right<=b.left-p||a.left>=b.right+p||a.bottom<=b.top-p||a.top>=b.bottom+p);}
   function sfClear(rect,ctrls){ for(const r of ctrls)if(sfHit(rect,r))return false; return true; }
   function sfApply(next){ if(next===SF.pos)return; SF.pos=next; if(next)root.dataset.pos=next; else delete root.dataset.pos; }
-  function sfClearPos(){ SF.pos='';SF.desired='';SF.travel=0;SF.dir=0; try{delete root.dataset.pos;}catch(_){} }
+  function sfClearPos(){ SF.pos='';SF.desired='';SF.travel=0;SF.dir=0; try{delete root.dataset.pos;root.style.removeProperty('--pb-tab-lift');}catch(_){} }
   function sfEvaluate(){
     if(!sfOnDashboard()){ sfClearPos(); return; }
     if(sfFrozen())return;
-    const want=SF.desired||'';
+    const want=SF.desired||'';   // '' (center) or 'left'
     const R=sfRects(),ctrls=sfControls(R.top);
-    const rectFor=p=>p==='left'?R.left:p==='tab'?R.tab:R.center;
-    let final;
-    if(sfClear(rectFor(want),ctrls))final=want;             // first choice clears
-    else if(SF.pos&&sfClear(rectFor(SF.pos),ctrls))final=SF.pos; // else don't bounce off a clear current spot
-    else final=sfClear(R.tab,ctrls)?'tab':want;             // else hug the edge; if even that is blocked, honor intent
+    const rectFor=p=>p==='left'?R.left:R.center;
+    let final=null;
+    if(sfClear(rectFor(want),ctrls))final=want;                                  // first choice clears
+    else if(SF.pos&&SF.pos!=='tab'&&sfClear(rectFor(SF.pos),ctrls))final=SF.pos; // don't bounce off a still-clear spot
+    if(final===null){
+      // Both center and left are blocked -> compact recessed tab. Shift it up the
+      // left edge until it clears everything (else sit at the bottom as best effort).
+      let lift=0;
+      for(const L of [0,58,116,174,232]){ lift=L; if(sfClear(R.tabAt(L),ctrls))break; }
+      try{root.style.setProperty('--pb-tab-lift',lift+'px');}catch(_){}
+      final='tab';
+    }else{
+      try{root.style.removeProperty('--pb-tab-lift');}catch(_){}
+    }
     sfApply(final);
   }
   function sfScheduleSettle(){ clearTimeout(SF.settle); SF.settle=setTimeout(sfEvaluate,150); }
