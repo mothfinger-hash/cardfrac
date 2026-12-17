@@ -8185,18 +8185,18 @@ function _loadAdmin(){
               <div class="ndash-panel-body">
                 ${Object.entries(condMap).length>0 ? Object.entries(condMap).map(([k,cnt]) => {
                   const col = condColors[k] || '#1AC7A0';
-                  return `<div class="ndash-bk-row">
+                  return `<button type="button" class="ndash-bk-row ndash-bk-link" data-cat="${_escHtml(k)}" onclick="openBinderFiltered('cat:'+this.dataset.cat)" title="View ${_escHtml(k)} cards">
                     <div class="ndash-bk-l">
                       <div class="ndash-bk-dot" style="background:${col};box-shadow:0 0 5px ${col}"></div>
                       <span>${_escHtml(k)}</span>
                     </div>
                     <div class="ndash-bk-val">${cnt}</div>
-                  </div>`;
+                  </button>`;
                 }).join('') : '<div style="color:var(--muted);font-size:10px;text-align:center;padding:10px 0">No cards yet</div>'}
-                ${ghostCards.length>0?`<div class="ndash-bk-row">
+                ${ghostCards.length>0?`<button type="button" class="ndash-bk-row ndash-bk-link" onclick="openBinderFiltered('ghost')" title="View wishlist cards">
                   <div class="ndash-bk-l"><div class="ndash-bk-dot" style="background:#4DD0E1;box-shadow:0 0 5px #4DD0E1"></div><span>Ghost</span></div>
                   <div class="ndash-bk-val">${ghostCards.length}</div>
-                </div>`:''}
+                </button>`:''}
               </div>
             </div>
 
@@ -8211,7 +8211,9 @@ function _loadAdmin(){
                 <div class="ndash-sum-row"><div class="ndash-sum-l">Cost Basis</div><div class="ndash-sum-r">$${totalCost.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</div></div>
                 <div class="ndash-sum-row"><div class="ndash-sum-l">Net Gain</div><div class="ndash-sum-r" style="color:${totalGain>=0?'var(--accent)':'var(--red,#FF4D3D)'}">${gainSign}$${Math.abs(totalGain).toFixed(2)}</div></div>
                 <div class="ndash-sum-row"><div class="ndash-sum-l">Avg Card</div><div class="ndash-sum-r">${avgVal>0?'$'+avgVal.toFixed(2):'—'}</div></div>
-                <div class="ndash-sum-row"><div class="ndash-sum-l">Total Earned</div><div class="ndash-sum-r">${totalEarned>0?'$'+totalEarned.toFixed(2):'—'}</div></div>
+                ${totalEarned>0
+                  ? `<button type="button" class="ndash-sum-row ndash-sum-link" onclick="switchAccountTab('sales')" title="View sales report"><div class="ndash-sum-l">Total Earned</div><div class="ndash-sum-r">$${totalEarned.toFixed(2)}</div></button>`
+                  : `<div class="ndash-sum-row"><div class="ndash-sum-l">Total Earned</div><div class="ndash-sum-r">—</div></div>`}
               </div>
             </div>
 
@@ -17986,7 +17988,8 @@ function _loadAdmin(){
     // Owned / Ghost counts and the Ghost Card Fund shortcut. Opens ALL binders,
     // clears any list search, applies the filter, and starts on page one.
     function openBinderFiltered(filter) {
-      _binderCardFilter = (filter === 'owned' || filter === 'ghost') ? filter : 'all';
+      _binderCardFilter = (filter === 'owned' || filter === 'ghost'
+        || (typeof filter === 'string' && filter.indexOf('cat:') === 0)) ? filter : 'all';
       currentBinderId = null;      // all binders
       binderPage = 0;              // page one
       try { const s = document.getElementById('binderListSearch'); if (s) s.value = ''; } catch (_) {}
@@ -18001,7 +18004,11 @@ function _loadAdmin(){
     // Active-filter chip for the binder summary (empty string when no filter).
     function _binderFilterChip() {
       if (_binderCardFilter === 'all') return '';
-      const label = _binderCardFilter === 'ghost' ? 'Wishlist only' : 'Owned only';
+      let label;
+      if (_binderCardFilter === 'ghost') label = 'Wishlist only';
+      else if (_binderCardFilter === 'owned') label = 'Owned only';
+      else if (_binderCardFilter.indexOf('cat:') === 0) label = _escHtml(_binderCardFilter.slice(4)) + ' only';
+      else label = 'Filtered';
       return `<div class="binder-filter-chip"><span>${label}</span><button type="button" onclick="clearBinderCardFilter()">Clear</button></div>`;
     }
     window.openBinderFiltered = openBinderFiltered;
@@ -20089,6 +20096,13 @@ function _loadAdmin(){
       // destination always agree.
       if (_binderCardFilter === 'owned') activeItems = activeItems.filter(c => !c.is_ghost);
       else if (_binderCardFilter === 'ghost') activeItems = activeItems.filter(c => c.is_ghost);
+      else if (_binderCardFilter.indexOf('cat:') === 0) {
+        // Breakdown-category shortcut: match the SAME key the Breakdown panel
+        // groups by (uppercased condition, raw -> 'Raw'); owned cards only.
+        const _ck = _binderCardFilter.slice(4);
+        activeItems = activeItems.filter(c => !c.is_ghost
+          && ((c.condition && c.condition !== 'raw') ? c.condition.toUpperCase() : 'Raw') === _ck);
+      }
 
       // All Cards: apply sort (never applies inside individual binders)
       if (isAllCards) {
@@ -20120,6 +20134,8 @@ function _loadAdmin(){
           ? `<div class="coll-empty">No wishlist cards here.<br>${_clearBtn}</div>`
           : _binderCardFilter === 'owned'
           ? `<div class="coll-empty">No owned cards here.<br>${_clearBtn}</div>`
+          : _binderCardFilter.indexOf('cat:') === 0
+          ? `<div class="coll-empty">No cards in this category.<br>${_clearBtn}</div>`
           : `<div class="coll-empty">No cards yet.<br><button onclick="showPage('addCard');setMobileNav('addCard')" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">+ Add Your First Card</button></div>`;
         return;
       }
