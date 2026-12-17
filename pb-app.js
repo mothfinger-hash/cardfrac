@@ -18621,6 +18621,7 @@ function _loadAdmin(){
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartToggleClean()" title="Hide the outlines and controls to preview the page (Esc to exit)">Preview</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartExportImage()" title="Save this page as a shareable image">Export image</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartShareLayout()" title="Share this page layout to the community gallery (structure only — your images and cards are never shared)">Share layout</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartBrowseLayouts()" title="Browse layouts other collectors shared and apply one to this page">Browse layouts</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartUndo()" aria-label="Undo"' + (canUndo ? '' : ' disabled') + '>Undo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartRedo()" aria-label="Redo"' + (canRedo ? '' : ' disabled') + '>Redo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
@@ -18990,6 +18991,175 @@ function _loadAdmin(){
         showToast('Layout deleted');
         openMyLayoutsModal();
       } catch (e) { showToast('Could not delete'); }
+    }
+
+    // ── Community Layouts — browse + apply gallery (PR 3) ────────────────────
+    // Discover layouts other collectors shared and apply one to the page you
+    // are editing, in a tap. Reads via the anon-safe browse_community_layouts()
+    // RPC (public_profiles_display attribution). Apply loads the cached shape
+    // straight into _paState (the browse row already carries it) — carrying your
+    // placed images across by order, crop reset, one undo step — then bumps
+    // apply_count via apply_community_layout() ONLY after a real apply, so a
+    // cancelled "drop images" prompt never inflates the count.
+    var _clBrowseState = { cols: null, sort: 'popular', rows: [] };
+
+    // Only ever let an https URL into an <img src> (avatars live on Supabase
+    // storage over https) — keeps a user-set avatar_url from smuggling a
+    // javascript:/data: scheme or breaking the attribute.
+    function _clSafeUrl(u) { u = String(u || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : ''; }
+
+    function _inartBrowseLayouts() {
+      if (!currentUser) { showToast('Sign in first'); return; }
+      openCommunityLayoutsModal({ cols: (_paState && _paState.cols) || 3 });
+    }
+
+    function openCommunityLayoutsModal(opts) {
+      opts = opts || {};
+      if (!currentUser) { showToast('Sign in first'); return; }
+      _clClose();
+      var editorCols = (_inart && _inart.active && _paState) ? (_paState.cols || 3) : null;
+      _clBrowseState = { cols: (opts.cols != null ? Number(opts.cols) : editorCols), sort: 'popular', rows: [] };
+      var ov = document.createElement('div');
+      ov.id = 'clOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10070;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto';
+      ov.innerHTML =
+        '<div style="background:var(--surface);border:2px solid var(--copper);box-shadow:4px 4px 0 var(--shadow);max-width:480px;width:100%;padding:20px;font-family:\'Space Mono\',\'Share Tech Mono\',monospace">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
+            '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;letter-spacing:.14em;color:var(--copper);text-transform:uppercase">&#9672; Community layouts</div>' +
+            '<button type="button" onclick="_clClose()" aria-label="Close" style="background:none;border:none;color:var(--muted);font-size:1.2rem;line-height:1;cursor:pointer">&times;</button>' +
+          '</div>' +
+          '<div id="clBrowseControls" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:8px"></div>' +
+          '<div id="clBrowseList" style="font-size:.75rem;color:var(--muted);min-height:60px"></div>' +
+          '<div style="text-align:center;margin-top:12px"><a href="#" onclick="openMyLayoutsModal();return false" style="color:var(--accent);font-size:.68rem;text-decoration:none">My shared layouts &rarr;</a></div>' +
+        '</div>';
+      ov.addEventListener('click', function (e) { if (e.target === ov) _clClose(); });
+      document.body.appendChild(ov);
+      _clRenderBrowseControls();
+      _clLoadBrowse();
+    }
+
+    function _clRenderBrowseControls() {
+      var el = document.getElementById('clBrowseControls'); if (!el) return;
+      var editorCols = (_inart && _inart.active && _paState) ? (_paState.cols || 3) : null;
+      var seg = function (label, active, onclick) {
+        return '<button type="button" onclick="' + onclick + '" style="padding:4px 9px;border:1px solid ' + (active ? 'var(--accent)' : 'var(--border)') + ';background:' + (active ? 'var(--accent)' : 'transparent') + ';color:' + (active ? 'var(--surface)' : 'var(--muted)') + ';font-family:inherit;font-size:.58rem;font-weight:700;letter-spacing:.05em;cursor:pointer;border-radius:3px;text-transform:uppercase">' + label + '</button>';
+      };
+      var sizeControls = '';
+      if (editorCols) {
+        var sizeLabel = editorCols + '×' + editorCols;
+        sizeControls =
+          '<div style="display:flex;gap:4px;align-items:center;font-size:.58rem"><span style="color:var(--muted);margin-right:3px;text-transform:uppercase;letter-spacing:.06em">Size</span>' +
+          seg(sizeLabel, _clBrowseState.cols === editorCols, '_clSetBrowseCols(' + editorCols + ')') +
+          seg('All', _clBrowseState.cols == null, '_clSetBrowseCols(null)') +
+          '</div>';
+      }
+      var sortControls =
+        '<div style="display:flex;gap:4px;align-items:center;font-size:.58rem"><span style="color:var(--muted);margin-right:3px;text-transform:uppercase;letter-spacing:.06em">Sort</span>' +
+        seg('Popular', _clBrowseState.sort === 'popular', "_clSetBrowseSort('popular')") +
+        seg('Recent', _clBrowseState.sort === 'recent', "_clSetBrowseSort('recent')") +
+        '</div>';
+      el.innerHTML = sizeControls + sortControls;
+    }
+    function _clSetBrowseCols(c) { _clBrowseState.cols = (c == null ? null : Number(c)); _clRenderBrowseControls(); _clLoadBrowse(); }
+    function _clSetBrowseSort(s) { _clBrowseState.sort = (s === 'recent' ? 'recent' : 'popular'); _clRenderBrowseControls(); _clLoadBrowse(); }
+
+    async function _clLoadBrowse() {
+      var listEl = document.getElementById('clBrowseList'); if (!listEl) return;
+      listEl.innerHTML = '<div style="padding:14px 0;color:var(--muted)">Loading&hellip;</div>';
+      try {
+        var r = await sb.rpc('browse_community_layouts', { p_cols: _clBrowseState.cols, p_sort: _clBrowseState.sort, p_limit: 60, p_offset: 0 });
+        if (r.error) {
+          listEl.innerHTML = '<div style="padding:14px 0;color:var(--muted)">' + (_clSchemaMissing(r.error) ? "Community layouts aren't enabled yet." : 'Could not load the gallery.') + '</div>';
+          return;
+        }
+        _clBrowseState.rows = Array.isArray(r.data) ? r.data : [];
+        _clRenderBrowse();
+      } catch (e) {
+        listEl.innerHTML = '<div style="padding:14px 0;color:var(--muted)">Could not load the gallery.</div>';
+      }
+    }
+
+    function _clRenderBrowse() {
+      var listEl = document.getElementById('clBrowseList'); if (!listEl) return;
+      var rows = _clBrowseState.rows || [];
+      var editorCols = (_inart && _inart.active && _paState) ? (_paState.cols || 3) : null;
+      if (!rows.length) {
+        listEl.innerHTML = '<div style="padding:16px 0;line-height:1.5;color:var(--muted)">No community layouts here yet. Design a page and tap <strong style="color:var(--text)">Share layout</strong> to be the first.</div>';
+        return;
+      }
+      var html = '';
+      rows.forEach(function (row) {
+        var cols = row.cols || 3;
+        var shape = (row.shape && row.shape.regions) ? row.shape : { regions: [] };
+        var name = _escHtml(row.creator_name || 'A collector');
+        var av = _clSafeUrl(row.creator_avatar);
+        var avImg = av ? '<img src="' + _escHtml(av) + '" alt="" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex:0 0 auto" onerror="this.style.display=\'none\'">' : '';
+        var canApply = editorCols != null && Number(cols) === Number(editorCols);
+        var action = canApply
+          ? '<button type="button" onclick="_clApplyLayout(\'' + row.id + '\')" title="Apply this layout to the page you are editing" style="flex:0 0 auto;background:var(--accent);border:none;color:var(--surface);font-family:inherit;font-size:.62rem;font-weight:700;padding:6px 11px;border-radius:4px;cursor:pointer;letter-spacing:.05em">Apply</button>'
+          : '<span style="flex:0 0 auto;font-size:.54rem;color:var(--muted);text-align:center;max-width:64px;line-height:1.3">for ' + row.view + ' pages</span>';
+        html +=
+          '<div style="display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--border)">' +
+            '<div style="flex:0 0 ' + (cols * 22) + 'px">' + _clShapePreviewHtml(shape, cols, row.bg || '', cols * 22) + '</div>' +
+            '<div style="flex:1;min-width:0">' +
+              '<div style="font-size:.78rem;color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(row.title || 'Untitled') + '</div>' +
+              '<div style="font-size:.6rem;color:var(--muted);margin-top:4px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">' + avImg + '<span>by ' + name + '</span><span>&middot; ' + (row.view || '') + '</span><span>&middot; applied ' + (row.apply_count || 0) + '&times;</span></div>' +
+            '</div>' +
+            action +
+          '</div>';
+      });
+      listEl.innerHTML = html;
+    }
+
+    // Load a shared shape into the live editor state. Carries placed images
+    // across by region order (crop reset — the pocket geometry changed); extra
+    // images beyond the new region count are dropped (confirmed before calling).
+    function _clApplyShapeToState(shape, bg) {
+      var regions = (shape && shape.regions) || [];
+      var imgs = ((_paState && _paState.regions) || [])
+        .filter(function (r) { return r && (r.url || r.newBlob); })
+        .map(function (r) { return { url: r.url || null, newBlob: r.newBlob || null }; });
+      var newRegions = regions.map(function (reg, i) {
+        var img = imgs[i] || null;
+        return {
+          url: img ? img.url : null,
+          scale: 1, x: 0, y: 0,
+          newBlob: img ? img.newBlob : null,
+          pockets: (reg.pockets || []).slice(),
+          bleed: reg.bleed !== false,
+          fit: reg.fit === 'contain' ? 'contain' : 'cover',
+          locked: false
+        };
+      });
+      if (!newRegions.length) newRegions = [{ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }];
+      _paState.regions = newRegions;
+      _paState.active = 0;
+      if (bg) { var safe = _clSafeColor(bg); if (safe) _paState.bg = safe; }
+    }
+
+    async function _clApplyLayout(id) {
+      if (!(_inart && _inart.active && _paState)) { showToast('Open the page editor to apply a layout'); return; }
+      var row = (_clBrowseState.rows || []).filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!row) { showToast('Layout unavailable'); return; }
+      var cols = Number(row.cols || 3), editorCols = Number(_paState.cols || 3);
+      if (cols !== editorCols) { showToast('That layout is for ' + row.view + ' pages — switch your binder layout first'); return; }
+      var shape = (row.shape && row.shape.regions) ? row.shape : { regions: [] };
+      if (!shape.regions.length) { showToast('That layout is empty'); return; }
+      var placed = (_paState.regions || []).filter(function (r) { return r && (r.url || r.newBlob); }).length;
+      var newCount = shape.regions.length;
+      if (placed > newCount) {
+        var ok = await pbConfirm('This layout has ' + newCount + ' image area' + (newCount === 1 ? '' : 's') + ' but you have ' + placed + ' placed. Applying drops ' + (placed - newCount) + '. Continue?', { confirmText: 'Apply', cancelText: 'Cancel', danger: true }).catch(function () { return false; });
+        if (!ok) return;
+      }
+      _inartPushUndo();
+      _clApplyShapeToState(shape, row.bg);
+      _inart.dirty = true;
+      _clClose();
+      try { _inartRenderStage(); } catch (_) {}
+      try { _inartRenderBar(); } catch (_) {}
+      showToast('Layout applied — drop your images into the pockets');
+      // Fire-and-forget popularity bump (only now, after a real apply).
+      try { sb.rpc('apply_community_layout', { p_id: id }).then(function () {}, function () {}); } catch (_) {}
     }
 
     // One Organize-view reorder row (extracted so the flat list and the
