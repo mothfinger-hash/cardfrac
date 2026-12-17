@@ -4554,7 +4554,14 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   /* single PB-logo orb (replaces the carousel); tap opens the Nexus */
   /* transparent tap target: no disc/window behind the logo, just a copper glow on the mark itself */
   #pbOrbNav .pb-logo{position:absolute;left:0;right:0;bottom:8px;margin:0 auto;width:72px;height:72px;border-radius:50%!important;
-    display:grid;place-items:center;pointer-events:auto;border:0;padding:0;background:none!important;box-shadow:none!important}
+    display:grid;place-items:center;pointer-events:auto;border:0;padding:0;background:none!important;box-shadow:none!important;
+    transition:transform .22s ease-out;will-change:transform}
+  /* scroll-follow (item 1): slide PB toward the left safe inset while scrolling the
+     mobile dashboard so it never sits on the content; 'tab' hugs the edge as a last
+     resort when both center and left are blocked. Reduced-motion: rule above makes it
+     instant. Only ever applies in compact mode (the dock is hidden otherwise). */
+  #pbOrbNav[data-mode="compact"][data-pos="left"] .pb-logo{transform:translateX(calc(48px + env(safe-area-inset-left,0px) - 50vw))}
+  #pbOrbNav[data-mode="compact"][data-pos="tab"] .pb-logo{transform:translateX(calc(40px + env(safe-area-inset-left,0px) - 50vw))}
   #pbOrbNav .pb-logo-glyph{width:66%;height:66%;object-fit:contain;pointer-events:none;
     filter:drop-shadow(0 0 7px rgba(239,164,103,.6)) drop-shadow(0 0 3px rgba(239,164,103,.9)) drop-shadow(0 1px 2px #000)}
   #pbOrbNav .pb-logo:active{scale:.94}
@@ -4945,6 +4952,100 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   }
   function openDestination(id){ go(NAV.find(m=>m.id===id)); }
 
+  // ================= scroll-follow (polish item 1) =================
+  // On the mobile account dashboard, PB rides at the bottom-center. As you scroll
+  // DOWN it slides to the left safe inset so it stops covering the content; scroll
+  // UP (or reach the top) and it returns to center. It freezes while pressed, while
+  // a field/dialog/Nexus is open, and during a horizontal (binder) swipe. Collision
+  // checks run on a move + after the scroll settles (never every frame), against the
+  // light-DOM dashboard controls AND the hero's shadow-root controls, so PB won't
+  // sit on counts, range buttons, page arrows or fields. Fail-safe: any error just
+  // leaves PB centered. Thresholds are first-pass and want on-device tuning.
+  const SF={pos:'',desired:'',lastY:0,travel:0,dir:0,pressed:false,swiping:false,raf:0,settle:0,touch:null,installed:false};
+  function sfLogo(){return root.querySelector('.pb-logo');}
+  function sfOnDashboard(){
+    try{
+      if(getComputedStyle(root).display==='none')return false; // desktop: sidebar, no follow
+      const ap=document.getElementById('accountPage');
+      return !!(ap&&ap.classList.contains('active')&&(ap.getAttribute('data-tab')||'dashboard')==='dashboard');
+    }catch(_){return false;}
+  }
+  function sfFrozen(){
+    if(mode!=='compact')return true;               // Nexus/mini open — hold position
+    if(SF.pressed||SF.swiping)return true;
+    const ae=document.activeElement;
+    if(ae){ if(ae===sfLogo())return true;
+      if(/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName||'')||ae.isContentEditable)return true; }
+    try{ if(document.querySelector('dialog[open]'))return true; }catch(_){}
+    try{ for(const m of document.querySelectorAll('.modal-overlay')){ const cs=getComputedStyle(m); if(cs.display!=='none'&&cs.visibility!=='hidden')return true; } }catch(_){}
+    return false;
+  }
+  function sfRects(){
+    const vw=innerWidth,vh=innerHeight,W=72,top=vh-8-W-26,bottom=vh;
+    const mk=left=>({left,right:left+W,top,bottom});
+    return {center:mk((vw-W)/2),left:mk(12),tab:mk(4),top,bottom};
+  }
+  function sfControls(top){
+    const out=[],vh=innerHeight,vw=innerWidth;
+    const add=list=>{ for(const el of list){ if(root.contains(el))continue;
+      let cs; try{cs=getComputedStyle(el);}catch(_){continue;}
+      if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)===0)continue;
+      const r=el.getBoundingClientRect(); if(r.width<=0||r.height<=0)continue;
+      if(r.bottom>top&&r.top<vh&&r.right>0&&r.left<vw)out.push(r); } };
+    try{ add(document.querySelectorAll('#dashboardContent a,#dashboardContent button,#dashboardContent select,#dashboardContent input,#dashboardContent [role=button],#dashboardContent .ndash-panel-link')); }catch(_){}
+    try{ const host=document.querySelector('.nc-host'),sr=host&&host.shadowRoot;
+      if(sr)add(sr.querySelectorAll('a,button,select,input,[role=button],.arrow,[data-days]')); }catch(_){}
+    return out;
+  }
+  function sfHit(a,b){const p=6;return !(a.right<=b.left-p||a.left>=b.right+p||a.bottom<=b.top-p||a.top>=b.bottom+p);}
+  function sfClear(rect,ctrls){ for(const r of ctrls)if(sfHit(rect,r))return false; return true; }
+  function sfApply(next){ if(next===SF.pos)return; SF.pos=next; if(next)root.dataset.pos=next; else delete root.dataset.pos; }
+  function sfClearPos(){ SF.pos='';SF.desired='';SF.travel=0;SF.dir=0; try{delete root.dataset.pos;}catch(_){} }
+  function sfEvaluate(){
+    if(!sfOnDashboard()){ sfClearPos(); return; }
+    if(sfFrozen())return;
+    const want=SF.desired||'';
+    const R=sfRects(),ctrls=sfControls(R.top);
+    const rectFor=p=>p==='left'?R.left:p==='tab'?R.tab:R.center;
+    let final;
+    if(sfClear(rectFor(want),ctrls))final=want;             // first choice clears
+    else if(SF.pos&&sfClear(rectFor(SF.pos),ctrls))final=SF.pos; // else don't bounce off a clear current spot
+    else final=sfClear(R.tab,ctrls)?'tab':want;             // else hug the edge; if even that is blocked, honor intent
+    sfApply(final);
+  }
+  function sfScheduleSettle(){ clearTimeout(SF.settle); SF.settle=setTimeout(sfEvaluate,150); }
+  function sfOnScroll(){
+    if(SF.raf)return;
+    SF.raf=requestAnimationFrame(()=>{ SF.raf=0;
+      if(!sfOnDashboard())return;
+      const y=Math.max(0,(window.scrollY||document.documentElement.scrollTop||0));
+      const dy=y-SF.lastY;
+      if(Math.abs(dy)<3){ SF.lastY=y; sfScheduleSettle(); return; }  // ignore sub-pixel jitter
+      const nd=Math.sign(dy); if(nd!==SF.dir){SF.dir=nd;SF.travel=0;} // reset travel on reversal
+      SF.travel+=Math.abs(dy); SF.lastY=y;
+      if(y<=12){ SF.desired=''; sfEvaluate(); }                       // at the top: prefer center
+      else if(SF.dir>0&&SF.travel>=32){ SF.desired='left'; sfEvaluate(); }
+      else if(SF.dir<0&&SF.travel>=48){ SF.desired=''; sfEvaluate(); }
+      sfScheduleSettle();
+    });
+  }
+  function sfOnNav(p){ sfClearPos(); if(p==='account'){ SF.lastY=window.scrollY||0; setTimeout(sfEvaluate,60); } }
+  function installScrollFollow(){
+    if(SF.installed)return; SF.installed=true;          // no duplicate listeners on re-entry
+    SF.lastY=window.scrollY||0;
+    addEventListener('scroll',sfOnScroll,{passive:true});
+    addEventListener('resize',()=>{SF.travel=0;sfScheduleSettle();},{passive:true});
+    addEventListener('orientationchange',()=>{SF.travel=0;sfScheduleSettle();});
+    const logo=sfLogo();
+    if(logo)logo.addEventListener('pointerdown',()=>{SF.pressed=true;},{passive:true});
+    addEventListener('pointerup',()=>{SF.pressed=false;},{passive:true});
+    addEventListener('pointercancel',()=>{SF.pressed=false;},{passive:true});
+    addEventListener('touchstart',e=>{ const t=e.touches&&e.touches[0]; if(t)SF.touch={x:t.clientX,y:t.clientY}; },{passive:true});
+    addEventListener('touchmove',e=>{ const t=e.touches&&e.touches[0]; if(SF.touch&&t){ const dx=t.clientX-SF.touch.x,dy=t.clientY-SF.touch.y; if(Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy))SF.swiping=true; } },{passive:true});
+    addEventListener('touchend',()=>{ SF.touch=null; if(SF.swiping){SF.swiping=false;sfScheduleSettle();} },{passive:true});
+  }
+  // ===============================================================
+
   function bindSurface(el){
     let drag=null,ignore=false;
     el.addEventListener('pointerdown',e=>{
@@ -5197,6 +5298,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
       }
     });
 
+    installScrollFollow();
     setMode('compact');
   }
 
@@ -5208,6 +5310,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     window.setMobileNav=function(p){
       try{orig&&orig.apply(this,arguments);}catch(_){}
       try{ const i=NAV.findIndex(m=>m.id===p); if(i>=0) active=i; }catch(_){}
+      try{ sfOnNav(p); }catch(_){}   // scroll-follow: recenter PB on page switch (item 1)
     };
   }
 
