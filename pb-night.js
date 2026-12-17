@@ -356,6 +356,10 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
         const l=row.querySelector('.ndash-sum-l');
         if(l&&l.textContent.trim().toLowerCase()==='portfolio')row.style.display='none';
       });
+      // The hero's first control IS Scan Card, so the lower "Scan Card" panel
+      // just repeats it. Hide it (kept as fallback if mount bailed above). The
+      // separate vendor+ "Scan Product" panel is distinct and stays.
+      content.querySelectorAll('[data-panel-id="scan-cta"]').forEach(el=>{el.style.display='none';});
     }catch(_){}
     const promotions=content.querySelector('.nc-promos');
     if(promotions)promotions.hidden=!promotions.querySelector('div,section,article');
