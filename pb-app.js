@@ -18467,6 +18467,119 @@ function _loadAdmin(){
     function _inartUndo() { if (!_inart.undo || !_inart.undo.length) return; _inart.redo = _inart.redo || []; _inart.redo.push(_inartSnapshot()); _inartApplySnapshot(_inart.undo.pop()); }
     function _inartRedo() { if (!_inart.redo || !_inart.redo.length) return; _inart.undo = _inart.undo || []; _inart.undo.push(_inartSnapshot()); _inartApplySnapshot(_inart.redo.pop()); }
     function _inartResetCrop() { var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return; _inartPushUndo(); reg.scale = 1; reg.x = 0; reg.y = 0; _inartRenderStage(); _inartRenderBar(); }
+    // ── P3 image export: rasterize the designed page to a shareable PNG ──────
+    // Pure geometry (harnessed) + fail-safe image I/O. Mirrors _pbRegionBg: art
+    // is drawn over each region's bounding box (object-fit + zoom + pan) and
+    // clipped to the region's pockets, with seams bridged toward selected
+    // neighbours; cards fill the pockets the flow layout assigns them. Images are
+    // fetched to data URLs so the canvas never taints; any that fail are skipped.
+    // No text is drawn except an OPTIONAL PathBinder watermark — never a username
+    // or handle, so the export carries no PII.
+    var _INART_EXPORT = { CW: 490, CH: 684, G: 16 }; // hi-res, card aspect (245x342 x2)
+    function _inartExCell(i, cols, cw, ch, g) { var r = Math.floor(i / cols), c = i % cols; return { x: c * (cw + g), y: r * (ch + g), w: cw, h: ch }; }
+    function _inartExBBoxRect(bb, cw, ch, g) { return { x: bb.minC * (cw + g), y: bb.minR * (ch + g), w: bb.cols * cw + (bb.cols - 1) * g, h: bb.rows * ch + (bb.rows - 1) * g }; }
+    function _inartExFitRect(iw, ih, box, fit, scale, px, py) {
+      if (!iw || !ih) return { x: box.x, y: box.y, w: box.w, h: box.h };
+      var cover = Math.max(box.w / iw, box.h / ih), contain = Math.min(box.w / iw, box.h / ih);
+      var base = (fit === 'contain' ? contain : cover) * (scale || 1);
+      var w = iw * base, h = ih * base;
+      return { x: box.x + (box.w - w) / 2 + (px || 0) * box.w, y: box.y + (box.h - h) / 2 + (py || 0) * box.h, w: w, h: h };
+    }
+    function _inartExClipRects(reg, cols, cw, ch, g) {
+      var ps = reg.pockets || [], rects = [];
+      ps.forEach(function (p) {
+        var cell = _inartExCell(p, cols, cw, ch, g), c = p % cols;
+        var tE = ps.indexOf(p - cols) !== -1 ? g : 0, bE = ps.indexOf(p + cols) !== -1 ? g : 0;
+        var lE = (c > 0 && ps.indexOf(p - 1) !== -1) ? g : 0, rE = (c < cols - 1 && ps.indexOf(p + 1) !== -1) ? g : 0;
+        rects.push({ x: cell.x - lE, y: cell.y - tE, w: cell.w + lE + rE, h: cell.h + tE + bE });
+      });
+      return rects;
+    }
+    function _inartExLoad(url) {
+      return new Promise(function (resolve) {
+        if (!url) { resolve(null); return; }
+        fetch(url).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
+          if (!b) { resolve(null); return; }
+          var fr = new FileReader();
+          fr.onload = function () { var im = new Image(); im.onload = function () { resolve(im); }; im.onerror = function () { resolve(null); }; im.src = fr.result; };
+          fr.onerror = function () { resolve(null); };
+          fr.readAsDataURL(b);
+        }).catch(function () { resolve(null); });
+      });
+    }
+    function _inartExportCardsByPocket() {
+      // which card sits in each pocket on the current page (open/art pockets hold none)
+      var out = {};
+      try {
+        var b = binders.find(function (x) { return String(x.id) === String(currentBinderId); });
+        if (!b) return out;
+        var cols = _paState.cols || 3, view = _paState.view || '3x3', per = cols * cols;
+        var cards = collectionItems.filter(function (c) { return !c.sold_offline && String(c.binder_id) === String(currentBinderId); });
+        var base = _blanksByView(b, view), entry = _artEntry(b, view, _paState.page) || {};
+        var reserved = Array.isArray(entry.blanks) ? entry.blanks : [], draftArt = [];
+        _paState.regions.forEach(function (r) { (r.pockets || []).forEach(function (pk) { draftArt.push(pk); }); });
+        var curOpen = []; draftArt.concat(reserved).forEach(function (x) { if (curOpen.indexOf(x) === -1) curOpen.push(x); });
+        var bbp = Object.assign({}, base); bbp[(_paState.page || 1) - 1] = curOpen;
+        var layout = _pageFlowLayout(cards, per, bbp), pageArr = layout[(_paState.page || 1) - 1] || [];
+        for (var s = 0; s < pageArr.length; s++) { if (pageArr[s]) out[s] = pageArr[s]; }
+      } catch (_) { out = {}; }
+      return out;
+    }
+    async function _inartExportImage() {
+      try {
+        var watermark = false;
+        try { watermark = await pbConfirm('Add a small PathBinder watermark to the exported image?', { confirmText: 'With watermark', cancelText: 'No watermark' }); } catch (_) { watermark = false; }
+        showToast('Building image...');
+        var cols = _paState.cols || 3, E = _INART_EXPORT, cw = E.CW, ch = E.CH, g = E.G;
+        var W = cols * cw + (cols - 1) * g, H = cols * ch + (cols - 1) * g;
+        var cardByPocket = _inartExportCardsByPocket();
+        var urls = {};
+        if (_paState.bgUrl) urls[_paState.bgUrl] = 1;
+        _paState.regions.forEach(function (r) { if (r.bleed !== false && r.url) urls[r.url] = 1; });
+        Object.keys(cardByPocket).forEach(function (s) { var u = cardByPocket[s].image_url; if (u) urls[u] = 1; });
+        var urlList = Object.keys(urls), loaded = {};
+        var ims = await Promise.all(urlList.map(function (u) { return _inartExLoad(u); }));
+        urlList.forEach(function (u, i) { loaded[u] = ims[i]; });
+        var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = _paState.bg || '#0b0e14'; ctx.fillRect(0, 0, W, H);
+        if (_paState.bgUrl && loaded[_paState.bgUrl]) { var bi = loaded[_paState.bgUrl], bf = _inartExFitRect(bi.naturalWidth, bi.naturalHeight, { x: 0, y: 0, w: W, h: H }, 'cover', 1, 0, 0); ctx.drawImage(bi, bf.x, bf.y, bf.w, bf.h); }
+        _paState.regions.forEach(function (r) {
+          if (r.bleed === false || !r.url || !loaded[r.url]) return;
+          var im = loaded[r.url], box = _inartExBBoxRect(_regionBBox(r, cols), cw, ch, g);
+          var fit = _inartExFitRect(im.naturalWidth, im.naturalHeight, box, r.fit === 'contain' ? 'contain' : 'cover', r.scale || 1, r.x || 0, r.y || 0);
+          ctx.save(); ctx.beginPath();
+          _inartExClipRects(r, cols, cw, ch, g).forEach(function (rc) { ctx.rect(rc.x, rc.y, rc.w, rc.h); });
+          ctx.clip(); ctx.drawImage(im, fit.x, fit.y, fit.w, fit.h); ctx.restore();
+        });
+        Object.keys(cardByPocket).forEach(function (sk) {
+          var s = parseInt(sk, 10), card = cardByPocket[s], im = loaded[card.image_url], cell = _inartExCell(s, cols, cw, ch, g);
+          ctx.save(); ctx.beginPath(); ctx.rect(cell.x, cell.y, cell.w, cell.h); ctx.clip();
+          if (im) { var f = _inartExFitRect(im.naturalWidth, im.naturalHeight, cell, 'cover', 1, 0, 0); ctx.drawImage(im, f.x, f.y, f.w, f.h); }
+          else { ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(cell.x, cell.y, cell.w, cell.h); }
+          ctx.restore();
+        });
+        if (watermark) {
+          ctx.save();
+          ctx.font = '700 ' + Math.round(H * 0.018) + "px 'Space Mono', monospace";
+          ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+          var pad = Math.round(W * 0.015);
+          ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText('pathbinder.gg', W - pad + 2, H - pad + 2);
+          ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillText('pathbinder.gg', W - pad, H - pad);
+          ctx.restore();
+        }
+        var blob = await new Promise(function (res) { cv.toBlob(function (bb) { res(bb); }, 'image/png'); });
+        if (!blob) { showToast('Could not create the image — an image may have blocked export'); return; }
+        var fname = 'pathbinder-page-' + (_paState.page || 1) + '.png', file = null;
+        try { file = new File([blob], fname, { type: 'image/png' }); } catch (_) { file = null; }
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: 'My PathBinder page' }); showToast('Shared'); return; } catch (_) { /* user cancelled or unsupported — fall through to download */ }
+        }
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click();
+        setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) {} }, 2000);
+        showToast('Image saved');
+      } catch (e) { showToast('Export failed: ' + (e && e.message ? e.message : 'error')); }
+    }
     function _inartRenderBar() {
       var bar = document.getElementById('pbInartBar'); if (!bar) return;
       var canUndo = !!(_inart.undo && _inart.undo.length), canRedo = !!(_inart.redo && _inart.redo.length);
@@ -18506,6 +18619,7 @@ function _loadAdmin(){
         '</div>' +
         '<div class="pb-inart-actions">' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartToggleClean()" title="Hide the outlines and controls to preview the page (Esc to exit)">Preview</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartExportImage()" title="Save this page as a shareable image">Export image</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartUndo()" aria-label="Undo"' + (canUndo ? '' : ' disabled') + '>Undo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartRedo()" aria-label="Redo"' + (canRedo ? '' : ' disabled') + '>Redo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
