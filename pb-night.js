@@ -68,6 +68,13 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
 #plot{width:100%;height:130px;color:var(--mint)}#change,#page{font-size:12px}
 .stats{border-top:1px solid var(--border,#275050);margin-top:auto;padding-top:12px}
 .stats b{display:block;font-size:19px}
+/* clickable collection counts (item 2): native buttons, >=44px target, teal hover/press, visible focus; inactive until data loads */
+.nc-count{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:44px;padding:4px 6px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s,color .12s}
+.nc-count:hover:not(:disabled),.nc-count:hover:not(:disabled) small{color:var(--mint)}
+.nc-count:hover:not(:disabled){background:var(--border,#163b3b)}
+.nc-count:active:not(:disabled){background:#123b3d}
+.nc-count:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.nc-count:disabled{cursor:default}
 .stage{background:linear-gradient(#00161988,#03181999),var(--street) center 50%/cover;padding:9px;border-radius:8px;flex-wrap:nowrap}
 #board{display:grid;position:relative;grid-gap:4px;width:min(62%,165px);aspect-ratio:245/342;background-size:cover;background-position:center;overflow:hidden;touch-action:pan-y}
 #board>div{min-width:0;min-height:0}.slot{overflow:hidden;position:relative;font-size:10px;background:var(--surface,#042124);border-radius:4px;overflow-wrap:anywhere}
@@ -102,7 +109,7 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
 <div id="overview">
 <section><div class="row spread"><small>Collection value</small><div id="ranges"><button data-days="1">1D</button><button data-days="7">7D</button><button data-days="30">1M</button><button data-days="90">3M</button><button data-days="365">1Y</button><button data-days="100000">All</button></div></div>
 <strong id="value"></strong><div id="change"></div><div class="chartwrap"><svg viewBox="0 0 600 150" id="plot" role="img" aria-label="Portfolio value over time" preserveAspectRatio="none"></svg><small id="dates"></small></div>
-<div class="row spread stats"><div><small>Owned copies</small><b id="owned"></b></div><div><small>Ghost cards</small><b id="wish"></b></div><div><small>Listings</small><b id="listed"></b></div></div></section>
+<div class="row spread stats"><button type="button" class="nc-count" id="ownedBtn"><small>Owned copies</small><b id="owned"></b></button><button type="button" class="nc-count" id="wishBtn"><small>Ghost cards</small><b id="wish"></b></button><button type="button" class="nc-count" id="listedBtn"><small>Listings</small><b id="listed"></b></button></div></section>
 <section id="feature"><div class="row spread"><small>Featured binder</small><button id="pin">Pin page</button></div>
 <div class="row"><select id="books" aria-label="Binder"></select><select id="layout" aria-label="Page layout"><option value="3x3">3×3</option><option value="2x2">2×2</option><option value="1x1">1×1</option></select></div>
 <div class="row spread stage"><button id="prev" aria-label="Previous page">‹</button><div id="board"></div><button id="nextPage" aria-label="Next page">›</button></div>
@@ -126,6 +133,16 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
     $('owned').textContent=dataReady?totalCards.toLocaleString():'—';
     $('wish').textContent=dataReady?ghostCards.length:'—';
     $('listed').textContent=dataReady?activeSales:'—';
+    // Clickable counts (item 2): active only once data is ready, each opening the
+    // records behind the number. Owned/Ghost reuse the binder's is_ghost filter so
+    // the count and the list it opens always agree; Listings opens My Listings.
+    [['ownedBtn',()=>window.openBinderFiltered&&window.openBinderFiltered('owned')],
+     ['wishBtn', ()=>window.openBinderFiltered&&window.openBinderFiltered('ghost')],
+     ['listedBtn',()=>window.switchAccountTab&&window.switchAccountTab('myListings')]].forEach(([id,fn])=>{
+      const b=$(id); if(!b)return;
+      b.disabled=!dataReady; b.setAttribute('aria-disabled',String(!dataReady));
+      b.onclick=dataReady?fn:null;
+    });
     const muted=progress.muted||document.documentElement.classList.contains('no-frills');
     const lines=[['Moth','We came here for sleeves.','inspect','suspicious'],['Duffalo','Exactly. These cards need sleeves.','point','confused'],['Moth','One more card. Then we go home.','wave','wave']];
     let line=0;

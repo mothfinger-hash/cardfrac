@@ -1681,6 +1681,11 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .coll-btn-secondary:hover{border-color:var(--accent);color:var(--text)}
     .coll-section-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px}
     .coll-empty{text-align:center;padding:48px;color:var(--muted);font-size:.88rem;line-height:1.8}
+    /* Active card-kind filter chip (binder reached via a dashboard count / Ghost Fund shortcut) */
+    .binder-filter-chip{display:inline-flex;align-items:center;gap:8px;margin-bottom:12px;padding:5px 6px 5px 12px;border:1px solid var(--accent);border-radius:999px;background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;letter-spacing:.04em}
+    .binder-filter-chip button{min-height:28px;padding:3px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);color:var(--muted);font-family:inherit;font-size:.62rem;letter-spacing:.04em;cursor:pointer;transition:all .12s}
+    .binder-filter-chip button:hover{border-color:var(--accent);color:var(--accent)}
+    .binder-filter-chip button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     /* ATC Modal inputs */
     .atc-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
     .atc-input{width:100%;padding:8px 12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.82rem;outline:none;transition:border-color .15s}

@@ -8133,7 +8133,7 @@ function _loadAdmin(){
               <div class="ndash-panel-h">
                 <div class="ndash-panel-title">Ghost Card Fund</div>
                 <div style="display:flex;align-items:center;gap:6px">
-                  ${ghostCards.length>1?`<button class="ndash-panel-link" onclick="showPage('collection');setMobileNav('collection')">${ghostCards.length} CARDS</button>`:''}
+                  ${ghostCards.length>=1?`<button class="ndash-panel-link" onclick="openBinderFiltered('ghost')">${ghostCards.length} CARD${ghostCards.length===1?'':'S'}</button>`:''}
                   ${_dh}
                 </div>
               </div>
@@ -17879,6 +17879,11 @@ function _loadAdmin(){
     // ===== MULTI-BINDER SYSTEM =====
     let binders        = [];          // [{id, name, color, is_default}]
     let currentBinderId = null;       // null = "All Cards" / default view
+    // Dashboard count / Ghost-Fund shortcuts deep-link into the binder with a
+    // card-kind filter applied: 'all' | 'owned' (not ghost) | 'ghost' (wishlist).
+    // Sticky + clearable via the on-screen chip; reset when a specific binder is
+    // chosen. See openBinderFiltered() / clearBinderCardFilter().
+    let _binderCardFilter = 'all';
     let _editingBinderId = null;      // which binder is being edited in the modal
     let _editingAllCardsCover = false; // true when binderEditModal is in All-Cards cover-only mode
     const BINDER_COLORS = ['#FF8C14','#1D9E75','#534AB7','#993C1D','#E74C3C','#3498DB','#F39C12','#888780'];
@@ -17940,9 +17945,35 @@ function _loadAdmin(){
     function selectBinder(id) {
       currentBinderId = id;
       binderPage = 0;
+      _binderCardFilter = 'all';   // a deliberate binder pick is a fresh view
       renderBinderTabs();
       renderBinder();
     }
+
+    // Deep-link into the binder with a card-kind filter — shared by the dashboard
+    // Owned / Ghost counts and the Ghost Card Fund shortcut. Opens ALL binders,
+    // clears any list search, applies the filter, and starts on page one.
+    function openBinderFiltered(filter) {
+      _binderCardFilter = (filter === 'owned' || filter === 'ghost') ? filter : 'all';
+      currentBinderId = null;      // all binders
+      binderPage = 0;              // page one
+      try { const s = document.getElementById('binderListSearch'); if (s) s.value = ''; } catch (_) {}
+      showPage('collection'); setMobileNav('collection');
+      renderBinder();
+    }
+    function clearBinderCardFilter() {
+      _binderCardFilter = 'all';
+      binderPage = 0;
+      renderBinder();
+    }
+    // Active-filter chip for the binder summary (empty string when no filter).
+    function _binderFilterChip() {
+      if (_binderCardFilter === 'all') return '';
+      const label = _binderCardFilter === 'ghost' ? 'Wishlist only' : 'Owned only';
+      return `<div class="binder-filter-chip"><span>${label}</span><button type="button" onclick="clearBinderCardFilter()">Clear</button></div>`;
+    }
+    window.openBinderFiltered = openBinderFiltered;
+    window.clearBinderCardFilter = clearBinderCardFilter;
 
     // Tracks the last-rendered signature so we can skip the wholesale
     // innerHTML rewrite when nothing changed. updateAuthUI() calls
@@ -20021,6 +20052,12 @@ function _loadAdmin(){
         return true;
       });
 
+      // Card-kind filter from a dashboard count / Ghost-Fund shortcut. Uses the
+      // SAME is_ghost rule as the dashboard counts so a count and its binder
+      // destination always agree.
+      if (_binderCardFilter === 'owned') activeItems = activeItems.filter(c => !c.is_ghost);
+      else if (_binderCardFilter === 'ghost') activeItems = activeItems.filter(c => c.is_ghost);
+
       // All Cards: apply sort (never applies inside individual binders)
       if (isAllCards) {
         activeItems = applyAllCardsSort(activeItems);
@@ -20044,9 +20081,14 @@ function _loadAdmin(){
       if (isAllCards) { _acItems = [...activeItems]; }
 
       if (activeItems.length === 0) {
-        if (summary) summary.innerHTML = '';
+        if (summary) summary.innerHTML = _binderFilterChip();
         if (pagination) pagination.style.display = 'none';
-        content.innerHTML = `<div class="coll-empty">No cards yet.<br><button onclick="showPage('addCard');setMobileNav('addCard')" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">+ Add Your First Card</button></div>`;
+        const _clearBtn = `<button onclick="clearBinderCardFilter()" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">Clear filter</button>`;
+        content.innerHTML = _binderCardFilter === 'ghost'
+          ? `<div class="coll-empty">No wishlist cards here.<br>${_clearBtn}</div>`
+          : _binderCardFilter === 'owned'
+          ? `<div class="coll-empty">No owned cards here.<br>${_clearBtn}</div>`
+          : `<div class="coll-empty">No cards yet.<br><button onclick="showPage('addCard');setMobileNav('addCard')" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">+ Add Your First Card</button></div>`;
         return;
       }
 
@@ -20062,7 +20104,8 @@ function _loadAdmin(){
       const soldCount  = collectionItems.filter(c => c.sold_offline).length;
 
       // Collection tracking is unlimited + free now — no card-cap strip.
-      if (summary) summary.innerHTML = '';
+      // Surface the active card-kind filter (if any) with a one-tap Clear.
+      if (summary) summary.innerHTML = _binderFilterChip();
 
       // Paginate active items only (owned + ghost, no sold).
       // When a search query is active in list view, show ALL matching
