@@ -19103,7 +19103,7 @@ function _loadAdmin(){
             '<div style="flex:0 0 ' + (cols * 22) + 'px">' + _clShapePreviewHtml(shape, cols, row.bg || '', cols * 22) + '</div>' +
             '<div style="flex:1;min-width:0">' +
               '<div style="font-size:.78rem;color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(row.title || 'Untitled') + '</div>' +
-              '<div style="font-size:.6rem;color:var(--muted);margin-top:4px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">' + avImg + '<span>by ' + name + '</span><span>&middot; ' + (row.view || '') + '</span><span>&middot; applied ' + (row.apply_count || 0) + '&times;</span></div>' +
+              '<div style="font-size:.6rem;color:var(--muted);margin-top:4px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">' + avImg + '<span>by ' + name + '</span><span>&middot; ' + (row.view || '') + '</span><span>&middot; applied ' + (row.apply_count || 0) + '&times;</span><a href="#" onclick="_clReportLayout(\'' + row.id + '\');return false" title="Report this layout to moderators" style="color:var(--muted);text-decoration:underline">&middot; Report</a></div>' +
             '</div>' +
             action +
           '</div>';
@@ -19160,6 +19160,58 @@ function _loadAdmin(){
       showToast('Layout applied — drop your images into the pockets');
       // Fire-and-forget popularity bump (only now, after a real apply).
       try { sb.rpc('apply_community_layout', { p_id: id }).then(function () {}, function () {}); } catch (_) {}
+    }
+
+    // ── Community Layouts — report a gallery item (PR 4) ─────────────────────
+    // One report per (layout, reporter) server-side; 3 distinct reporters
+    // auto-hide an approved layout (→ 'flagged') into the admin queue. The
+    // report sheet layers ABOVE the gallery (its own overlay id) so reporting
+    // returns you to the gallery. Reason is optional (server caps at 300).
+    function _clCloseReport() { var ov = document.getElementById('clReportOverlay'); if (ov) ov.remove(); }
+    function _clReportLayout(id) {
+      if (!currentUser) { showToast('Sign in first'); return; }
+      _clCloseReport();
+      var ov = document.createElement('div');
+      ov.id = 'clReportOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10080;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto';
+      ov.innerHTML =
+        '<div style="background:var(--surface);border:2px solid var(--copper);box-shadow:4px 4px 0 var(--shadow);max-width:360px;width:100%;padding:22px;font-family:\'Space Mono\',\'Share Tech Mono\',monospace">' +
+          '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;letter-spacing:.14em;color:var(--copper);text-transform:uppercase;margin-bottom:6px">&#9888; Report layout</div>' +
+          '<div style="font-size:.7rem;color:var(--muted);line-height:1.5;margin-bottom:12px">Tell us what&rsquo;s wrong with this layout. A moderator will review it. Repeated reports hide it automatically.</div>' +
+          '<textarea id="clReportReason" maxlength="300" rows="3" placeholder="Reason (optional) — e.g. offensive, spam, broken" style="width:100%;padding:9px 11px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:.74rem;box-sizing:border-box;resize:vertical;margin-bottom:14px"></textarea>' +
+          '<div style="display:flex;gap:8px">' +
+            '<button type="button" onclick="_clCloseReport()" style="flex:1;padding:10px 14px;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:inherit;font-size:.72rem;cursor:pointer;letter-spacing:.06em">CANCEL</button>' +
+            '<button type="button" id="clReportBtn" onclick="_clSubmitReport(\'' + id + '\')" style="flex:1;padding:10px 14px;background:var(--copper);border:none;color:var(--surface);font-family:inherit;font-size:.72rem;font-weight:700;cursor:pointer;letter-spacing:.06em">REPORT</button>' +
+          '</div>' +
+        '</div>';
+      ov.addEventListener('click', function (e) { if (e.target === ov) _clCloseReport(); });
+      document.body.appendChild(ov);
+      var t = document.getElementById('clReportReason'); if (t) t.focus();
+    }
+    async function _clSubmitReport(id) {
+      if (_clBusy) return;
+      var el = document.getElementById('clReportReason');
+      var reason = ((el && el.value) || '').trim().slice(0, 300) || null;
+      _clBusy = true;
+      var btn = document.getElementById('clReportBtn'); if (btn) { btn.disabled = true; btn.textContent = 'SENDING...'; }
+      try {
+        var r = await sb.rpc('report_community_layout', { p_id: id, p_reason: reason });
+        if (r.error) {
+          if (_clSchemaMissing(r.error)) showToast("Community layouts aren't enabled yet — check back soon");
+          else showToast('Could not report: ' + (r.error.message || 'error'));
+          return;
+        }
+        _clCloseReport();
+        showToast('Reported — thanks, a moderator will review it');
+        // The report may have crossed the auto-hide threshold; refresh so a
+        // now-flagged layout drops out of the approved gallery.
+        try { if (document.getElementById('clBrowseList')) _clLoadBrowse(); } catch (_) {}
+      } catch (e) {
+        showToast('Could not report: ' + (e.message || 'error'));
+      } finally {
+        _clBusy = false;
+        var b2 = document.getElementById('clReportBtn'); if (b2) { b2.disabled = false; b2.textContent = 'REPORT'; }
+      }
     }
 
     // One Organize-view reorder row (extracted so the flat list and the

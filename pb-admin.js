@@ -358,6 +358,23 @@ function _pbInjectAdminMarkup(){
       </div>
     </div>
 
+    <!-- Community Layout Reports — user-shared binder-page layouts that crossed
+         the distinct-reporter auto-hide threshold (status='flagged', pulled
+         from the public gallery). Approve to restore (the RPC wipes the
+         reports) or Remove to take down. migration_community_layouts.sql req. -->
+    <div style="margin-top:24px;border:1px solid var(--copper);background:rgba(184,115,51,.04);padding:16px 18px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Community Layout Reports</div>
+        <button onclick="renderAdminLayoutModeration()" class="pb-panel-link" style="border-color:var(--copper);color:var(--copper);font-size:.62rem">Refresh</button>
+      </div>
+      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:14px;line-height:1.6">
+        Shared binder layouts auto-hidden after 3 distinct reporters (status <code>flagged</code>). Approve to restore to the public gallery (clears its reports) or Remove to take it down. <code>migration_community_layouts.sql</code> required.
+      </div>
+      <div id="adminLayoutModQueue" style="display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:.6rem;color:var(--muted)">Click Refresh to load.</div>
+      </div>
+    </div>
+
     <!-- Image Review Queue — listings flagged via the FLAG IMG button
          on each marketplace card. Sorted oldest-flag-first so the
          backlog clears in order. -->
@@ -632,6 +649,11 @@ function _pbInjectAdminMarkup(){
       // No-op when the migration isn't applied (renders a hint).
       if (typeof renderAdminContributionQueue === 'function') {
         renderAdminContributionQueue();
+      }
+      // Community Layout moderation (flagged shared layouts). No-op /
+      // migration hint when migration_community_layouts.sql isn't applied.
+      if (typeof renderAdminLayoutModeration === 'function') {
+        renderAdminLayoutModeration();
       }
       // Admin moderation panels — disputes, user search, suspended listings.
       loadAdminDisputes();
@@ -1262,6 +1284,88 @@ function _pbInjectAdminMarkup(){
       }
     }
     window.adminRejectContribution = adminRejectContribution;
+
+    // ─── Community Layout Reports (moderation queue) ───────────────────────
+    // Flagged shared layouts (auto-hidden at 3 distinct reporters). Approve to
+    // restore to the gallery (moderate_community_layout wipes the reports) or
+    // Remove to take it down. Tries to embed the per-report reasons
+    // (community_layout_reports is admin-readable); falls back to the count-only
+    // query if the embed relationship can't be resolved, so the queue still
+    // works. Reuses pb-app.js's global _clShapePreviewHtml for the thumbnail.
+    async function renderAdminLayoutModeration() {
+      const container = document.getElementById('adminLayoutModQueue');
+      if (!container || !currentUser?.is_admin) return;
+      container.innerHTML = '<div style="font-size:.6rem;color:var(--muted)">Loading…</div>';
+      const cols = 'id,title,view,cols,shape,bg,status,report_count,created_at';
+      let res = await sb.from('community_layouts')
+        .select(cols + ',community_layout_reports(reason,created_at)')
+        .eq('status', 'flagged')
+        .order('report_count', { ascending: false })
+        .order('created_at', { ascending: true })
+        .limit(50);
+      if (res.error && /relationship|community_layout_reports|embed/i.test(String(res.error.message || ''))) {
+        // Embed unsupported — fall back to the base row (report_count only).
+        res = await sb.from('community_layouts')
+          .select(cols)
+          .eq('status', 'flagged')
+          .order('report_count', { ascending: false })
+          .order('created_at', { ascending: true })
+          .limit(50);
+      }
+      if (res.error) {
+        const msg = String(res.error.message || '');
+        if (/does not exist|schema cache|could not find/i.test(msg)) {
+          container.innerHTML = '<div style="font-size:.6rem;color:var(--red)">Apply <code>migration_community_layouts.sql</code> in Supabase before using this queue.</div>';
+        } else {
+          container.innerHTML = '<div style="font-size:.6rem;color:var(--red)">Error: ' + _escHtml(msg) + '</div>';
+        }
+        return;
+      }
+      const rows = res.data || [];
+      if (!rows.length) {
+        container.innerHTML = '<div style="font-size:.6rem;color:var(--muted)">Queue empty — no flagged layouts.</div>';
+        return;
+      }
+      container.innerHTML = rows.map(function (r) {
+        const c = r.cols || 3;
+        const shape = (r.shape && r.shape.regions) ? r.shape : { regions: [] };
+        const preview = (typeof _clShapePreviewHtml === 'function') ? _clShapePreviewHtml(shape, c, r.bg || '', c * 30) : '';
+        const reports = Array.isArray(r.community_layout_reports) ? r.community_layout_reports : [];
+        const reasons = reports.filter(function (x) { return x && x.reason; })
+          .map(function (x) { return '<div style="margin-top:3px">&middot; <em>' + _escHtml(x.reason) + '</em></div>'; }).join('');
+        return ''
+        + '<div style="display:flex;gap:12px;padding:12px;border:1px solid var(--copper);background:rgba(184,115,51,.05);border-radius:4px">'
+        +   '<div style="flex-shrink:0;width:' + (c * 30) + 'px">' + preview + '</div>'
+        +   '<div style="flex:1;min-width:0">'
+        +     '<div style="font-size:.78rem;color:var(--text);font-weight:700;margin-bottom:3px">' + _escHtml(r.title || '(untitled)') + '</div>'
+        +     '<div style="font-size:.58rem;color:var(--muted);margin-bottom:8px;line-height:1.5">'
+        +       '<div><span style="color:var(--copper)">Size</span> ' + _escHtml(r.view || '') + '</div>'
+        +       '<div><span style="color:var(--copper)">Reports</span> ' + (r.report_count || 0) + ' distinct</div>'
+        +       (reasons ? '<div style="margin-top:4px;color:var(--text)"><span style="color:var(--copper)">Reasons</span>' + reasons + '</div>' : '')
+        +     '</div>'
+        +     '<div style="display:flex;gap:6px">'
+        +       '<button onclick="adminModerateLayout(\'' + _escJsAttr(r.id) + '\',\'approved\')" style="padding:7px 14px;border:1px solid var(--accent);background:var(--accent);color:var(--text-on-accent);font-family:\'Space Mono\',monospace;font-size:.62rem;font-weight:700;cursor:pointer;letter-spacing:.06em">APPROVE (RESTORE)</button>'
+        +       '<button onclick="adminModerateLayout(\'' + _escJsAttr(r.id) + '\',\'removed\')" style="padding:7px 14px;border:1px solid rgba(255,80,80,.5);background:transparent;color:rgba(255,100,100,.85);font-family:\'Space Mono\',monospace;font-size:.62rem;cursor:pointer;letter-spacing:.06em">REMOVE</button>'
+        +     '</div>'
+        +   '</div>'
+        + '</div>';
+      }).join('');
+    }
+    window.renderAdminLayoutModeration = renderAdminLayoutModeration;
+
+    async function adminModerateLayout(id, status) {
+      if (!currentUser?.is_admin) return;
+      if (status === 'removed' && !confirm('Remove this layout from PathBinder?\n\nIt will no longer be browsable or applicable by anyone.')) return;
+      try {
+        const r = await sb.rpc('moderate_community_layout', { p_id: id, p_status: status });
+        if (r && r.error) { showToast('Moderation failed: ' + r.error.message); return; }
+        showToast(status === 'approved' ? 'Restored to the gallery' : 'Layout removed');
+        renderAdminLayoutModeration();
+      } catch (e) {
+        showToast('Moderation failed: ' + (e.message || 'unknown'));
+      }
+    }
+    window.adminModerateLayout = adminModerateLayout;
 
     async function adminClearUserCollection(userId, label, count) {
       if (!currentUser?.is_admin) return;
