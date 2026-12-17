@@ -37,9 +37,13 @@
     observer.observe(area,{subtree:true,childList:true,attributes:true,characterData:true,attributeFilter:['class','style','hidden']});
     refresh();
   }
-  function mount({content,totalValue,totalCards,ghostCards,activeSales,snapshots}) {
+  function mount({content,totalValue,totalCards,ghostCards,activeSales,snapshots,ready,failed}) {
     if (!currentUser || !content.querySelector('.ndash-ribbon-wrap')) return;
     const uid = currentUser.id;
+    // Collection readiness (item 2): callers before this change omit `ready`,
+    // so treat undefined as ready. Until the first load settles we show
+    // placeholders, never a $0 flash; a hard load failure shows a retry.
+    const dataReady = ready!==false && !failed;
     const key = 'pb_night_v3_'+uid;
     const get = k=>{try{return localStorage.getItem(key+k)}catch{return null}};
     const put = (k,v)=>{try{localStorage.setItem(key+k,v)}catch{}};
@@ -75,7 +79,7 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
 @keyframes rain{to{background-position:0 71px}}
 :host(.paused) *,:host(.offscreen) *,:host(.offscreen) #weather:before,:host(.offscreen) #weather:after{animation-play-state:paused!important}
 :host(.paused) #weather{display:none}
-@media(max-width:850px){#overview{grid-template-columns:1fr;gap:12px}section{padding:12px}.actions{position:absolute;bottom:12px;left:12px;right:12px;flex-wrap:nowrap}.actions button{flex:1;padding:10px 1px;font-size:11px}#plot{height:100px}}
+@media(max-width:850px){#overview{grid-template-columns:1fr;gap:12px}section{padding:12px}.actions{position:absolute;bottom:12px;left:12px;right:12px;flex-wrap:nowrap}.actions button{flex:1;padding:10px 1px;font-size:11px}#plot{height:100px}#overview .stats{order:1}#overview .chartwrap{order:2}}
 .hero{height:277px;padding:24px 30px;background:#031b1e}.hero:before{display:none}.scene,#sky,#weather{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.scene{z-index:-1;overflow:hidden}.scene:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#041719 1%,#041719fa 24%,#04171900 65%),linear-gradient(0deg,#04171994,transparent 30%)}#sky{background:var(--street) right 50%/76% auto no-repeat;image-rendering:pixelated;filter:brightness(1.22)}.morning #sky{filter:brightness(1.42) saturate(.9)}.dusk #sky{filter:sepia(.42) saturate(1.65)}.train{position:absolute;top:31%;width:28%;height:10px;background:repeating-linear-gradient(90deg,#f5b27d 0 7px,#163638 7px 11px,#ffd8a4 11px 16px,#102e32 16px 22px);border-block:2px solid #11555b;box-shadow:0 3px #041819;animation:cross 17s linear infinite;opacity:.8;left:110%}@keyframes cross{0%,36%{left:110%}72%,100%{left:14%}}
 .identity{position:relative;z-index:1;width:355px}#passport{display:flex;align-items:center;gap:16px;color:var(--text,#effff7);text-align:left;background:none;border:0;padding:0}#passport small,#place{color:var(--peach);letter-spacing:1.3px;font:bold 11px monospace}.handle{display:block;font-size:39px;line-height:1.14;letter-spacing:-1.6px;font-weight:850}.rank,.progress{color:var(--mint);font:700 12px monospace}.portrait{display:grid;place-items:center;width:86px;aspect-ratio:1;background:linear-gradient(135deg,#188981,#133038 63%,#835a39);border:2px solid #70dbbd;box-shadow:inset 0 0 0 4px #052025;clip-path:polygon(9% 0,91% 0,100% 9%,100% 91%,91% 100%,9% 100%,0 91%,0 9%)}.portrait img{width:96%;image-rendering:pixelated}#passport:hover .portrait{border-color:#ffb579}.progress{margin:17px 0;color:#bad3cf;font-size:11px;max-width:329px}.track{height:8px;background:#20393d;margin-top:6px;mask-image:repeating-linear-gradient(to right,black 0 8px,transparent 8px 10px)}#bar{width:74%;height:100%;background:linear-gradient(90deg,#209d93,#8affe1);transition:width .4s}.actions{margin:0}#place{position:absolute;top:12px;right:15px;display:flex;align-items:center;gap:12px;background:#021414cb;padding:3px 4px 3px 10px}#clock{color:var(--text,#fff)}#motion{font:13px monospace;padding:4px 7px;background:#0a2829}#duo{position:absolute;bottom:52px;right:7%;display:flex;align-items:end;justify-content:center;width:36%;height:67%;background:none;border:none;padding:0;filter:drop-shadow(0 7px 3px #001416aa)}#duo img{height:98%;max-width:54%;object-fit:contain;object-position:bottom;image-rendering:pixelated;animation:idle 2.7s steps(2) infinite}#duo img+img{animation-delay:-1.35s;height:86%;margin-left:-7%}@keyframes idle{0%,100%{translate:0 0}50%{translate:0 -4px}}#speech{position:absolute;bottom:13px;right:2%;width:46%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#041819ef;text-align:left;border:1px solid #70bda7;color:var(--text,#fff);font:600 13px/1.4 monospace;box-shadow:inset 0 0 0 3px #112d30,0 3px #031012}#speech b,.chev{color:var(--peach)}.chev{font-size:17px}#passcard{display:block;width:100%;margin:16px 0;border:1px solid #508c80;border-radius:8px}.paused *{animation-play-state:paused!important;transition:none!important}.paused #weather{display:none}
 @media(max-width:850px){.hero{height:257px;padding:16px;align-items:start}.identity{width:100%;position:static}.scene:after{background:linear-gradient(90deg,#041719f7,#041719be 29%,transparent 75%),linear-gradient(0deg,#031518 0 19%,transparent 66%)}#sky{background-size:cover;background-position:center 47%}#passport{gap:8px;flex-wrap:wrap;max-width:49%}.portrait{width:54px}.handle{font-size:28px}#passport small{font-size:9px;letter-spacing:.3px}.rank{font-size:10px}.progress{width:41%;margin:12px 0;font-size:10px}#place{top:12px;right:9px;font-size:9px;gap:6px;letter-spacing:0}#duo{height:48%;width:49%;right:2%;bottom:112px}#speech{bottom:61px;left:12px;right:12px;width:calc(100% - 24px);font-size:12px;padding:6px 10px;min-height:44px}.actions{bottom:12px}.hero .identity{width:100%}}
@@ -97,7 +101,7 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
 </div>
 <div id="overview">
 <section><div class="row spread"><small>Collection value</small><div id="ranges"><button data-days="1">1D</button><button data-days="7">7D</button><button data-days="30">1M</button><button data-days="90">3M</button><button data-days="365">1Y</button><button data-days="100000">All</button></div></div>
-<strong id="value"></strong><div id="change"></div><div><svg viewBox="0 0 600 150" id="plot" role="img" aria-label="Portfolio value over time" preserveAspectRatio="none"></svg><small id="dates"></small></div>
+<strong id="value"></strong><div id="change"></div><div class="chartwrap"><svg viewBox="0 0 600 150" id="plot" role="img" aria-label="Portfolio value over time" preserveAspectRatio="none"></svg><small id="dates"></small></div>
 <div class="row spread stats"><div><small>Owned copies</small><b id="owned"></b></div><div><small>Ghost cards</small><b id="wish"></b></div><div><small>Listings</small><b id="listed"></b></div></div></section>
 <section id="feature"><div class="row spread"><small>Featured binder</small><button id="pin">Pin page</button></div>
 <div class="row"><select id="books" aria-label="Binder"></select><select id="layout" aria-label="Page layout"><option value="3x3">3×3</option><option value="2x2">2×2</option><option value="1x1">1×1</option></select></div>
@@ -119,9 +123,9 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
     $('next').textContent='LV '+(progress.level+1);
     $('bar').style.width=100*progress.intoLevel/progress.perLevel+'%';
     $('xp').textContent=progress.intoLevel+' / '+progress.perLevel+' XP';
-    $('owned').textContent=totalCards.toLocaleString();
-    $('wish').textContent=ghostCards.length;
-    $('listed').textContent=activeSales;
+    $('owned').textContent=dataReady?totalCards.toLocaleString():'—';
+    $('wish').textContent=dataReady?ghostCards.length:'—';
+    $('listed').textContent=dataReady?activeSales:'—';
     const muted=progress.muted||document.documentElement.classList.contains('no-frills');
     const lines=[['Moth','We came here for sleeves.','inspect','suspicious'],['Duffalo','Exactly. These cards need sleeves.','point','confused'],['Moth','One more card. Then we go home.','wave','wave']];
     let line=0;
@@ -171,10 +175,17 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
         if(avatar.naturalWidth)g.drawImage(avatar,46,110,269,269);
         write(user,337,190,64,'#effff7',498);
         write($('dna').textContent,337,250,34,'#73ffce',498);
-        write('LV '+progress.level+'   /   '+progress.xp+' XP',337,315,26);
-        write(totalCards.toLocaleString()+' CARDS',337,370,26);
-        badges.forEach((badge,i)=>write(badge.name,54+i*275,480,27,'#ffbf81',245));
-        if(!badges.length)write('COLLECTION IN PROGRESS',54,480,24,'#ffbf81');
+        write('LV '+progress.level+'   /   '+progress.xp+' XP',337,317,31,'#eafff7',498);
+        write(totalCards.toLocaleString()+' CARDS',337,372,28,'#cdeee3',498);
+        // Badges: single row when names fit; two wider rows when any name is
+        // long, so long names keep their size instead of being squeezed into a
+        // narrow cell. Applies to both the on-screen card and the exported PNG.
+        if(badges.length){
+          g.font='bold 28px monospace';
+          const wide=badges.some(b=>g.measureText(b.name).width>240);
+          if(!wide)badges.forEach((b,i)=>write(b.name,54+i*275,486,28,'#ffce94',250));
+          else badges.forEach((b,i)=>write(b.name,i===2?54:54+(i%2)*416,i<2?470:512,26,'#ffce94',i===2?812:400));
+        }else write('COLLECTION IN PROGRESS',54,486,24,'#ffbf81');
       }
       $('city').onload=$('avatar').onload=draw;
       $('city').src='/pb-night.webp';
@@ -190,14 +201,14 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
     $('closePass').onclick=()=>$('pass').close();
     $('badges').onclick=()=>{$('pass').close();switchAccountTab('badges')};
     // Snapshot data is daily. Show actual endpoints and never interpolate missing history.
-    $('value').textContent=money(totalValue);
+    $('value').textContent=failed?'Unavailable':(dataReady?money(totalValue):'—');
     const today=new Date().toISOString().slice(0,10);
     const points=new Map();
-    if(hasPriceTracking()) for(const row of snapshots||[]){
+    if(dataReady&&hasPriceTracking()) for(const row of snapshots||[]){
       const date=row.snapshot_date,amount=Number(row.total_value);
       if(row.total_value!=null&&Number.isFinite(amount)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<today)points.set(date,amount);
     }
-    points.set(today,totalValue);
+    if(dataReady)points.set(today,totalValue); // add today's point only once the value is confirmed
     function chart(days){
       const start=Date.parse(today)-days*86400000;
       const data=[...points].filter(([d])=>Date.parse(d)>=start).sort(([a],[b])=>a.localeCompare(b));
@@ -219,8 +230,19 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
       $('plot').innerHTML='<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="M'+xy.join(' L')+' L600 150H0Z" fill="url(#fade)"/><polyline points="'+xy.join(' ')+'" stroke="currentColor" stroke-width="3" fill="none"/>';
     }
     root.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>chart(Number(b.dataset.days)));
-    $('ranges').hidden=!hasPriceTracking();
-    chart(30);
+    if(failed){
+      // Load error (online, no cache): surface a retry, never a $0 balance.
+      const c=$('change');c.textContent='Couldn’t load your collection. ';c.style.color='var(--red)';
+      const retry=document.createElement('button');retry.textContent='Retry';retry.className='primary';retry.style.cssText='margin-left:8px;padding:3px 10px;font-size:11px';
+      retry.onclick=()=>{try{const p=(typeof loadCollection==='function')?loadCollection():null;if(p&&p.then)p.then(()=>{try{renderDashboard()}catch(_){}},()=>{try{renderDashboard()}catch(_){}});else if(typeof renderDashboard==='function')renderDashboard();}catch(_){}};
+      c.appendChild(retry);$('plot').setAttribute('hidden','');$('dates').textContent='';$('ranges').hidden=true;
+    }else if(!dataReady){
+      // Still loading: reserve the space, no chart, no $0 flash.
+      $('change').textContent='';$('plot').setAttribute('hidden','');$('dates').textContent='';$('ranges').hidden=true;
+    }else{
+      $('ranges').hidden=!hasPriceTracking();
+      chart(30);
+    }
     const groups=new Map();
     for(const c of collectionItems){
       if(c.sold_offline||c.binder_id==null)continue;
@@ -307,6 +329,17 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
     ring.before(host);
     ring.hidden=true;
     ring.style.display='none';
+    // Dedup: the hero already shows collection value + the portfolio chart, so
+    // the light-DOM "Portfolio Value" chart panel and the Value Summary
+    // "Portfolio" row below repeat the same figure. Suppress them only now that
+    // the hero has rendered — if mount had bailed earlier they stay as fallback.
+    try{
+      content.querySelectorAll('[data-panel-id="portfolio"]').forEach(el=>{el.style.display='none';});
+      content.querySelectorAll('[data-panel-id="value-summary"] .ndash-sum-row').forEach(row=>{
+        const l=row.querySelector('.ndash-sum-l');
+        if(l&&l.textContent.trim().toLowerCase()==='portfolio')row.style.display='none';
+      });
+    }catch(_){}
     const promotions=content.querySelector('.nc-promos');
     if(promotions)promotions.hidden=!promotions.querySelector('div,section,article');
     const body=content.querySelector('.ndash-wrap');

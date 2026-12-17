@@ -8194,7 +8194,7 @@ function _loadAdmin(){
       </div><!-- /ndash-wrap -->`;
       // Restore saved layout order, then wire drag-and-drop + resize
       try {
-        window.PBNight?.mount({content,totalValue,totalCards,ghostCards,activeSales,snapshots});
+        window.PBNight?.mount({content,totalValue,totalCards,ghostCards,activeSales,snapshots,ready:(typeof _initialUserDataLoaded==='undefined'||_initialUserDataLoaded),failed:(typeof _dashCollectionLoadFailed!=='undefined'&&_dashCollectionLoadFailed)});
       } catch (err) { console.warn('Night City dashboard unavailable',err); }
       loadDashOrder();
       initDashDrag();
@@ -17359,6 +17359,7 @@ function _loadAdmin(){
       }
       _pbRegisterOfflineSync();
       if (!collResult.error && collResult.data) {
+        _dashCollectionLoadFailed = false; // fresh successful load
         // Attach price history log to each item
         const histMap = {};
         if (!histResult.error && histResult.data) {
@@ -17394,15 +17395,20 @@ function _loadAdmin(){
       } else {
         // Online fetch failed (e.g. no signal at a show) — fall back to the
         // last collection we cached locally so the binder + POS still work.
+        let _recovered = false;
         try {
           const cached = await _loadCachedCollection();
           if (cached && cached.items && cached.items.length) {
             collectionItems = cached.items;
+            _recovered = true;
           }
           // Show the offline banner whenever we're actually offline, even if
           // the cache is empty, so the state is never silent.
           if (!navigator.onLine) _setOfflineBanner(true, cached ? cached.syncedAt : null);
         } catch(_) {}
+        // Hard failure the dashboard should surface: online fetch errored and
+        // no cache to fall back on. Distinct from a genuinely empty collection.
+        _dashCollectionLoadFailed = !!(collResult && collResult.error) && !_recovered && navigator.onLine;
       }
     }
 
@@ -35539,6 +35545,11 @@ function _loadAdmin(){
     // flash during the async hydration window. Reset to false on
     // sign-out alongside _userDataLoadedFor.
     let _initialUserDataLoaded = false;
+    // True only when the collection fetch hard-failed online with no cache to
+    // fall back on — i.e. a genuine load error, NOT an empty collection. The
+    // Night City dashboard reads it to show "Couldn't load" + Retry instead of
+    // a misleading $0 balance. Offline is handled separately (cache + banner).
+    let _dashCollectionLoadFailed = false;
     async function loadUserDataOnce() {
       if (!currentUser) return;
       if (_userDataLoadedFor === currentUser.id) return;

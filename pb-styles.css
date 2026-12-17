@@ -349,8 +349,12 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       }
     }
 
-    .account-tabs{display:flex;gap:6px;margin-bottom:20px}
-    .account-tab{padding:7px 14px;border-radius:0;border:2px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-size:.6rem;font-weight:400;transition:all .1s;letter-spacing:.04em}
+    .account-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+    .account-tab{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:30px;padding:7px 14px;border-radius:0;border:2px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-size:.6rem;font-weight:400;transition:all .1s;letter-spacing:.04em}
+    .account-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    /* Orders/notification count: small copper badge that stays on the tab's line (was an unstyled span that wrapped beneath the label on desktop). */
+    .account-tab .badge-count{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--copper);color:var(--surface);font-size:.5rem;font-weight:700;line-height:1;flex-shrink:0}
+    .account-tab.active .badge-count{background:var(--surface);color:var(--copper)}
     /* Sales source filter chips (inside the unified Sales tab) */
     .sales-chip{padding:5px 12px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.66rem;letter-spacing:.06em;cursor:pointer;border-radius:4px;transition:all .12s;display:inline-flex;align-items:center;gap:6px}
     .sales-chip:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
