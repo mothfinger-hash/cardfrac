@@ -434,18 +434,42 @@ function _loadAdmin(){
       const fullyReady = cs.chargesEnabled && cs.payoutsEnabled && cs.detailsSubmitted;
 
       if (!cs.accountId) {
-        // State 1
+        // State 1 — no Connect account yet. Copy must stay honest about
+        // VISIBILITY: a seller's ACTIVE listings are already buyer-visible
+        // (marketplace browse has no seller-connect filter; the create gate
+        // only requires charges-enabled for non-admins, and admins list
+        // first-party). So connecting Stripe is about PAYOUTS reaching the
+        // seller's bank — NOT about making listings "go live". Never tell a
+        // seller who already has live listings that they go live on connect.
+        var _mineActive = 0;
+        try {
+          _mineActive = (listings || []).filter(function (l) {
+            var mine = l && (l.seller_id === currentUser.id || l.sellerId === currentUser.id);
+            return mine && (l.status === 'active' || l.status === 'available');
+          }).length;
+        } catch (_) {}
+        var _s1Head, _s1Body;
+        if (_mineActive > 0) {
+          _s1Head = 'CONNECT STRIPE FOR PAYOUTS';
+          _s1Body = 'Your ' + _mineActive + ' listing' + (_mineActive === 1 ? ' is' : 's are')
+                  + ' live and buyers can purchase ' + (_mineActive === 1 ? 'it' : 'them')
+                  + ' now. Connect a Stripe Express account so your sale proceeds pay out to your bank &mdash; payouts currently require a US bank account (more countries coming soon).';
+        } else {
+          _s1Head = 'CONNECT STRIPE TO START SELLING';
+          _s1Body = 'Connect a Stripe Express account so your sale proceeds pay out to your bank &mdash; payouts currently require a US bank account (more countries coming soon).'
+                  + (currentUser && currentUser.is_admin ? '' : ' Your listings go live as soon as it&rsquo;s connected.');
+        }
         return ''
           + '<div style="padding:12px 16px;background:var(--surface2);border:1px solid var(--copper-dim);border-left:3px solid var(--copper);margin-bottom:12px;font-family:\'Space Mono\',monospace">'
           +   '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
           +     '<div>'
-          +       '<div style="font-size:.78rem;color:var(--copper);font-weight:700;letter-spacing:.04em;margin-bottom:4px">CONNECT STRIPE TO START SELLING</div>'
+          +       '<div style="font-size:.78rem;color:var(--copper);font-weight:700;letter-spacing:.04em;margin-bottom:4px">' + _s1Head + '</div>'
           +       '<div style="font-size:.7rem;color:var(--muted);line-height:1.5">'
-          +         'Sellers need a Stripe Express account so sale proceeds route straight to your bank. Payouts currently require a US bank account (more countries coming soon). Your listings go live once this is connected.'
+          +         _s1Body
           +       '</div>'
           +     '</div>'
           +     '<button onclick="startStripeConnectOnboarding()" style="padding:9px 18px;background:var(--copper);color:var(--surface);border:none;font-family:\'Space Mono\',monospace;font-size:.75rem;font-weight:700;letter-spacing:.04em;cursor:pointer;white-space:nowrap">'
-          +       'Connect Stripe &rarr;'
+          +       (_mineActive > 0 ? 'Set Up Payouts &rarr;' : 'Connect Stripe &rarr;')
           +     '</button>'
           +   '</div>'
           + '</div>';
@@ -7778,6 +7802,11 @@ function _loadAdmin(){
                        && myListingItems.length === 0
                        && orders.length === 0
                        && _bindersLen === 0;
+      // Readiness signals (shared with the hero from item 2) so lower widgets
+      // can show placeholders while loading and a Retry on failure, instead of
+      // flashing an empty "No cards yet" state mid-load.
+      const _dashReady  = (typeof _initialUserDataLoaded === 'undefined' || _initialUserDataLoaded);
+      const _dashFailed = (typeof _dashCollectionLoadFailed !== 'undefined' && _dashCollectionLoadFailed);
       if (_isBrandNew) {
         const firstName = (currentUser && (currentUser.name || currentUser.username) || '').split(' ')[0];
         const greeting  = firstName ? ('Welcome to PathBinder, ' + firstName + '.') : 'Welcome to PathBinder.';
@@ -7911,7 +7940,10 @@ function _loadAdmin(){
                       </div>
                     </div>`;
                   }).join('')}
-                </div>` : `<div style="text-align:center;padding:32px;color:var(--muted);font-size:.8rem">No cards yet — add your first card to get started</div>`}
+                </div>`
+                : !_dashReady ? `<div class="ndash-card-grid" aria-busy="true">${Array.from({length:4}).map(()=>`<div class="ndash-tcard"><div class="ndash-tcard-art ndash-tcard-art-ph" style="opacity:.45"></div></div>`).join('')}</div>`
+                : _dashFailed ? `<div style="text-align:center;padding:28px;color:var(--muted);font-size:.8rem">Couldn&rsquo;t load your cards. <button class="ndash-panel-link" onclick="loadCollection().then(renderDashboard)">Retry</button></div>`
+                : `<div style="text-align:center;padding:32px;color:var(--muted);font-size:.8rem">No cards yet — add your first card to get started</div>`}
               </div>
             </div>
 
