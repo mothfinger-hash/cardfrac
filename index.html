@@ -620,6 +620,19 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
        cost of synchronous load is ~50ms of parse blocking, which
        is vastly cheaper than the original 1.8 MB inline bundle. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+#accountPage .nc-menu {display:none}
+#accountPage .nc-promos {color:var(--text);padding:12px 14px;margin:12px 0;background:var(--surface);border:1px solid var(--border);border-radius:8px}
+#accountPage .nc-promos summary {cursor:pointer;color:var(--accent);font-size:.8rem}
+#accountPage .nc-host {min-width:0;margin-bottom:16px}
+@media(max-width:760px){
+  #accountPage .account-tabs:has(.nc-menu) > button.account-tab {display:none!important}
+  #accountPage .account-tabs .nc-menu {display:block;width:100%;font:inherit;font-size:14px;color:var(--text);background:var(--surface);border:1px solid var(--border);padding:10px;border-radius:6px}
+  #accountPage .nc-host {padding-bottom:4px}
+  #accountPage #dashboardContent {padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+}
+</style>
+  <script defer src="/pb-night.js"></script>
   <script defer src="/pb-app.js"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
