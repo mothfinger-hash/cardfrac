@@ -97,10 +97,13 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
 #passport{min-width:0}.hero #passport>span:last-child{min-width:0}.hero .actions{flex-wrap:nowrap}
 @media(max-width:850px){.handle{max-width:140px}.hero .actions button{font-size:11px}.identity{position:static}}
 @media(max-width:524px){.hero{height:290px}#place{font-size:8px}#speech{font-size:11px}#passport{max-width:48%}}
+button.progress{appearance:none;-webkit-appearance:none;background:none;border:0;padding:0;text-align:left;cursor:pointer;display:block}
+button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.slot.tappable{cursor:pointer}
 </style><div class=hero>
 <div class=scene aria-hidden=true><div id=sky></div><div class=train></div><div id=weather></div></div>
 <div class=identity><button id=passport aria-label="Open collector passport"><span class=portrait><img id=avatar src="/sprites/moth-wave.webp" alt=""></span><span><small>COLLECTOR PASSPORT</small><span class=handle></span><span class=rank><span id=dna>Collector</span> &nbsp; · &nbsp; LV <span id=level></span></span></span></button>
-<div class=progress><div class="row spread"><span id=xp></span><span id=next></span></div><div class=track><div id=bar></div></div></div>
+<button id=xpbtn type=button class=progress aria-label="Open badges and progression"><div class="row spread"><span id=xp></span><span id=next></span></div><div class=track><div id=bar></div></div></button>
 <div class="row actions"><button class=primary data-go="Scan card">Scan card</button><button data-go="Add card">Add card</button><button data-go="My binder">My binder</button></div></div>
 <button id=duo aria-label="Talk to Moth and Duffalo"><img id=duff src="/pb-pull.webp" alt="Duffalo"><img id=moth src="/sprites/moth-suspicious.webp" alt="Moth"></button>
 <div id=place><span>NIGHT CITY</span> <time id=clock></time><button id=motion aria-label="Pause animation">Pause</button></div>
@@ -215,6 +218,9 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
       };
     }
     $('passport').onclick=passport;
+    // XP/progress bar opens Badges + progression (the passport portrait/name
+    // stay linked to the passport dialog above — they are a separate button).
+    { const _xpb=$('xpbtn'); if(_xpb) _xpb.onclick=()=>{try{switchAccountTab('badges')}catch(_){}}; }
     $('closePass').onclick=()=>$('pass').close();
     $('badges').onclick=()=>{$('pass').close();switchAccountTab('badges')};
     // Snapshot data is daily. Show actual endpoints and never interpolate missing history.
@@ -273,7 +279,7 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
     const match=choices.find(b=>String(b.id)===pin?.id);
     let selected=match||choices.find(b=>Object.keys(b.page_art||{}).length)||choices[0];
     let index=match?Number(pin.index)||0:0,view=match&&['1x1','2x2','3x3'].includes(pin.view)?pin.view:'3x3';
-    let pages,count,cols;
+    let pages,count,cols,swiping=false;
     function safeUrl(raw){
       if(!raw)return '';
       try{const u=new URL(raw,location.origin);return (u.protocol==='https:'||u.origin===location.origin)?u.href:''}catch{return ''}
@@ -299,6 +305,18 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
         if(safeUrl(card.card_image_url)){
           const img=new Image();img.alt=slot.textContent;img.src=safeUrl(card.card_image_url);
           slot.replaceChildren(img);
+        }
+        if(card.id!=null){
+          const cid=card.id;
+          slot.classList.add('tappable');
+          slot.setAttribute('role','button');
+          slot.tabIndex=0;
+          slot.setAttribute('aria-label',(card.card_name||'Card')+' details');
+          // Tap opens the card's detail; a horizontal swipe (which flips the
+          // page) sets `swiping` so the synthesized click is ignored. View Page
+          // (#open) still navigates to the exact binder/layout/page.
+          slot.onclick=()=>{if(swiping)return;try{openBinderCardDetail(cid)}catch(_){}};
+          slot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();try{openBinderCardDetail(cid)}catch(_){}}};
         }
         board.append(slot);
       }
@@ -334,7 +352,7 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
       board.ontouchend=e=>{
         if(!start)return;
         const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;
-        if(Math.abs(dx)>Math.max(50,Math.abs(dy)))$(dx<0?'nextPage':'prev').click();
+        if(Math.abs(dx)>Math.max(50,Math.abs(dy))){swiping=true;setTimeout(()=>{swiping=false;},350);$(dx<0?'nextPage':'prev').click();}
         start=null;
       };
       build();
