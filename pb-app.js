@@ -7915,7 +7915,7 @@ function _loadAdmin(){
               <div class="ndash-panel-h">
                 <div class="ndash-panel-title">
                   <div class="ndash-panel-title-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
-                  My Binder
+                  Most Valuable Cards
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
                   <button class="ndash-panel-link" onclick="showPage('addCard');setMobileNav('addCard')">+ ADD</button>
@@ -8085,7 +8085,7 @@ function _loadAdmin(){
                 </div>
               </div>
               <div class="ndash-panel-body" style="display:grid;gap:7px">
-                <div class="ndash-sum-row"><div class="ndash-sum-l">Listings</div><div class="ndash-sum-r">${activeSales}</div></div>
+                <!-- Listings count removed (smoke-test 5): it duplicated the hero Listings tile with no distinct info. Preview / Copy Link / + List Card stay — those are the storefront's distinct actions. -->
                 ${totalEarned>0?`<div class="ndash-sum-row"><div class="ndash-sum-l">Earned</div><div class="ndash-sum-r" style="color:var(--accent)">$${totalEarned.toFixed(2)}</div></div>`:''}
                 ${awaitingShip>0?`<div class="ndash-sum-row"><div class="ndash-sum-l">To Ship</div><div class="ndash-sum-r" style="color:var(--yellow,#FFDD44)">${awaitingShip} order${awaitingShip>1?'s':''}</div></div>`:''}
                 <div style="display:flex;gap:6px;margin-top:4px">
