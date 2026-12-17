@@ -18514,6 +18514,119 @@ function _loadAdmin(){
       _inart.tpl = false; // close the picker after applying
       _inartRenderStage(); _inartRenderBar();
     }
+    // ── P3 image export: rasterize the designed page to a shareable PNG ──────
+    // Pure geometry (harnessed) + fail-safe image I/O. Mirrors _pbRegionBg: art
+    // is drawn over each region's bounding box (object-fit + zoom + pan) and
+    // clipped to the region's pockets, with seams bridged toward selected
+    // neighbours; cards fill the pockets the flow layout assigns them. Images are
+    // fetched to data URLs so the canvas never taints; any that fail are skipped.
+    // No text is drawn except an OPTIONAL PathBinder watermark — never a username
+    // or handle, so the export carries no PII.
+    var _INART_EXPORT = { CW: 490, CH: 684, G: 16 }; // hi-res, card aspect (245x342 x2)
+    function _inartExCell(i, cols, cw, ch, g) { var r = Math.floor(i / cols), c = i % cols; return { x: c * (cw + g), y: r * (ch + g), w: cw, h: ch }; }
+    function _inartExBBoxRect(bb, cw, ch, g) { return { x: bb.minC * (cw + g), y: bb.minR * (ch + g), w: bb.cols * cw + (bb.cols - 1) * g, h: bb.rows * ch + (bb.rows - 1) * g }; }
+    function _inartExFitRect(iw, ih, box, fit, scale, px, py) {
+      if (!iw || !ih) return { x: box.x, y: box.y, w: box.w, h: box.h };
+      var cover = Math.max(box.w / iw, box.h / ih), contain = Math.min(box.w / iw, box.h / ih);
+      var base = (fit === 'contain' ? contain : cover) * (scale || 1);
+      var w = iw * base, h = ih * base;
+      return { x: box.x + (box.w - w) / 2 + (px || 0) * box.w, y: box.y + (box.h - h) / 2 + (py || 0) * box.h, w: w, h: h };
+    }
+    function _inartExClipRects(reg, cols, cw, ch, g) {
+      var ps = reg.pockets || [], rects = [];
+      ps.forEach(function (p) {
+        var cell = _inartExCell(p, cols, cw, ch, g), c = p % cols;
+        var tE = ps.indexOf(p - cols) !== -1 ? g : 0, bE = ps.indexOf(p + cols) !== -1 ? g : 0;
+        var lE = (c > 0 && ps.indexOf(p - 1) !== -1) ? g : 0, rE = (c < cols - 1 && ps.indexOf(p + 1) !== -1) ? g : 0;
+        rects.push({ x: cell.x - lE, y: cell.y - tE, w: cell.w + lE + rE, h: cell.h + tE + bE });
+      });
+      return rects;
+    }
+    function _inartExLoad(url) {
+      return new Promise(function (resolve) {
+        if (!url) { resolve(null); return; }
+        fetch(url).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
+          if (!b) { resolve(null); return; }
+          var fr = new FileReader();
+          fr.onload = function () { var im = new Image(); im.onload = function () { resolve(im); }; im.onerror = function () { resolve(null); }; im.src = fr.result; };
+          fr.onerror = function () { resolve(null); };
+          fr.readAsDataURL(b);
+        }).catch(function () { resolve(null); });
+      });
+    }
+    function _inartExportCardsByPocket() {
+      // which card sits in each pocket on the current page (open/art pockets hold none)
+      var out = {};
+      try {
+        var b = binders.find(function (x) { return String(x.id) === String(currentBinderId); });
+        if (!b) return out;
+        var cols = _paState.cols || 3, view = _paState.view || '3x3', per = cols * cols;
+        var cards = collectionItems.filter(function (c) { return !c.sold_offline && String(c.binder_id) === String(currentBinderId); });
+        var base = _blanksByView(b, view), entry = _artEntry(b, view, _paState.page) || {};
+        var reserved = Array.isArray(entry.blanks) ? entry.blanks : [], draftArt = [];
+        _paState.regions.forEach(function (r) { (r.pockets || []).forEach(function (pk) { draftArt.push(pk); }); });
+        var curOpen = []; draftArt.concat(reserved).forEach(function (x) { if (curOpen.indexOf(x) === -1) curOpen.push(x); });
+        var bbp = Object.assign({}, base); bbp[(_paState.page || 1) - 1] = curOpen;
+        var layout = _pageFlowLayout(cards, per, bbp), pageArr = layout[(_paState.page || 1) - 1] || [];
+        for (var s = 0; s < pageArr.length; s++) { if (pageArr[s]) out[s] = pageArr[s]; }
+      } catch (_) { out = {}; }
+      return out;
+    }
+    async function _inartExportImage() {
+      try {
+        var watermark = false;
+        try { watermark = await pbConfirm('Add a small PathBinder watermark to the exported image?', { confirmText: 'With watermark', cancelText: 'No watermark' }); } catch (_) { watermark = false; }
+        showToast('Building image...');
+        var cols = _paState.cols || 3, E = _INART_EXPORT, cw = E.CW, ch = E.CH, g = E.G;
+        var W = cols * cw + (cols - 1) * g, H = cols * ch + (cols - 1) * g;
+        var cardByPocket = _inartExportCardsByPocket();
+        var urls = {};
+        if (_paState.bgUrl) urls[_paState.bgUrl] = 1;
+        _paState.regions.forEach(function (r) { if (r.bleed !== false && r.url) urls[r.url] = 1; });
+        Object.keys(cardByPocket).forEach(function (s) { var u = cardByPocket[s].image_url; if (u) urls[u] = 1; });
+        var urlList = Object.keys(urls), loaded = {};
+        var ims = await Promise.all(urlList.map(function (u) { return _inartExLoad(u); }));
+        urlList.forEach(function (u, i) { loaded[u] = ims[i]; });
+        var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = _paState.bg || '#0b0e14'; ctx.fillRect(0, 0, W, H);
+        if (_paState.bgUrl && loaded[_paState.bgUrl]) { var bi = loaded[_paState.bgUrl], bf = _inartExFitRect(bi.naturalWidth, bi.naturalHeight, { x: 0, y: 0, w: W, h: H }, 'cover', 1, 0, 0); ctx.drawImage(bi, bf.x, bf.y, bf.w, bf.h); }
+        _paState.regions.forEach(function (r) {
+          if (r.bleed === false || !r.url || !loaded[r.url]) return;
+          var im = loaded[r.url], box = _inartExBBoxRect(_regionBBox(r, cols), cw, ch, g);
+          var fit = _inartExFitRect(im.naturalWidth, im.naturalHeight, box, r.fit === 'contain' ? 'contain' : 'cover', r.scale || 1, r.x || 0, r.y || 0);
+          ctx.save(); ctx.beginPath();
+          _inartExClipRects(r, cols, cw, ch, g).forEach(function (rc) { ctx.rect(rc.x, rc.y, rc.w, rc.h); });
+          ctx.clip(); ctx.drawImage(im, fit.x, fit.y, fit.w, fit.h); ctx.restore();
+        });
+        Object.keys(cardByPocket).forEach(function (sk) {
+          var s = parseInt(sk, 10), card = cardByPocket[s], im = loaded[card.image_url], cell = _inartExCell(s, cols, cw, ch, g);
+          ctx.save(); ctx.beginPath(); ctx.rect(cell.x, cell.y, cell.w, cell.h); ctx.clip();
+          if (im) { var f = _inartExFitRect(im.naturalWidth, im.naturalHeight, cell, 'cover', 1, 0, 0); ctx.drawImage(im, f.x, f.y, f.w, f.h); }
+          else { ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(cell.x, cell.y, cell.w, cell.h); }
+          ctx.restore();
+        });
+        if (watermark) {
+          ctx.save();
+          ctx.font = '700 ' + Math.round(H * 0.018) + "px 'Space Mono', monospace";
+          ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+          var pad = Math.round(W * 0.015);
+          ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText('pathbinder.gg', W - pad + 2, H - pad + 2);
+          ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillText('pathbinder.gg', W - pad, H - pad);
+          ctx.restore();
+        }
+        var blob = await new Promise(function (res) { cv.toBlob(function (bb) { res(bb); }, 'image/png'); });
+        if (!blob) { showToast('Could not create the image — an image may have blocked export'); return; }
+        var fname = 'pathbinder-page-' + (_paState.page || 1) + '.png', file = null;
+        try { file = new File([blob], fname, { type: 'image/png' }); } catch (_) { file = null; }
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: 'My PathBinder page' }); showToast('Shared'); return; } catch (_) { /* user cancelled or unsupported — fall through to download */ }
+        }
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click();
+        setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) {} }, 2000);
+        showToast('Image saved');
+      } catch (e) { showToast('Export failed: ' + (e && e.message ? e.message : 'error')); }
+    }
     function _inartRenderBar() {
       var bar = document.getElementById('pbInartBar'); if (!bar) return;
       var canUndo = !!(_inart.undo && _inart.undo.length), canRedo = !!(_inart.redo && _inart.redo.length);
@@ -18561,6 +18674,9 @@ function _loadAdmin(){
         '<div class="pb-inart-actions">' +
           '<button type="button" class="pb-inart-btn ghost' + (_inart.tpl ? ' done' : '') + '" onclick="_inartToggleTemplates()" title="Apply a starter layout to this page">Layouts</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartToggleClean()" title="Hide the outlines and controls to preview the page (Esc to exit)">Preview</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartExportImage()" title="Save this page as a shareable image">Export image</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartShareLayout()" title="Share this page layout to the community gallery (structure only — your images and cards are never shared)">Share layout</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartBrowseLayouts()" title="Browse layouts other collectors shared and apply one to this page">Browse layouts</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartUndo()" aria-label="Undo"' + (canUndo ? '' : ' disabled') + '>Undo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartRedo()" aria-label="Redo"' + (canRedo ? '' : ' disabled') + '>Redo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
@@ -18718,6 +18834,387 @@ function _loadAdmin(){
       var ov = document.getElementById('pbInartOverlay'); if (ov) ov.remove();
       window.removeEventListener('resize', _inartSyncRect);
       window.removeEventListener('scroll', _inartSyncRect, true);
+    }
+
+    // ── Community Layouts — publish + manage (Michi Method P3, feature #3) ────
+    // Share the STRUCTURE of the page you are designing (pocket grouping + bleed
+    // /fit + background colour) to the community gallery. Never the uploaded art
+    // images or your actual cards — "structure only" per the design decision.
+    // Writes go through the SECURITY DEFINER publish_community_layout() RPC,
+    // which re-validates the shape and re-checks the ≥10-card gate server-side;
+    // the client gating below is only for UX. (Browse/apply = PR 3; report +
+    // admin moderation = PR 4.) Migration: migration_community_layouts.sql.
+    var _clPending = null, _clBusy = false;
+
+    // The RPCs/tables are absent until the owner runs the migration. Detect that
+    // and show a soft message instead of a raw PostgREST error.
+    function _clSchemaMissing(err) {
+      var m = (((err && (err.message || err.hint || err.details)) || '') + ' ' + ((err && err.code) || '')).toLowerCase();
+      return /does not exist|schema cache|could not find the function|pgrst202|42883|42p01/.test(m);
+    }
+    // Mirror the server's bg sanitiser so a preview never trusts an arbitrary
+    // string in a style attribute (defence in depth — the server already clamps).
+    function _clSafeColor(c) {
+      c = String(c || '').trim();
+      return /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,%\s]+\)|var\(--[a-z0-9-]+\)|[a-z]{3,20})$/.test(c) ? c : '';
+    }
+    // Build {regions:[{pockets,bleed,fit}]} from the live editor state — exactly
+    // the shape community_layout_shape_valid() accepts: integer pockets in
+    // [0,cols²), disjoint across regions, non-empty. Strips url/scale/x/y/blobs.
+    function _clShapeFromState() {
+      var cols = (_paState && _paState.cols) || 3, max = cols * cols, seen = {}, regions = [];
+      ((_paState && _paState.regions) || []).forEach(function (r) {
+        var clean = [];
+        (r.pockets || []).forEach(function (p) {
+          var n = Number(p);
+          if (!isFinite(n) || n !== Math.trunc(n)) return;
+          if (n < 0 || n >= max) return;
+          if (seen[n]) return;
+          seen[n] = 1; clean.push(n);
+        });
+        if (clean.length) {
+          clean.sort(function (a, b) { return a - b; });
+          regions.push({ pockets: clean, bleed: r.bleed !== false, fit: r.fit === 'contain' ? 'contain' : 'cover' });
+        }
+      });
+      return { regions: regions };
+    }
+    // Small visual of a layout: a cols×cols grid, each pocket tinted by the
+    // region that owns it. Used in the share sheet and the My Layouts list.
+    function _clShapePreviewHtml(shape, cols, bg, maxPx) {
+      cols = cols || 3;
+      var mp = maxPx || (cols * 38);
+      var owner = {};
+      ((shape && shape.regions) || []).forEach(function (r, ri) { (r.pockets || []).forEach(function (p) { owner[p] = ri; }); });
+      var cells = '';
+      for (var i = 0; i < cols * cols; i++) {
+        var has = Object.prototype.hasOwnProperty.call(owner, i);
+        var col = has ? (_PA_COLORS[owner[i] % _PA_COLORS.length]) : null;
+        var cbg = col ? ('rgba(' + col + ',.55)') : 'var(--surface2)';
+        var bd = col ? ('rgb(' + col + ')') : 'var(--border)';
+        cells += '<div style="aspect-ratio:245/342;border:1px solid ' + bd + ';background:' + cbg + ';border-radius:2px"></div>';
+      }
+      var safeBg = _clSafeColor(bg);
+      var frame = safeBg ? ('background:' + safeBg + ';padding:7px;border-radius:7px') : 'padding:0';
+      var gap = mp < cols * 24 ? 1 : 3;
+      return '<div style="' + frame + '"><div style="display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:' + gap + 'px;max-width:' + mp + 'px;margin:0 auto">' + cells + '</div></div>';
+    }
+
+    function _clClose() { var ov = document.getElementById('clOverlay'); if (ov) ov.remove(); _clPending = null; }
+
+    // Entry from the editor bar's "Share layout" button.
+    function _inartShareLayout() {
+      if (!currentUser) { showToast('Sign in first'); return; }
+      var shape = _clShapeFromState();
+      if (!shape.regions.length) { showToast('Tap some pockets to lay out at least one image area before sharing'); return; }
+      if (_ownedCardCount() < 10) { showToast('Add 10 cards to your collection to share layouts with the community'); return; }
+      openShareLayoutModal({ shape: shape, view: (_paState && _paState.view) || '3x3', cols: (_paState && _paState.cols) || 3, bg: (_paState && _paState.bg) || '' });
+    }
+
+    function openShareLayoutModal(opts) {
+      opts = opts || {};
+      _clClose();
+      var cols = opts.cols || 3, view = opts.view || '3x3', shape = opts.shape || { regions: [] }, bg = opts.bg || '';
+      var areaCount = (shape.regions || []).length;
+      _clPending = { view: view, shape: shape };
+      var ov = document.createElement('div');
+      ov.id = 'clOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10070;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto';
+      ov.innerHTML =
+        '<div style="background:var(--surface);border:2px solid var(--copper);box-shadow:4px 4px 0 var(--shadow);max-width:400px;width:100%;padding:22px;font-family:\'Space Mono\',\'Share Tech Mono\',monospace">' +
+          '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;letter-spacing:.14em;color:var(--copper);text-transform:uppercase;margin-bottom:6px">&#9672; Share layout</div>' +
+          '<div style="font-size:.7rem;color:var(--muted);line-height:1.5;margin-bottom:14px">Shares this page&rsquo;s <strong style="color:var(--text)">structure only</strong> &mdash; the pocket arrangement, fill/fit and background colour. Your uploaded images and your actual cards are never shared.</div>' +
+          _clShapePreviewHtml(shape, cols, bg) +
+          '<div style="font-size:.62rem;color:var(--muted);text-align:center;margin:8px 0 14px">' + view + ' &middot; ' + areaCount + ' image area' + (areaCount === 1 ? '' : 's') + '</div>' +
+          '<label for="clTitle" style="display:block;font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Title</label>' +
+          '<input id="clTitle" type="text" maxlength="60" placeholder="e.g. Top banner + 6 singles" style="width:100%;padding:9px 11px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:.8rem;box-sizing:border-box;margin-bottom:16px">' +
+          '<div style="display:flex;gap:8px">' +
+            '<button type="button" onclick="_clClose()" style="flex:1;padding:10px 14px;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:inherit;font-size:.72rem;cursor:pointer;letter-spacing:.06em">CANCEL</button>' +
+            '<button type="button" id="clPublishBtn" onclick="_clSubmitPublish()" style="flex:1;padding:10px 14px;background:var(--copper);border:none;color:var(--surface);font-family:inherit;font-size:.72rem;font-weight:700;cursor:pointer;letter-spacing:.06em">PUBLISH</button>' +
+          '</div>' +
+          '<div style="text-align:center;margin-top:14px"><a href="#" onclick="openMyLayoutsModal();return false" style="color:var(--accent);font-size:.68rem;text-decoration:none">My shared layouts &rarr;</a></div>' +
+        '</div>';
+      ov.addEventListener('click', function (e) { if (e.target === ov) _clClose(); });
+      document.body.appendChild(ov);
+      var t = document.getElementById('clTitle'); if (t) t.focus();
+    }
+
+    async function _clSubmitPublish() {
+      if (_clBusy) return;
+      var titleEl = document.getElementById('clTitle');
+      var title = ((titleEl && titleEl.value) || '').trim();
+      if (!title) { showToast('Give your layout a title'); if (titleEl) titleEl.focus(); return; }
+      if (!_clPending || !_clPending.shape || !_clPending.shape.regions.length) { showToast('Nothing to share'); return; }
+      _clBusy = true;
+      var btn = document.getElementById('clPublishBtn'); if (btn) { btn.disabled = true; btn.textContent = 'PUBLISHING...'; }
+      try {
+        var r = await sb.rpc('publish_community_layout', {
+          p_title: title,
+          p_view: _clPending.view,
+          p_shape: _clPending.shape,
+          p_bg: _clSafeColor((_paState && _paState.bg) || '') || null
+        });
+        if (r.error) {
+          if (_clSchemaMissing(r.error)) showToast("Community layouts aren't enabled yet — check back soon");
+          else showToast('Could not share: ' + (r.error.message || 'error'));
+          return;
+        }
+        _clClose();
+        showToast('Layout shared to the community');
+      } catch (e) {
+        showToast('Could not share: ' + (e.message || 'error'));
+      } finally {
+        _clBusy = false;
+        var b2 = document.getElementById('clPublishBtn'); if (b2) { b2.disabled = false; b2.textContent = 'PUBLISH'; }
+      }
+    }
+
+    // My shared layouts — manage (RLS lets a creator read + delete their own
+    // rows at any status). Reachable from the share sheet; PR 3's gallery will
+    // also link here.
+    async function openMyLayoutsModal() {
+      if (!currentUser) { showToast('Sign in first'); return; }
+      _clClose();
+      var ov = document.createElement('div');
+      ov.id = 'clOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10070;display:flex;align-items:flex-start;justify-content:center;padding:28px 16px;overflow:auto';
+      ov.innerHTML =
+        '<div style="background:var(--surface);border:2px solid var(--copper);box-shadow:4px 4px 0 var(--shadow);max-width:460px;width:100%;padding:22px;font-family:\'Space Mono\',\'Share Tech Mono\',monospace">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
+            '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;letter-spacing:.14em;color:var(--copper);text-transform:uppercase">&#9672; My shared layouts</div>' +
+            '<button type="button" onclick="_clClose()" aria-label="Close" style="background:none;border:none;color:var(--muted);font-size:1.2rem;line-height:1;cursor:pointer">&times;</button>' +
+          '</div>' +
+          '<div id="clMineList" style="font-size:.75rem;color:var(--muted)">Loading&hellip;</div>' +
+        '</div>';
+      ov.addEventListener('click', function (e) { if (e.target === ov) _clClose(); });
+      document.body.appendChild(ov);
+      try {
+        var r = await sb.from('community_layouts')
+          .select('id,title,view,cols,shape,bg,status,apply_count,report_count,created_at')
+          .eq('creator_id', currentUser.id)
+          .order('created_at', { ascending: false });
+        var el = document.getElementById('clMineList');
+        if (!el) return;
+        if (r.error) {
+          el.textContent = _clSchemaMissing(r.error) ? "Community layouts aren't enabled yet." : ('Could not load: ' + (r.error.message || 'error'));
+          return;
+        }
+        _clRenderMyLayouts(r.data || []);
+      } catch (e) {
+        var el2 = document.getElementById('clMineList'); if (el2) el2.textContent = 'Could not load your layouts.';
+      }
+    }
+
+    function _clRenderMyLayouts(rows) {
+      var el = document.getElementById('clMineList'); if (!el) return;
+      if (!rows.length) {
+        el.innerHTML = '<div style="padding:12px 0;line-height:1.5">You haven&rsquo;t shared any layouts yet. Design a page, then tap <strong style="color:var(--text)">Share layout</strong> in the editor.</div>';
+        return;
+      }
+      var pill = function (st) {
+        var map = { approved: ['Live', 'var(--green)'], flagged: ['Under review', 'var(--yellow)'], pending: ['Pending', 'var(--muted)'], rejected: ['Rejected', 'var(--red)'], removed: ['Removed', 'var(--red)'] };
+        var m = map[st] || [String(st || ''), 'var(--muted)'];
+        return '<span style="font-size:.54rem;letter-spacing:.08em;text-transform:uppercase;border:1px solid ' + m[1] + ';color:' + m[1] + ';padding:2px 6px;border-radius:3px">' + m[0] + '</span>';
+      };
+      var html = '';
+      rows.forEach(function (row) {
+        var cols = row.cols || 3;
+        var shape = (row.shape && row.shape.regions) ? row.shape : { regions: [] };
+        html +=
+          '<div style="display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--border)">' +
+            '<div style="flex:0 0 ' + (cols * 18) + 'px">' + _clShapePreviewHtml(shape, cols, row.bg || '', cols * 18) + '</div>' +
+            '<div style="flex:1;min-width:0">' +
+              '<div style="font-size:.78rem;color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(row.title || 'Untitled') + '</div>' +
+              '<div style="font-size:.62rem;color:var(--muted);margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + (row.view || '') + ' &middot; applied ' + (row.apply_count || 0) + '&times; ' + pill(row.status) + '</div>' +
+              (row.status === 'flagged' ? '<div style="font-size:.6rem;color:var(--yellow);margin-top:4px">Hidden from the gallery pending review.</div>' : '') +
+              ((row.status === 'removed' || row.status === 'rejected') ? '<div style="font-size:.6rem;color:var(--red);margin-top:4px">Taken down by a moderator.</div>' : '') +
+            '</div>' +
+            '<button type="button" onclick="_clDeleteLayout(\'' + row.id + '\')" title="Delete this layout" style="flex:0 0 auto;background:none;border:1px solid var(--red);color:var(--red);font-family:inherit;font-size:.6rem;padding:5px 9px;border-radius:4px;cursor:pointer;letter-spacing:.05em">Delete</button>' +
+          '</div>';
+      });
+      el.innerHTML = html;
+    }
+
+    async function _clDeleteLayout(id) {
+      var ok = false;
+      try { ok = await pbConfirm('Delete this shared layout? Collectors will no longer be able to find or apply it.', { confirmText: 'Delete', cancelText: 'Keep', danger: true }); }
+      catch (_) { ok = false; }
+      if (!ok) return;
+      try {
+        var r = await sb.from('community_layouts').delete().eq('id', id);
+        if (r.error) { showToast('Could not delete: ' + (r.error.message || 'error')); return; }
+        showToast('Layout deleted');
+        openMyLayoutsModal();
+      } catch (e) { showToast('Could not delete'); }
+    }
+
+    // ── Community Layouts — browse + apply gallery (PR 3) ────────────────────
+    // Discover layouts other collectors shared and apply one to the page you
+    // are editing, in a tap. Reads via the anon-safe browse_community_layouts()
+    // RPC (public_profiles_display attribution). Apply loads the cached shape
+    // straight into _paState (the browse row already carries it) — carrying your
+    // placed images across by order, crop reset, one undo step — then bumps
+    // apply_count via apply_community_layout() ONLY after a real apply, so a
+    // cancelled "drop images" prompt never inflates the count.
+    var _clBrowseState = { cols: null, sort: 'popular', rows: [] };
+
+    // Only ever let an https URL into an <img src> (avatars live on Supabase
+    // storage over https) — keeps a user-set avatar_url from smuggling a
+    // javascript:/data: scheme or breaking the attribute.
+    function _clSafeUrl(u) { u = String(u || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : ''; }
+
+    function _inartBrowseLayouts() {
+      if (!currentUser) { showToast('Sign in first'); return; }
+      openCommunityLayoutsModal({ cols: (_paState && _paState.cols) || 3 });
+    }
+
+    function openCommunityLayoutsModal(opts) {
+      opts = opts || {};
+      if (!currentUser) { showToast('Sign in first'); return; }
+      _clClose();
+      var editorCols = (_inart && _inart.active && _paState) ? (_paState.cols || 3) : null;
+      _clBrowseState = { cols: (opts.cols != null ? Number(opts.cols) : editorCols), sort: 'popular', rows: [] };
+      var ov = document.createElement('div');
+      ov.id = 'clOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10070;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto';
+      ov.innerHTML =
+        '<div style="background:var(--surface);border:2px solid var(--copper);box-shadow:4px 4px 0 var(--shadow);max-width:480px;width:100%;padding:20px;font-family:\'Space Mono\',\'Share Tech Mono\',monospace">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
+            '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;letter-spacing:.14em;color:var(--copper);text-transform:uppercase">&#9672; Community layouts</div>' +
+            '<button type="button" onclick="_clClose()" aria-label="Close" style="background:none;border:none;color:var(--muted);font-size:1.2rem;line-height:1;cursor:pointer">&times;</button>' +
+          '</div>' +
+          '<div id="clBrowseControls" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:8px"></div>' +
+          '<div id="clBrowseList" style="font-size:.75rem;color:var(--muted);min-height:60px"></div>' +
+          '<div style="text-align:center;margin-top:12px"><a href="#" onclick="openMyLayoutsModal();return false" style="color:var(--accent);font-size:.68rem;text-decoration:none">My shared layouts &rarr;</a></div>' +
+        '</div>';
+      ov.addEventListener('click', function (e) { if (e.target === ov) _clClose(); });
+      document.body.appendChild(ov);
+      _clRenderBrowseControls();
+      _clLoadBrowse();
+    }
+
+    function _clRenderBrowseControls() {
+      var el = document.getElementById('clBrowseControls'); if (!el) return;
+      var editorCols = (_inart && _inart.active && _paState) ? (_paState.cols || 3) : null;
+      var seg = function (label, active, onclick) {
+        return '<button type="button" onclick="' + onclick + '" style="padding:4px 9px;border:1px solid ' + (active ? 'var(--accent)' : 'var(--border)') + ';background:' + (active ? 'var(--accent)' : 'transparent') + ';color:' + (active ? 'var(--surface)' : 'var(--muted)') + ';font-family:inherit;font-size:.58rem;font-weight:700;letter-spacing:.05em;cursor:pointer;border-radius:3px;text-transform:uppercase">' + label + '</button>';
+      };
+      var sizeControls = '';
+      if (editorCols) {
+        var sizeLabel = editorCols + '×' + editorCols;
+        sizeControls =
+          '<div style="display:flex;gap:4px;align-items:center;font-size:.58rem"><span style="color:var(--muted);margin-right:3px;text-transform:uppercase;letter-spacing:.06em">Size</span>' +
+          seg(sizeLabel, _clBrowseState.cols === editorCols, '_clSetBrowseCols(' + editorCols + ')') +
+          seg('All', _clBrowseState.cols == null, '_clSetBrowseCols(null)') +
+          '</div>';
+      }
+      var sortControls =
+        '<div style="display:flex;gap:4px;align-items:center;font-size:.58rem"><span style="color:var(--muted);margin-right:3px;text-transform:uppercase;letter-spacing:.06em">Sort</span>' +
+        seg('Popular', _clBrowseState.sort === 'popular', "_clSetBrowseSort('popular')") +
+        seg('Recent', _clBrowseState.sort === 'recent', "_clSetBrowseSort('recent')") +
+        '</div>';
+      el.innerHTML = sizeControls + sortControls;
+    }
+    function _clSetBrowseCols(c) { _clBrowseState.cols = (c == null ? null : Number(c)); _clRenderBrowseControls(); _clLoadBrowse(); }
+    function _clSetBrowseSort(s) { _clBrowseState.sort = (s === 'recent' ? 'recent' : 'popular'); _clRenderBrowseControls(); _clLoadBrowse(); }
+
+    async function _clLoadBrowse() {
+      var listEl = document.getElementById('clBrowseList'); if (!listEl) return;
+      listEl.innerHTML = '<div style="padding:14px 0;color:var(--muted)">Loading&hellip;</div>';
+      try {
+        var r = await sb.rpc('browse_community_layouts', { p_cols: _clBrowseState.cols, p_sort: _clBrowseState.sort, p_limit: 60, p_offset: 0 });
+        if (r.error) {
+          listEl.innerHTML = '<div style="padding:14px 0;color:var(--muted)">' + (_clSchemaMissing(r.error) ? "Community layouts aren't enabled yet." : 'Could not load the gallery.') + '</div>';
+          return;
+        }
+        _clBrowseState.rows = Array.isArray(r.data) ? r.data : [];
+        _clRenderBrowse();
+      } catch (e) {
+        listEl.innerHTML = '<div style="padding:14px 0;color:var(--muted)">Could not load the gallery.</div>';
+      }
+    }
+
+    function _clRenderBrowse() {
+      var listEl = document.getElementById('clBrowseList'); if (!listEl) return;
+      var rows = _clBrowseState.rows || [];
+      var editorCols = (_inart && _inart.active && _paState) ? (_paState.cols || 3) : null;
+      if (!rows.length) {
+        listEl.innerHTML = '<div style="padding:16px 0;line-height:1.5;color:var(--muted)">No community layouts here yet. Design a page and tap <strong style="color:var(--text)">Share layout</strong> to be the first.</div>';
+        return;
+      }
+      var html = '';
+      rows.forEach(function (row) {
+        var cols = row.cols || 3;
+        var shape = (row.shape && row.shape.regions) ? row.shape : { regions: [] };
+        var name = _escHtml(row.creator_name || 'A collector');
+        var av = _clSafeUrl(row.creator_avatar);
+        var avImg = av ? '<img src="' + _escHtml(av) + '" alt="" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex:0 0 auto" onerror="this.style.display=\'none\'">' : '';
+        var canApply = editorCols != null && Number(cols) === Number(editorCols);
+        var action = canApply
+          ? '<button type="button" onclick="_clApplyLayout(\'' + row.id + '\')" title="Apply this layout to the page you are editing" style="flex:0 0 auto;background:var(--accent);border:none;color:var(--surface);font-family:inherit;font-size:.62rem;font-weight:700;padding:6px 11px;border-radius:4px;cursor:pointer;letter-spacing:.05em">Apply</button>'
+          : '<span style="flex:0 0 auto;font-size:.54rem;color:var(--muted);text-align:center;max-width:64px;line-height:1.3">for ' + row.view + ' pages</span>';
+        html +=
+          '<div style="display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--border)">' +
+            '<div style="flex:0 0 ' + (cols * 22) + 'px">' + _clShapePreviewHtml(shape, cols, row.bg || '', cols * 22) + '</div>' +
+            '<div style="flex:1;min-width:0">' +
+              '<div style="font-size:.78rem;color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(row.title || 'Untitled') + '</div>' +
+              '<div style="font-size:.6rem;color:var(--muted);margin-top:4px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">' + avImg + '<span>by ' + name + '</span><span>&middot; ' + (row.view || '') + '</span><span>&middot; applied ' + (row.apply_count || 0) + '&times;</span></div>' +
+            '</div>' +
+            action +
+          '</div>';
+      });
+      listEl.innerHTML = html;
+    }
+
+    // Load a shared shape into the live editor state. Carries placed images
+    // across by region order (crop reset — the pocket geometry changed); extra
+    // images beyond the new region count are dropped (confirmed before calling).
+    function _clApplyShapeToState(shape, bg) {
+      var regions = (shape && shape.regions) || [];
+      var imgs = ((_paState && _paState.regions) || [])
+        .filter(function (r) { return r && (r.url || r.newBlob); })
+        .map(function (r) { return { url: r.url || null, newBlob: r.newBlob || null }; });
+      var newRegions = regions.map(function (reg, i) {
+        var img = imgs[i] || null;
+        return {
+          url: img ? img.url : null,
+          scale: 1, x: 0, y: 0,
+          newBlob: img ? img.newBlob : null,
+          pockets: (reg.pockets || []).slice(),
+          bleed: reg.bleed !== false,
+          fit: reg.fit === 'contain' ? 'contain' : 'cover',
+          locked: false
+        };
+      });
+      if (!newRegions.length) newRegions = [{ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }];
+      _paState.regions = newRegions;
+      _paState.active = 0;
+      if (bg) { var safe = _clSafeColor(bg); if (safe) _paState.bg = safe; }
+    }
+
+    async function _clApplyLayout(id) {
+      if (!(_inart && _inart.active && _paState)) { showToast('Open the page editor to apply a layout'); return; }
+      var row = (_clBrowseState.rows || []).filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!row) { showToast('Layout unavailable'); return; }
+      var cols = Number(row.cols || 3), editorCols = Number(_paState.cols || 3);
+      if (cols !== editorCols) { showToast('That layout is for ' + row.view + ' pages — switch your binder layout first'); return; }
+      var shape = (row.shape && row.shape.regions) ? row.shape : { regions: [] };
+      if (!shape.regions.length) { showToast('That layout is empty'); return; }
+      var placed = (_paState.regions || []).filter(function (r) { return r && (r.url || r.newBlob); }).length;
+      var newCount = shape.regions.length;
+      if (placed > newCount) {
+        var ok = await pbConfirm('This layout has ' + newCount + ' image area' + (newCount === 1 ? '' : 's') + ' but you have ' + placed + ' placed. Applying drops ' + (placed - newCount) + '. Continue?', { confirmText: 'Apply', cancelText: 'Cancel', danger: true }).catch(function () { return false; });
+        if (!ok) return;
+      }
+      _inartPushUndo();
+      _clApplyShapeToState(shape, row.bg);
+      _inart.dirty = true;
+      _clClose();
+      try { _inartRenderStage(); } catch (_) {}
+      try { _inartRenderBar(); } catch (_) {}
+      showToast('Layout applied — drop your images into the pockets');
+      // Fire-and-forget popularity bump (only now, after a real apply).
+      try { sb.rpc('apply_community_layout', { p_id: id }).then(function () {}, function () {}); } catch (_) {}
     }
 
     // One Organize-view reorder row (extracted so the flat list and the
