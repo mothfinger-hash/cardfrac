@@ -18356,7 +18356,7 @@ function _loadAdmin(){
       var regs = _pageRegions(art).map(function (r) { return { url: r.url || null, scale: Number(r.scale) || 1, x: Number(r.x) || 0, y: Number(r.y) || 0, newBlob: null, pockets: (r.pockets || []).slice(), bleed: r.bleed !== false, fit: r.fit === 'contain' ? 'contain' : 'cover' }; });
       if (!regs.length) regs = [{ url: null, scale: 1, x: 0, y: 0, newBlob: null, pockets: [], bleed: true, fit: 'cover' }];
       _paState = { page: p, view: view, cols: _viewCols(view), regions: regs, active: 0, bg: (art && art.bg) || '', bgUrl: (art && art.bgUrl) || '', bgBlob: null };
-      _inart.undo = []; _inart.redo = []; _inart.dirty = false; _inart.coKey = null; _inart._preDrag = null; _inart.clean = false; // fresh history + no leftover preview per open
+      _inart.undo = []; _inart.redo = []; _inart.dirty = false; _inart.coKey = null; _inart._preDrag = null; _inart.clean = false; _inart.tpl = false; // fresh history + no leftover preview/picker per open
       _inart.active = true;
       _inartMount();
     }
@@ -18467,6 +18467,53 @@ function _loadAdmin(){
     function _inartUndo() { if (!_inart.undo || !_inart.undo.length) return; _inart.redo = _inart.redo || []; _inart.redo.push(_inartSnapshot()); _inartApplySnapshot(_inart.undo.pop()); }
     function _inartRedo() { if (!_inart.redo || !_inart.redo.length) return; _inart.undo = _inart.undo || []; _inart.undo.push(_inartSnapshot()); _inartApplySnapshot(_inart.redo.pop()); }
     function _inartResetCrop() { var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return; _inartPushUndo(); reg.scale = 1; reg.x = 0; reg.y = 0; _inartRenderStage(); _inartRenderBar(); }
+    // ── P3 templates: one-tap starter layouts. A template is SHAPE only (which
+    // pockets each image fills) — you drop images in afterward. All bleed:true so
+    // they preview through _pbRegionBg. Computed from `cols` so each works for
+    // whichever view (3x3/2x2/1x1) is open; `fits` hides the ones that need a
+    // bigger grid. Applying carries existing images across by order and is one
+    // undo step; it confirms first if the new layout has fewer image slots.
+    function _inartTplHelpers(cols) {
+      var all = [], i, r, c;
+      for (i = 0; i < cols * cols; i++) all.push(i);
+      var row0 = [], rowN = [], col0 = [];
+      for (i = 0; i < cols; i++) { row0.push(i); rowN.push((cols - 1) * cols + i); col0.push(i * cols); }
+      var interior = [];
+      for (r = 1; r < cols - 1; r++) for (c = 1; c < cols - 1; c++) interior.push(r * cols + c);
+      var border = all.filter(function (p) { return interior.indexOf(p) === -1; });
+      return { all: all, row0: row0, rowN: rowN, col0: col0, interior: interior, border: border };
+    }
+    var _INART_TEMPLATES = [
+      { id: 'full',      label: 'Full page',        fits: function (c) { return c >= 1; }, build: function (c) { return [{ pockets: _inartTplHelpers(c).all,      bleed: true, fit: 'cover' }]; } },
+      { id: 'banner',    label: 'Top banner',       fits: function (c) { return c >= 2; }, build: function (c) { return [{ pockets: _inartTplHelpers(c).row0,     bleed: true, fit: 'cover' }]; } },
+      { id: 'footer',    label: 'Bottom banner',    fits: function (c) { return c >= 2; }, build: function (c) { return [{ pockets: _inartTplHelpers(c).rowN,     bleed: true, fit: 'cover' }]; } },
+      { id: 'side',      label: 'Side panel',       fits: function (c) { return c >= 2; }, build: function (c) { return [{ pockets: _inartTplHelpers(c).col0,     bleed: true, fit: 'cover' }]; } },
+      { id: 'spotlight', label: 'Center spotlight', fits: function (c) { return c >= 3; }, build: function (c) { return [{ pockets: _inartTplHelpers(c).interior, bleed: true, fit: 'cover' }]; } },
+      { id: 'frame',     label: 'Border frame',     fits: function (c) { return c >= 3; }, build: function (c) { return [{ pockets: _inartTplHelpers(c).border,   bleed: true, fit: 'cover' }]; } }
+    ];
+    function _inartToggleTemplates() { _inart.tpl = !_inart.tpl; _inartRenderBar(); }
+    async function _inartApplyTemplate(id) {
+      var t = null; for (var k = 0; k < _INART_TEMPLATES.length; k++) { if (_INART_TEMPLATES[k].id === id) { t = _INART_TEMPLATES[k]; break; } }
+      if (!t) return;
+      var cols = _paState.cols || 3;
+      var shape = t.build(cols); if (!shape || !shape.length) return;
+      var imgs = _paState.regions.filter(function (r) { return r.url; }); // carry these across, in order
+      var drop = imgs.length - shape.length;
+      if (drop > 0) {
+        var go = false;
+        try { go = await pbConfirm('"' + t.label + '" has ' + shape.length + ' image slot' + (shape.length > 1 ? 's' : '') + '; ' + drop + ' of your image' + (drop > 1 ? 's' : '') + ' would be removed. Apply it?', { confirmText: 'Apply layout', cancelText: 'Keep current', danger: true }); }
+        catch (_) { go = false; }
+        if (!go) return;
+      }
+      _inartPushUndo();
+      _paState.regions = shape.map(function (s, i) {
+        var src = imgs[i] || null;
+        return { url: src ? src.url : null, newBlob: src ? src.newBlob : null, scale: 1, x: 0, y: 0, pockets: (s.pockets || []).slice(), bleed: s.bleed !== false, fit: s.fit || 'cover', locked: false };
+      });
+      _paState.active = 0;
+      _inart.tpl = false; // close the picker after applying
+      _inartRenderStage(); _inartRenderBar();
+    }
     // ── P3 image export: rasterize the designed page to a shareable PNG ──────
     // Pure geometry (harnessed) + fail-safe image I/O. Mirrors _pbRegionBg: art
     // is drawn over each region's bounding box (object-fit + zoom + pan) and
@@ -18598,7 +18645,14 @@ function _loadAdmin(){
       else tabs += '<span class="pb-inart-hint" title="A page holds up to three image layers">3 image max</span>';
       var bgSet = !!(_paState.bgUrl || _paState.bg);
       var lk = !!(reg && reg.locked), lkd = lk ? ' disabled' : ''; // locked layer: freeze move/crop controls
+      var tplRow = '';
+      if (_inart.tpl) {
+        var tc = _paState.cols || 3, chips = '';
+        _INART_TEMPLATES.forEach(function (t) { if (t.fits(tc)) chips += '<button type="button" class="pb-inart-tplchip" onclick="_inartApplyTemplate(\'' + t.id + '\')">' + t.label + '</button>'; });
+        tplRow = '<div class="pb-inart-tplrow"><span class="pb-inart-tpllabel">Starter layouts</span>' + chips + '</div>';
+      }
       bar.innerHTML =
+        tplRow +
         '<div class="pb-inart-title">Michi Method</div>' +
         '<div class="pb-inart-tabs">' + tabs + '</div>' +
         '<div class="pb-inart-controls">' +
@@ -18618,6 +18672,7 @@ function _loadAdmin(){
           '</span>' +
         '</div>' +
         '<div class="pb-inart-actions">' +
+          '<button type="button" class="pb-inart-btn ghost' + (_inart.tpl ? ' done' : '') + '" onclick="_inartToggleTemplates()" title="Apply a starter layout to this page">Layouts</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartToggleClean()" title="Hide the outlines and controls to preview the page (Esc to exit)">Preview</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartExportImage()" title="Save this page as a shareable image">Export image</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartShareLayout()" title="Share this page layout to the community gallery (structure only — your images and cards are never shared)">Share layout</button>' +

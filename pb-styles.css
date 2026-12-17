@@ -3360,6 +3360,13 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .pb-inart-btn.ghost{border-color:var(--border);color:var(--muted)}
     .pb-inart-btn.done{background:var(--accent);color:var(--surface);border-color:var(--accent)}
     .pb-inart-btn[disabled]{opacity:.38;cursor:not-allowed}
+    .pb-inart-tplrow{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+      padding-bottom:9px;margin-bottom:3px;border-bottom:1px solid var(--border)}
+    .pb-inart-tpllabel{font-family:'Orbitron',monospace;font-size:.54rem;letter-spacing:.12em;
+      text-transform:uppercase;color:var(--copper);margin-right:4px}
+    .pb-inart-tplchip{padding:5px 11px;border:1px solid var(--accent);background:transparent;color:var(--accent);
+      font-family:inherit;font-size:.62rem;font-weight:700;cursor:pointer;border-radius:4px}
+    .pb-inart-tplchip:hover{background:rgba(var(--accent-rgb),.12)}
     .pb-inart-zoom,.pb-inart-chk{display:flex;align-items:center;gap:5px;font-size:.62rem;color:var(--muted)}
     .pb-inart-zoom input[type=range]{width:92px}
     .pb-inart-title{font-family:'Orbitron',monospace;font-size:.58rem;letter-spacing:.14em;
