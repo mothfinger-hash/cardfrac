@@ -4555,16 +4555,13 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   /* transparent tap target: no disc/window behind the logo, just a copper glow on the mark itself */
   #pbOrbNav .pb-logo{position:absolute;left:0;right:0;bottom:8px;margin:0 auto;width:72px;height:72px;border-radius:50%!important;
     display:grid;place-items:center;pointer-events:auto;border:0;padding:0;background:none!important;box-shadow:none!important;
-    transition:transform .22s ease-out,width .22s ease-out,height .22s ease-out,bottom .22s ease-out;will-change:transform}
-  /* scroll-follow (item 1): slide PB toward the left safe inset while scrolling the
-     mobile dashboard so it never sits on the content; 'tab' hugs the edge as a last
-     resort when both center and left are blocked. Reduced-motion: rule above makes it
-     instant. Only ever applies in compact mode (the dock is hidden otherwise). */
-  #pbOrbNav[data-mode="compact"][data-pos="left"] .pb-logo{transform:translateX(calc(48px + env(safe-area-inset-left,0px) - 50vw))}
-  /* compact recessed tab: smaller (>=48px) button hugging the left edge, fully on-screen,
-     optionally lifted vertically (--pb-tab-lift) when the bottom band is fully blocked.
-     Its moved+resized footprint means the old centered footprint cannot intercept taps. */
-  #pbOrbNav[data-mode="compact"][data-pos="tab"] .pb-logo{width:52px;height:52px;bottom:calc(14px + var(--pb-tab-lift,0px));transform:translateX(calc(30px + env(safe-area-inset-left,0px) - 50vw))}
+    transition:transform .22s ease-out,opacity .2s ease-out;will-change:transform,opacity}
+  /* scroll-follow (hide-on-scroll): while the mobile dashboard is actively scrolling,
+     tuck PB out of the way (fade + shrink) so it never sits on the content; it fades
+     back in a moment after scrolling stops, and stays put at the very top. Only ever
+     applies in compact mode (the dock is hidden otherwise). Reduced-motion: the
+     #pbOrbNav *{transition:none} rule below makes the hide/show instant. */
+  #pbOrbNav[data-mode="compact"][data-sf="hidden"] .pb-logo{opacity:0;pointer-events:none;transform:translateY(10px) scale(.82)}
   #pbOrbNav .pb-logo-glyph{width:66%;height:66%;object-fit:contain;pointer-events:none;
     filter:drop-shadow(0 0 7px rgba(239,164,103,.6)) drop-shadow(0 0 3px rgba(239,164,103,.9)) drop-shadow(0 1px 2px #000)}
   #pbOrbNav .pb-logo:active{scale:.94}
@@ -4909,6 +4906,23 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     {id:'callIt',    label:'Call It',img:'icons/call_it.svg',       sub:'Predict the market'},
     {id:'account',   label:'Account',img:'icons/dashboard.svg',     sub:'Dashboard & tools'}
   ];
+  // Admin is a conditional 8th Nexus destination, shown ONLY to is_admin users
+  // (mirrors the sidebar + legacy mobile-nav admin gate). Appended at the END so
+  // existing indices and the wheel's rotation math (all parametric on NAV.length)
+  // stay valid; reuses an existing node icon since admin is owner-only. go()
+  // already routes id:'admin' through showPage('admin')+setMobileNav('admin').
+  // syncAdminNav() runs each time the Nexus opens (see setMode) and only rebuilds
+  // when membership actually changes, so it never re-renders on a normal open.
+  const ADMIN_NAV={id:'admin',label:'Admin',img:'icons/dashboard.svg',sub:'Site tools'};
+  function pbNavIsAdmin(){ try{ return !!(typeof currentUser!=='undefined'&&currentUser&&currentUser.is_admin); }catch(_){ return false; } }
+  function syncAdminNav(){
+    const want=pbNavIsAdmin(),at=NAV.findIndex(m=>m.id==='admin');
+    let changed=false;
+    if(want&&at<0){ NAV.push(ADMIN_NAV); changed=true; }
+    else if(!want&&at>=0){ NAV.splice(at,1); changed=true; }
+    if(changed){ if(active>=NAV.length)active=0; if(nodes&&nodes.length){ try{ renderHome(); }catch(_){} } }
+    return changed;
+  }
 
   const root=document.getElementById('pbOrbNav');
   const nexus=document.getElementById('pbnavNexus');
@@ -4934,6 +4948,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     for(const [name,el] of [['full',nexus],['compact',dock],['mini',restore]])el.inert=mode!==name;
     try{document.body.style.overflow=mode==='full'?'hidden':'';}catch(_){}
     if(mode==='full'){
+      try{ syncAdminNav(); }catch(_){}   // admins get an 8th "Admin" node; rebuilds only on change
       updateWheel();
       const c=nodes[active];if(c)c.focus({preventScroll:true});
     }else{
@@ -4955,16 +4970,16 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   }
   function openDestination(id){ go(NAV.find(m=>m.id===id)); }
 
-  // ================= scroll-follow (polish item 1) =================
-  // On the mobile account dashboard, PB rides at the bottom-center. As you scroll
-  // DOWN it slides to the left safe inset so it stops covering the content; scroll
-  // UP (or reach the top) and it returns to center. It freezes while pressed, while
-  // a field/dialog/Nexus is open, and during a horizontal (binder) swipe. Collision
-  // checks run on a move + after the scroll settles (never every frame), against the
-  // light-DOM dashboard controls AND the hero's shadow-root controls, so PB won't
-  // sit on counts, range buttons, page arrows or fields. Fail-safe: any error just
-  // leaves PB centered. Thresholds are first-pass and want on-device tuning.
-  const SF={pos:'',desired:'',lastY:0,travel:0,dir:0,pressed:false,swiping:false,raf:0,settle:0,touch:null,installed:false};
+  // ================= scroll-follow: hide-on-scroll =================
+  // On the mobile account dashboard, PB rides at the bottom-center. While the page
+  // is actively SCROLLING it tucks out of the way (fade + shrink, taps off) so it
+  // never sits on the content; a moment after scrolling stops it fades back in. It
+  // stays visible at the very top, and never hides while pressed, while a field/
+  // dialog/Nexus is open, or during a horizontal (binder) swipe. Fail-safe: any
+  // error just leaves PB visible. Earlier versions slid PB left / docked an edge
+  // tab, but there is no empty left gutter on a full-width dashboard, so it always
+  // overlapped something ("stuck to things"); hiding while moving is the fix.
+  const SF={lastY:0,hidden:false,pressed:false,swiping:false,raf:0,settle:0,touch:null,installed:false};
   function sfLogo(){return root.querySelector('.pb-logo');}
   function sfOnDashboard(){
     try{
@@ -4983,65 +4998,26 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     try{ for(const m of document.querySelectorAll('.modal-overlay')){ const cs=getComputedStyle(m); if(cs.display!=='none'&&cs.visibility!=='hidden')return true; } }catch(_){}
     return false;
   }
-  function sfRects(){
-    const vw=innerWidth,vh=innerHeight,W=72,top=vh-8-W-26,bottom=vh;
-    const mk=left=>({left,right:left+W,top,bottom});
-    // Tab is the smaller (52px) recessed edge button, optionally lifted up `lift`px.
-    const TW=52,gap=14;
-    const tabAt=lift=>({left:4,right:4+TW,top:vh-gap-TW-(lift||0),bottom:vh-gap-(lift||0)});
-    return {center:mk((vw-W)/2),left:mk(12),top,bottom,tabAt};
-  }
-  function sfControls(top){
-    const out=[],vh=innerHeight,vw=innerWidth;
-    const add=list=>{ for(const el of list){ if(root.contains(el))continue;
-      let cs; try{cs=getComputedStyle(el);}catch(_){continue;}
-      if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)===0)continue;
-      const r=el.getBoundingClientRect(); if(r.width<=0||r.height<=0)continue;
-      if(r.bottom>top&&r.top<vh&&r.right>0&&r.left<vw)out.push(r); } };
-    try{ add(document.querySelectorAll('#dashboardContent a,#dashboardContent button,#dashboardContent select,#dashboardContent input,#dashboardContent [role=button],#dashboardContent .ndash-panel-link')); }catch(_){}
-    try{ const host=document.querySelector('.nc-host'),sr=host&&host.shadowRoot;
-      if(sr)add(sr.querySelectorAll('a,button,select,input,[role=button],.arrow,[data-days]')); }catch(_){}
-    return out;
-  }
-  function sfHit(a,b){const p=6;return !(a.right<=b.left-p||a.left>=b.right+p||a.bottom<=b.top-p||a.top>=b.bottom+p);}
-  function sfClear(rect,ctrls){ for(const r of ctrls)if(sfHit(rect,r))return false; return true; }
-  function sfApply(next){ if(next===SF.pos)return; SF.pos=next; if(next)root.dataset.pos=next; else delete root.dataset.pos; }
-  function sfClearPos(){ SF.pos='';SF.desired='';SF.travel=0;SF.dir=0; try{delete root.dataset.pos;root.style.removeProperty('--pb-tab-lift');}catch(_){} }
-  function sfEvaluate(){
-    if(!sfOnDashboard()){ sfClearPos(); return; }
-    if(sfFrozen())return;
-    const want=SF.desired||'';   // '' (center) or 'left'
-    const R=sfRects(),ctrls=sfControls(R.top);
-    const rectFor=p=>p==='left'?R.left:R.center;
-    let final=null;
-    if(sfClear(rectFor(want),ctrls))final=want;                                  // first choice clears
-    else if(SF.pos&&SF.pos!=='tab'&&sfClear(rectFor(SF.pos),ctrls))final=SF.pos; // don't bounce off a still-clear spot
-    if(final===null){
-      // Both center and left are blocked -> compact recessed tab. Shift it up the
-      // left edge until it clears everything (else sit at the bottom as best effort).
-      let lift=0;
-      for(const L of [0,58,116,174,232]){ lift=L; if(sfClear(R.tabAt(L),ctrls))break; }
-      try{root.style.setProperty('--pb-tab-lift',lift+'px');}catch(_){}
-      final='tab';
-    }else{
-      try{root.style.removeProperty('--pb-tab-lift');}catch(_){}
-    }
-    sfApply(final);
-  }
-  function sfScheduleSettle(){ clearTimeout(SF.settle); SF.settle=setTimeout(sfEvaluate,150); }
+  // Hide-on-scroll state: 'hidden' tucks PB away (CSS: fade+shrink, taps off). We
+  // only ever hide in compact mode on the dashboard; the attribute is inert otherwise.
+  function sfSetHidden(h){ h=!!h; if(h===SF.hidden)return; SF.hidden=h;
+    try{ if(h)root.dataset.sf='hidden'; else delete root.dataset.sf; }catch(_){} }
+  function sfClearPos(){ SF.hidden=false; try{delete root.dataset.sf;}catch(_){} }
+  // Resting state (fires after the scroll settles, and on nav): PB is visible. The
+  // only time it hides is while the dashboard is actively scrolling (see sfOnScroll).
+  function sfEvaluate(){ sfSetHidden(false); }
+  function sfScheduleSettle(){ clearTimeout(SF.settle); SF.settle=setTimeout(sfEvaluate,220); }
   function sfOnScroll(){
     if(SF.raf)return;
     SF.raf=requestAnimationFrame(()=>{ SF.raf=0;
-      if(!sfOnDashboard())return;
+      if(!sfOnDashboard()){ sfSetHidden(false); return; }
       const y=Math.max(0,(window.scrollY||document.documentElement.scrollTop||0));
-      const dy=y-SF.lastY;
-      if(Math.abs(dy)<3){ SF.lastY=y; sfScheduleSettle(); return; }  // ignore sub-pixel jitter
-      const nd=Math.sign(dy); if(nd!==SF.dir){SF.dir=nd;SF.travel=0;} // reset travel on reversal
-      SF.travel+=Math.abs(dy); SF.lastY=y;
-      if(y<=12){ SF.desired=''; sfEvaluate(); }                       // at the top: prefer center
-      else if(SF.dir>0&&SF.travel>=32){ SF.desired='left'; sfEvaluate(); }
-      else if(SF.dir<0&&SF.travel>=48){ SF.desired=''; sfEvaluate(); }
-      sfScheduleSettle();
+      const dy=y-SF.lastY; SF.lastY=y;
+      // Pressing PB, a binder swipe, an open field/dialog/Nexus: keep PB put.
+      if(sfFrozen()){ sfScheduleSettle(); return; }
+      if(y<=10) sfSetHidden(false);                 // at the very top: always visible
+      else if(Math.abs(dy)>=2) sfSetHidden(true);   // moving: tuck out of the way
+      sfScheduleSettle();                            // reappear shortly after it stops
     });
   }
   function sfOnNav(p){ sfClearPos(); if(p==='account'){ SF.lastY=window.scrollY||0; setTimeout(sfEvaluate,60); } }
@@ -5049,8 +5025,8 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     if(SF.installed)return; SF.installed=true;          // no duplicate listeners on re-entry
     SF.lastY=window.scrollY||0;
     addEventListener('scroll',sfOnScroll,{passive:true});
-    addEventListener('resize',()=>{SF.travel=0;sfScheduleSettle();},{passive:true});
-    addEventListener('orientationchange',()=>{SF.travel=0;sfScheduleSettle();});
+    addEventListener('resize',()=>{sfScheduleSettle();},{passive:true});
+    addEventListener('orientationchange',()=>{sfScheduleSettle();});
     const logo=sfLogo();
     if(logo)logo.addEventListener('pointerdown',()=>{SF.pressed=true;},{passive:true});
     addEventListener('pointerup',()=>{SF.pressed=false;},{passive:true});
