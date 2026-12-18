@@ -4906,6 +4906,23 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     {id:'callIt',    label:'Call It',img:'icons/call_it.svg',       sub:'Predict the market'},
     {id:'account',   label:'Account',img:'icons/dashboard.svg',     sub:'Dashboard & tools'}
   ];
+  // Admin is a conditional 8th Nexus destination, shown ONLY to is_admin users
+  // (mirrors the sidebar + legacy mobile-nav admin gate). Appended at the END so
+  // existing indices and the wheel's rotation math (all parametric on NAV.length)
+  // stay valid; reuses an existing node icon since admin is owner-only. go()
+  // already routes id:'admin' through showPage('admin')+setMobileNav('admin').
+  // syncAdminNav() runs each time the Nexus opens (see setMode) and only rebuilds
+  // when membership actually changes, so it never re-renders on a normal open.
+  const ADMIN_NAV={id:'admin',label:'Admin',img:'icons/dashboard.svg',sub:'Site tools'};
+  function pbNavIsAdmin(){ try{ return !!(typeof currentUser!=='undefined'&&currentUser&&currentUser.is_admin); }catch(_){ return false; } }
+  function syncAdminNav(){
+    const want=pbNavIsAdmin(),at=NAV.findIndex(m=>m.id==='admin');
+    let changed=false;
+    if(want&&at<0){ NAV.push(ADMIN_NAV); changed=true; }
+    else if(!want&&at>=0){ NAV.splice(at,1); changed=true; }
+    if(changed){ if(active>=NAV.length)active=0; if(nodes&&nodes.length){ try{ renderHome(); }catch(_){} } }
+    return changed;
+  }
 
   const root=document.getElementById('pbOrbNav');
   const nexus=document.getElementById('pbnavNexus');
@@ -4931,6 +4948,7 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     for(const [name,el] of [['full',nexus],['compact',dock],['mini',restore]])el.inert=mode!==name;
     try{document.body.style.overflow=mode==='full'?'hidden':'';}catch(_){}
     if(mode==='full'){
+      try{ syncAdminNav(); }catch(_){}   // admins get an 8th "Admin" node; rebuilds only on change
       updateWheel();
       const c=nodes[active];if(c)c.focus({preventScroll:true});
     }else{
