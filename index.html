@@ -3457,6 +3457,17 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   <div id="collectionPage" class="page">
     <!-- Everything lives inside the centered binder-frame -->
     <div class="binder-frame">
+    <section id="phoneBinders" aria-label="My binders" hidden>
+      <button type="button" class="switcher" aria-expanded="false" aria-controls="phoneBinderPanel">
+        <span class="jacket"></span>
+        <span class="caption" aria-live="polite"><small></small><strong></strong><span class="totals"></span></span>
+        <span class="chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="phoneBinderPanel" class="shelf-panel" hidden>
+        <div class="rack" role="group" aria-label="Binder shelf"></div>
+        <div class="tips">Hold a cover to customize <button type="button" class="edit">Edit current</button></div>
+      </div>
+    </section>
     <!-- Binder shelf (visual covers) — single binder switcher -->
     <div id="binderShelfWrap" style="display:none;margin-bottom:0">
       <div id="binderShelfRow" class="binder-shelf-row"></div>

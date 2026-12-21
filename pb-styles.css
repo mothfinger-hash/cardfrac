@@ -3621,7 +3621,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     .binder-shelf-row{display:flex;gap:18px;padding:18px 0 22px;overflow-x:auto;scrollbar-width:thin;align-items:flex-end;-webkit-overflow-scrolling:touch}
     /* ── HIDDEN BINDER SHELF ── */
     #binderShelfWrap{display:none !important}
-    /* ── BINDER TOP BAR (desktop) / LEFT STRIP (mobile) ── */
+    /* ── BINDER TOP BAR (desktop) / COLLAPSIBLE SHELF (mobile) ── */
     #binderSidebar{
       position:fixed;display:none;
       left:var(--sb-w);right:0;top:0;
@@ -3642,19 +3642,42 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     @media(max-width:900px){
       #binderSidebar{left:var(--sb-w-coll)}
     }
-    /* Mobile: convert top bar → left vertical strip (binder page only) */
+    #phoneBinders{display:none}
     @media(max-width:600px){
-      body.on-binder #binderSidebar{
-        left:0;right:auto;top:88px;bottom:62px;
-        width:52px;height:auto;
-        flex-direction:column;align-items:center;justify-content:flex-start;
-        overflow-x:hidden;overflow-y:auto;
-        padding:6px 0;gap:6px;
-        background:transparent;
-        border-right:none;
-        border-bottom:none;
+      body.on-binder.has-phone-binders #binderSidebar{display:none}
+      body.on-binder.has-phone-binders #collectionPage{padding-top:0}
+      @media(prefers-reduced-motion:no-preference){
+        #phoneBinders .shelf-panel:not([hidden]){animation:pbShelfOpen .18s ease-out}
+        @keyframes pbShelfOpen{from{opacity:0;transform:translateY(-6px)}}
       }
-      body.on-binder #collectionPage{padding-top:0;padding-left:58px}
+      #phoneBinders:not([hidden]){display:block;margin-bottom:12px}
+      #phoneBinders button{cursor:pointer;font-family:inherit}
+      #phoneBinders .switcher{overflow:hidden}
+      #phoneBinders small{text-transform:uppercase;letter-spacing:.1em}
+      #phoneBinders .tips{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font:12px system-ui}
+      #phoneBinders .edit{border:0;padding:0 6px;min-height:44px;background:none;color:var(--accent)}
+      #phoneBinders .over .jacket{outline:2px solid #ff9045}
+      #phoneBinders .jacket img{pointer-events:none}
+      #phoneBinders .switcher{display:flex;align-items:center;width:100%;padding:8px 12px 8px 9px;text-align:left;gap:12px;background:linear-gradient(103deg,#153834,#0c1d26 55%,#0c171f);border:1px solid #29514e;border-radius:13px;touch-action:pan-y}
+      #phoneBinders button{user-select:none;-webkit-touch-callout:none}
+      #phoneBinders .switcher .caption{display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden;overflow-wrap:anywhere;flex:1;min-width:0;gap:2px;color:#ecfaf7}
+      #phoneBinders .switcher small{font-size:10px;color:#4ce5c5}
+      #phoneBinders .switcher strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:20px;line-height:1.2;letter-spacing:-.6px}
+      #phoneBinders .switcher .caption>span{font:12px/1.5 system-ui;color:#b7cecf}
+      #phoneBinders .chevron{display:grid;place-items:center;width:30px;height:30px;padding-bottom:6px;font:24px/1 system-ui;color:#4ce5c5;transition:transform .18s}
+      #phoneBinders [aria-expanded=true] .chevron{transform:rotate(180deg)}
+      #phoneBinders .jacket{display:grid;place-items:center;position:relative;isolation:isolate;flex:none;width:46px;aspect-ratio:.734;border-radius:3px 8px 8px 3px;overflow:hidden;background:linear-gradient(145deg,#203945,#0a111a);color:#fff;font:700 15px monospace;box-shadow:1px 2px 0 #98b5ad,2px 4px 0 #162733,3px 6px 8px #0007}
+      #phoneBinders .jacket:before,.jacket:after{content:'';position:absolute;inset:0;pointer-events:none}
+      #phoneBinders .jacket:before{background:linear-gradient(20deg,var(--wash),transparent 80%);opacity:.45}
+      #phoneBinders .jacket:after{background:linear-gradient(90deg,#20232c88,#01060799 7%,#fff4 9%,#051116bb 11%,transparent 13%);box-shadow:inset 0 0 0 1px #fffecc33;border-radius:inherit}
+      #phoneBinders .jacket img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+      #phoneBinders .rack{display:flex;position:relative;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;gap:6px;padding:15px 4px 3px}
+      #phoneBinders .rack button{flex:0 0 min(29%,120px);min-width:88px;background:none;border:none;display:flex;flex-direction:column;align-items:center;gap:11px;scroll-snap-align:center;color:#b7cacc;font:600 12px/1.3 system-ui;padding:5px 0;overflow-wrap:anywhere}
+      #phoneBinders .rack button span:last-child{max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      #phoneBinders .rack .jacket{width:min(78%,94px);transition:transform .18s}
+      #phoneBinders .rack [aria-current=true]{color:#4ce5c5}
+      #phoneBinders .rack [aria-current=true] .jacket{outline:2px solid #4ce5c5;transform:scale(1.06);box-shadow:0 0 19px #48fed64d}
+      #phoneBinders .create .jacket{background:#13252c;border:1px dashed #4c958a;color:#4ce5c5;font-size:28px;box-shadow:none}
     }
 
     /* ── Icons ── */

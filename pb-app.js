@@ -17560,12 +17560,13 @@ function _loadAdmin(){
     }
 
     function setBinderView(view) {
+      const resumePage = phoneBinders.pageForView(view);
       binderView = view;
       // Remember the last actual GRID layout so the Organize ('list') view can
       // edit slots for the layout the user was viewing (per-layout Michi).
       if (view === '3x3' || view === '2x2' || view === '1x1') _lastGridView = view;
       try { localStorage.setItem('pb_binderView', view); } catch(_) {}
-      binderPage = 0;
+      binderPage = resumePage;
       ['3x3','2x2','1x1','list'].forEach(v => {
         const btn = document.getElementById('binderBtn' + v);
         if (btn) btn.classList.toggle('active', v === view);
@@ -18000,9 +18001,200 @@ function _loadAdmin(){
       }
     }
 
-    function selectBinder(id) {
+    // The phone switcher is outside collectionContent, so page turns and
+    // card reordering never receive shelf gestures.
+    const phoneBinders = (() => {
+      const media = matchMedia('(max-width:600px)');
+      const pages = new Map();
+      let owner, signature, books, index;
+      const root = () => document.getElementById('phoneBinders');
+      media.addEventListener('change', () => refresh(true));
+
+      function cover(book) {
+        const jacket = document.createElement('span');
+        jacket.className = 'jacket';
+        jacket.setAttribute('aria-hidden', 'true');
+        jacket.style.setProperty('--wash', /^#[0-9a-f]{6}$/i.test(book.color) ? book.color : '#1ac7a0');
+        jacket.textContent = _binderMonogram(book.name);
+        if (book.cover_image_url) {
+          const img = new Image();
+          img.alt = '';
+          img.draggable = false;
+          img.onerror = () => {
+            if (img.getAttribute('src') !== book.cover_image_url) img.src = book.cover_image_url;
+            else img.remove();
+          };
+          img.src = _pickThumbVariant(book.cover_image_url, 200);
+          jacket.append(img);
+        }
+        return jacket;
+      }
+
+      function rememberPage() {
+        if (currentBinderId !== null && binderView !== 'list' && owner === currentUser?.id)
+          pages.set(binderView + ':' + currentBinderId, binderPage);
+      }
+
+      function pageForView(view) {
+        if (!media.matches || currentBinderId === null || owner !== currentUser?.id) return 0;
+        rememberPage();
+        return pages.get(view + ':' + currentBinderId) || 0;
+      }
+
+      function choose(i) {
+        if (!books[i] || _flipping) return;
+        const toggle = root().querySelector('.switcher');
+        expand(false);
+        toggle.focus({preventScroll:true});
+        if (index === i) return;
+        rememberPage();
+        const id = books[i].id;
+        selectBinder(id, pages.get(binderView + ':' + id) || 0);
+      }
+
+      function expand(open) {
+        const panel = root().querySelector('.shelf-panel');
+        panel.hidden = !open;
+        root().querySelector('.switcher').setAttribute('aria-expanded', String(open));
+        if (open) {
+          const rack = panel.querySelector('.rack');
+          const active = rack.querySelector('[aria-current=true]');
+          rack.scrollLeft = active.offsetLeft + (active.offsetWidth - rack.clientWidth) / 2;
+        }
+      }
+
+      function gestures(button, i, header) {
+        let start, timer;
+        function cancel() {
+          clearTimeout(timer);
+          start = null;
+          button.style.transform = '';
+        }
+        button.oncontextmenu = e => e.preventDefault();
+        button.onpointerdown = e => {
+          if (!e.isPrimary || e.button !== 0) return;
+          button._suppressTap = false;
+          start = {x:e.clientX, y:e.clientY};
+          button.setPointerCapture(e.pointerId);
+          if (!header || e.target.closest('.jacket')) timer = setTimeout(() => {
+            cancel();
+            button._suppressTap = true;
+            edit(i);
+          }, 520);
+        };
+        button.onpointercancel = button.onlostpointercapture = cancel;
+        button.onpointermove = e => {
+          if (!start) return;
+          const dx = e.clientX - start.x, dy = e.clientY - start.y;
+          if (Math.hypot(dx,dy) > 9) { clearTimeout(timer); button._suppressTap = true; }
+          if (header && Math.abs(dx) > Math.abs(dy))
+            button.style.transform = 'translateX(' + Math.max(-12,Math.min(12,dx*.18)) + 'px)';
+        };
+        button.onpointerup = e => {
+          if (!start) return;
+          const dx = e.clientX - start.x, dy = e.clientY - start.y;
+          cancel();
+          if (header && Math.abs(dx) > Math.max(38,Math.abs(dy)*1.4)) {
+            button._suppressTap = true;
+            choose(i + (dx < 0 ? 1 : -1));
+          }
+        };
+        button.onclick = e => {
+          if (button._suppressTap && e.detail) return;
+          if (header) expand(button.getAttribute('aria-expanded') !== 'true');
+          else choose(i);
+        };
+      }
+
+      function edit(i) {
+        const id = books[i].id;
+        if (id === null) changeAllCardsCover();
+        else openEditBinder(id);
+      }
+
+      function refresh(force = false) {
+        const el = root();
+        if (!el) return;
+        if (owner !== currentUser?.id) {
+          pages.clear();
+          signature = null;
+          owner = currentUser?.id;
+          force = true;
+        }
+        el.hidden = !currentUser || !media.matches;
+        document.body.classList.toggle('has-phone-binders', !el.hidden);
+        if (el.hidden) return;
+        const allCover = _allCardsCoverUrl();
+        const canAdd = binders.length < getMaxBinders();
+        const key = JSON.stringify([currentBinderId,allCover,canAdd,
+          binders.map(b => [b.id,b.name,b.color,b.cover_image_url])]);
+        if (!force && key === signature) return;
+        signature = key;
+        books = [{id:null,name:'All Cards',cover_image_url:allCover}, ...binders];
+        index = Math.max(0, books.findIndex(b => String(b.id) === String(currentBinderId)));
+        const current = books[index];
+        const toggle = el.querySelector('.switcher');
+        toggle.querySelector('.jacket').replaceWith(cover(current));
+        toggle.querySelector('strong').textContent = current.name;
+        toggle.querySelector('small').textContent = index ? 'Binder ' + index + ' / ' + binders.length
+          : binders.length + (binders.length === 1 ? ' binder' : ' binders');
+        gestures(toggle,index,true);
+        const rack = el.querySelector('.rack');
+        rack.replaceChildren();
+        books.forEach((book,i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          const name = document.createElement('span');
+          name.textContent = book.name;
+          button.append(cover(book),name);
+          if (i === index) button.setAttribute('aria-current','true');
+          gestures(button,i,false);
+          button.ondragover = e => {
+            if (!_shelfDragCardId) return;
+            e.preventDefault();
+            button.classList.add('over');
+          };
+          button.ondragleave = () => button.classList.remove('over');
+          button.ondrop = e => {
+            button.classList.remove('over');
+            if (_shelfDragCardId) shelfDrop(e,book.id);
+          };
+          rack.append(button);
+        });
+        if (canAdd) {
+          const add = document.createElement('button');
+          add.type = 'button';
+          add.innerHTML = '<span class="jacket" aria-hidden="true">＋</span>New binder';
+          add.className = 'create';
+          add.onclick = () => { expand(false); openNewBinder(true); };
+          rack.append(add);
+        }
+        el.querySelector('.edit').onclick = () => edit(index);
+        el.onkeydown = e => {
+          if (e.key === 'Escape') { expand(false); toggle.focus(); }
+        };
+        expand(false);
+      }
+
+      function totals(items) {
+        const el = root();
+        if (!el || !currentUser) return;
+        let owned = 0, ghosts = 0, value = 0;
+        for (const card of items) {
+          if (card.is_ghost) { ghosts++; continue; }
+          const qty = Number(card.quantity) || 1;
+          owned += qty;
+          value += qty * (card.current_value || card.purchase_price || 0);
+        }
+        el.querySelector('.totals').textContent = owned + ' owned · ' + ghosts +
+          (ghosts === 1 ? ' ghost · ' : ' ghosts · ') + value.toLocaleString('en-US', {style:'currency',currency:'USD'});
+      }
+      return {refresh,totals,pageForView,rememberPage};
+    })();
+
+    function selectBinder(id, page = 0) {
       currentBinderId = id;
-      binderPage = 0;
+      binderPage = page;
       _binderCardFilter = 'all';   // a deliberate binder pick is a fresh view
       renderBinderTabs();
       renderBinder();
@@ -18047,6 +18239,7 @@ function _loadAdmin(){
     // cover images.
     let _lastBinderSidebarSig = null;
     function renderBinderSidebar(forceRebuild) {
+      phoneBinders.refresh(forceRebuild);
       const sbEl = document.getElementById('binderSidebar');
       if (!sbEl) return;
 
@@ -18161,7 +18354,9 @@ function _loadAdmin(){
       shelfDrop(e, binderId);
     }
 
-    function openNewBinder() {
+    let _newFromPhoneShelf = false;
+    function openNewBinder(fromPhoneShelf = false) {
+      _newFromPhoneShelf = fromPhoneShelf === true;
       if (!currentUser) return false;
       const max = getMaxBinders();
       if (binders.length >= max) {
@@ -19521,6 +19716,11 @@ function _loadAdmin(){
         }
 
         binders.push(data);
+        if (_newFromPhoneShelf && !_binderDropdownSourceId && !_pendingMoveItemId) {
+          _newFromPhoneShelf = false;
+          phoneBinders.rememberPage();
+          selectBinder(data.id);
+        }
 
         // If triggered from a dropdown (e.g. add-card modal), auto-select the new binder
         if (_binderDropdownSourceId) {
@@ -20041,6 +20241,7 @@ function _loadAdmin(){
       if (!content) return;
 
       if (!currentUser) {
+        phoneBinders.refresh();
         if (summary) summary.innerHTML = '';
         if (pagination) pagination.style.display = 'none';
         content.innerHTML = '<div class="coll-empty">Sign in to view your binder.</div>';
@@ -20114,6 +20315,7 @@ function _loadAdmin(){
         if (currentBinderId !== null) return String(c.binder_id) === String(currentBinderId);
         return true;
       });
+      phoneBinders.totals(activeItems);
 
       // Card-kind filter from a dashboard count / Ghost-Fund shortcut. Uses the
       // SAME is_ghost rule as the dashboard counts so a count and its binder
