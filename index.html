@@ -3328,7 +3328,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
             <label style="font-size:.62rem;color:var(--muted);letter-spacing:.06em;display:flex;align-items:center;gap:6px">TO
               <input id="salesTo" type="date" onchange="renderSales()" style="background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:.7rem;padding:4px 8px;outline:none">
             </label>
-            <button class="pb-panel-link" onclick="renderSales(true)" title="Refresh from server">↻</button>
+            <button class="pb-panel-link" onclick="renderSales(true)" aria-label="Refresh sales" title="Refresh from server">↻</button>
             <button class="pb-panel-link" onclick="exportSalesCsv()" title="Download CSV" style="border-color:var(--accent);color:var(--accent)">↧ CSV</button>
           </div>
         </div>

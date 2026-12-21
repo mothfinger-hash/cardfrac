@@ -6106,7 +6106,21 @@ function _loadAdmin(){
       });
     }
 
+    // Date-only sales use the recorded calendar day. ISO timestamps use
+    // the viewer's local day, consistent with the date picker boundaries.
+    function salesDateLabel(value) {
+      if (!value) return '—';
+      const day = /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(value);
+      const date = new Date(day ? value.replaceAll('/', '-') + 'T00:00:00' : value);
+      return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-US', {
+        month: 'short', day: 'numeric', year: 'numeric'
+      });
+    }
+
+    let salesRequest = 0;
     async function renderSales(forceRefresh) {
+      const request = ++salesRequest;
+      const viewer = currentUser?.id;
       const wrap = document.getElementById('salesContent');
       if (!wrap) return;
       if (!currentUser) {
@@ -6135,6 +6149,7 @@ function _loadAdmin(){
         wantShopSales   ? _fetchSalesLog(fromIso, toIso) : Promise.resolve([]),
         wantMarketplace ? _fetchMarketplaceSales(fromIso, toIso) : Promise.resolve([]),
       ]);
+      if (request !== salesRequest || viewer !== currentUser?.id) return;
       // Offline sales live on collection_items (sold_offline=true) — already
       // loaded into the local collectionItems array. Filter in memory.
       const offlineRows = wantOffline
@@ -6172,13 +6187,16 @@ function _loadAdmin(){
           _raw:           s,
         });
       });
+      // Older orders omit snapshot fields. Use the same listing ID as Purchases.
+      const byListing = new Map(listings.map(l => [String(l.id), l]));
       orderRows.forEach(function(o) {
+        const listing = byListing.get(String(o.listing_id));
         rows.push({
           date:           o.shipped_at || o.completed_at || o.created_at,
           source:         'marketplace',
-          name:           o.listing_name || o.item_name || '?',
-          set_name:       o.listing_set || '',
-          variant:        o.listing_variant || 'normal',
+          name:           o.listing_name || o.item_name || listing?.name || 'Unknown card',
+          set_name:       o.listing_set || listing?.set_name || '',
+          variant:        o.listing_variant || listing?.variant || 'normal',
           qty:            o.quantity || 1,
           unit_price:     Number(o.unit_price || o.seller_payout || 0),
           total:          Number(o.seller_payout || o.total_amount || 0),
@@ -6224,7 +6242,7 @@ function _loadAdmin(){
         bySource[r.source] = (bySource[r.source] || 0) + r.total;
       });
       const summary = ''
-        + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">'
+        + '<div class="sales-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">'
         +   _invSummaryTile('Sales',       String(rows.length),         'var(--text)')
         +   _invSummaryTile('Units',       String(totalQty),            'var(--accent)')
         +   _invSummaryTile('Revenue',     '$' + totalRev.toFixed(2),   'var(--green)')
@@ -6247,24 +6265,24 @@ function _loadAdmin(){
         const variant = (r.variant && r.variant !== 'normal')
           ? ' <span style="font-size:.55rem;color:var(--copper, #d97e3e);letter-spacing:.06em">' + _escHtml(String(r.variant).toUpperCase().replace(/_/g,' ')) + '</span>'
           : '';
-        const dateLabel = (typeof _pbCompactDate === 'function') ? _pbCompactDate(r.date) : String(r.date || '').slice(0,10);
+        const dateLabel = salesDateLabel(r.date);
         const srcLabel = r.source === 'in-store'    ? '<span style="color:var(--accent)">IN-STORE</span>'
                       :  r.source === 'marketplace' ? '<span style="color:var(--copper, #d97e3e)">MARKET</span>'
                       :                                '<span style="color:var(--muted)">OFFLINE</span>';
         return ''
           + '<tr style="border-top:1px solid var(--border)">'
-          +   '<td style="padding:8px 12px;color:var(--muted);font-size:.7rem">' + dateLabel + '</td>'
-          +   '<td style="padding:8px 12px;font-size:.62rem;letter-spacing:.06em">' + srcLabel + '</td>'
-          +   '<td style="padding:8px 12px;color:var(--text)">' + _escHtml(r.name) + variant + '</td>'
-          +   '<td style="padding:8px 12px;color:var(--muted)">' + _escHtml(r.set_name) + '</td>'
-          +   '<td style="padding:8px 12px;text-align:right;color:var(--text)">' + r.qty + '</td>'
-          +   '<td style="padding:8px 12px;text-align:right;color:var(--muted)">$' + r.unit_price.toFixed(2) + '</td>'
-          +   '<td style="padding:8px 12px;text-align:right;color:var(--green);font-weight:700">$' + r.total.toFixed(2) + '</td>'
-          +   '<td style="padding:8px 12px;color:var(--muted);font-size:.65rem;letter-spacing:.06em">' + _escHtml(String(r.payment_method||'').toUpperCase()) + '</td>'
+          +   '<td class="pb-txn-date" style="padding:8px 12px;color:var(--muted);font-size:.7rem">' + dateLabel + '</td>'
+          +   '<td class="pb-txn-source" style="padding:8px 12px;font-size:.62rem;letter-spacing:.06em">' + srcLabel + '</td>'
+          +   '<td class="pb-txn-name" style="padding:8px 12px;color:var(--text)">' + _escHtml(r.name) + variant + '</td>'
+          +   '<td class="pb-txn-set" style="padding:8px 12px;color:var(--muted)">' + _escHtml(r.set_name) + '</td>'
+          +   '<td class="pb-txn-qty" style="padding:8px 12px;text-align:right;color:var(--text)"><span class="pb-txn-label">Qty</span>' + r.qty + '</td>'
+          +   '<td class="pb-txn-unit" style="padding:8px 12px;text-align:right;color:var(--muted)"><span class="pb-txn-label">Unit price</span>$' + r.unit_price.toFixed(2) + '</td>'
+          +   '<td class="pb-txn-total" style="padding:8px 12px;text-align:right;color:var(--green);font-weight:700"><span class="pb-txn-label">Total</span>$' + r.total.toFixed(2) + '</td>'
+          +   '<td class="pb-txn-pay" style="padding:8px 12px;color:var(--muted);font-size:.65rem;letter-spacing:.06em"><span class="pb-txn-label">Payment</span>' + _escHtml(String(r.payment_method||'—').toUpperCase()) + '</td>'
           + '</tr>';
       }).join('');
       wrap.innerHTML = summary
-        + '<div style="overflow-x:auto;border:1px solid var(--border);background:var(--surface);border-radius:8px">'
+        + '<div class="sales-ledger" style="overflow-x:auto;border:1px solid var(--border);background:var(--surface);border-radius:8px">'
         +   '<table style="width:100%;border-collapse:collapse;font-family:\'Space Mono\',monospace;font-size:.72rem">'
         +     '<thead><tr style="background:var(--surface2);color:var(--muted);letter-spacing:.06em">'
         +       '<th style="text-align:left;padding:10px 12px;font-weight:600;font-size:.62rem">DATE</th>'
@@ -7595,6 +7613,22 @@ function _loadAdmin(){
     }
     window._openMasteredFlex = _openMasteredFlex;
 
+    function dashCardTile(item) {
+      const v = (item.current_value||item._compEstimate||item.purchase_price||0)*(item.quantity||1);
+      return `<button type="button" class="ndash-tcard" data-card="${_escHtml(String(item.id))}" onclick="openBinderCardDetail(this.dataset.card)">
+        <div class="ndash-tcard-art">
+          ${item.card_image_url
+            ? `<img src="${_escHtml(_pickThumbVariant(item.card_image_url, 200))}" data-fallback="${_escHtml(item.card_image_url)}" alt="" loading="lazy" decoding="async" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{_binderImgFail(this,this.closest('button').dataset.card)}">`
+            : `<div class="ndash-tcard-art-ph">${_escHtml(item.card_name.slice(0,12))}</div>`}
+        </div>
+        ${(item.quantity||1) > 1 ? `<div class="ndash-tcard-qty">×${item.quantity}</div>` : ''}
+        <div class="ndash-tcard-foot">
+          <div class="ndash-tcard-name">${_escHtml(item.card_name)}</div>
+          ${v>0?`<div class="ndash-tcard-val">$${v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>`:''}
+        </div>
+      </button>`;
+    }
+
     function renderDashboard() {
       if (!currentUser) return;
       // Kick off subsidiary-invite quota lookup on first dashboard render
@@ -7925,21 +7959,7 @@ function _loadAdmin(){
               </div>
               <div class="ndash-panel-body">
                 ${top8.length > 0 ? `<div class="ndash-card-grid">
-                  ${top8.map((item,i) => {
-                    const v = (item.current_value||item._compEstimate||item.purchase_price||0)*(item.quantity||1);
-                    return `<div class="ndash-tcard" onclick="openBinderCardDetail('${item.id}')">
-                      <div class="ndash-tcard-art">
-                        ${item.card_image_url
-                          ? `<img src="${_pickThumbVariant(item.card_image_url, 200)}" data-fallback="${item.card_image_url}" alt="${_escHtml(item.card_name)}" loading="lazy" decoding="async" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{_binderImgFail(this,'${item.id}')}">`
-                          : `<div class="ndash-tcard-art-ph">${_escHtml(item.card_name.slice(0,12))}</div>`}
-                      </div>
-                      ${(item.quantity||1) > 1 ? `<div class="ndash-tcard-qty">×${item.quantity}</div>` : ''}
-                      <div class="ndash-tcard-foot">
-                        <div class="ndash-tcard-name">${_escHtml(item.card_name.slice(0,16))}</div>
-                        ${v>0?`<div class="ndash-tcard-val">$${v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>`:''}
-                      </div>
-                    </div>`;
-                  }).join('')}
+                  ${top8.map(dashCardTile).join('')}
                 </div>`
                 : !_dashReady ? `<div class="ndash-card-grid" aria-busy="true">${Array.from({length:4}).map(()=>`<div class="ndash-tcard"><div class="ndash-tcard-art ndash-tcard-art-ph" style="opacity:.45"></div></div>`).join('')}</div>`
                 : _dashFailed ? `<div style="text-align:center;padding:28px;color:var(--muted);font-size:.8rem">Couldn&rsquo;t load your cards. <button class="ndash-panel-link" onclick="loadCollection().then(renderDashboard)">Retry</button></div>`
@@ -7970,18 +7990,18 @@ function _loadAdmin(){
                   <button class="movers-toggle ${_moversScope==='personal'?'active':''}" onclick="setMoversScope('personal')">Yours</button>
                 </div>
                 <div class="movers-toggle-pair">
-                  <button class="movers-toggle ${_moversDirection==='up'?'active':''}"   onclick="setMoversDirection('up')"   title="Top gainers">↑</button>
-                  <button class="movers-toggle ${_moversDirection==='down'?'active':''}" onclick="setMoversDirection('down')" title="Top losers">↓</button>
+                  <button class="movers-toggle ${_moversDirection==='up'?'active':''}"   onclick="setMoversDirection('up')"   title="Top gainers">↑ Up</button>
+                  <button class="movers-toggle ${_moversDirection==='down'?'active':''}" onclick="setMoversDirection('down')" title="Top losers">↓ Down</button>
                 </div>
                 <div class="movers-toggle-pair">
                   <button class="movers-toggle ${_moversPeriod===1?'active':''}" onclick="setMoversPeriod(1)">24h</button>
                   <button class="movers-toggle ${_moversPeriod===7?'active':''}" onclick="setMoversPeriod(7)">7d</button>
                 </div>
                 <div class="movers-toggle-pair" title="TCG singles vs sealed product (booster boxes, ETBs, tins, decks)">
-                  <button class="movers-toggle ${_moversProductType==='single'?'active':''}" onclick="setMoversProductType('single')">SNG</button>
-                  <button class="movers-toggle ${_moversProductType==='sealed'?'active':''}" onclick="setMoversProductType('sealed')">SLD</button>
+                  <button class="movers-toggle ${_moversProductType==='single'?'active':''}" onclick="setMoversProductType('single')">Singles</button>
+                  <button class="movers-toggle ${_moversProductType==='sealed'?'active':''}" onclick="setMoversProductType('sealed')">Sealed</button>
                 </div>
-                <span class="movers-game-sel">
+                <span class="movers-game-sel" ${_moversScope==='global'?'':'hidden'}>
                   <select class="movers-game-select" onchange="setMoversGame(this.value)" aria-label="Game" title="Which game the global movers show">
                     <option value="pokemon" ${_moversGame==='pokemon'?'selected':''}>Pokémon</option>
                     <option value="magic" ${_moversGame==='magic'?'selected':''}>Magic</option>
@@ -8207,10 +8227,12 @@ function _loadAdmin(){
                 ${_dh}
               </div>
               <div class="ndash-panel-body" style="display:grid;gap:7px">
+                ${!_dashReady || _dashFailed ? `<div role="status">${_dashFailed?'Collection values unavailable.':'Loading collection values…'}</div>` : `
                 <div class="ndash-sum-row"><div class="ndash-sum-l">Portfolio</div><div class="ndash-sum-r" style="color:var(--accent)">${totalValue>0?'$'+totalValue.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'}</div></div>
-                <div class="ndash-sum-row"><div class="ndash-sum-l">Cost Basis</div><div class="ndash-sum-r">$${totalCost.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</div></div>
+                <div class="ndash-sum-row" data-cost-basis><div class="ndash-sum-l">Cost Basis</div><div class="ndash-sum-r">$${totalCost.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</div></div>
                 <div class="ndash-sum-row"><div class="ndash-sum-l">Net Gain</div><div class="ndash-sum-r" style="color:${totalGain>=0?'var(--accent)':'var(--red,#FF4D3D)'}">${gainSign}$${Math.abs(totalGain).toFixed(2)}</div></div>
                 <div class="ndash-sum-row"><div class="ndash-sum-l">Avg Card</div><div class="ndash-sum-r">${avgVal>0?'$'+avgVal.toFixed(2):'—'}</div></div>
+                `}
                 ${totalEarned>0
                   ? `<button type="button" class="ndash-sum-row ndash-sum-link" onclick="switchAccountTab('sales')" title="View sales report"><div class="ndash-sum-l">Total Earned</div><div class="ndash-sum-r">$${totalEarned.toFixed(2)}</div></button>`
                   : `<div class="ndash-sum-row"><div class="ndash-sum-l">Total Earned</div><div class="ndash-sum-r">—</div></div>`}
@@ -8226,9 +8248,11 @@ function _loadAdmin(){
         </div>
 
       </div><!-- /ndash-wrap -->`;
+      content.querySelectorAll('.movers-toggle').forEach(b=>b.setAttribute('aria-pressed',String(b.classList.contains('active'))));
+      content.querySelectorAll('.ndash-collapse-btn').forEach(btn=>setDashDisclosure(btn,false));
       // Restore saved layout order, then wire drag-and-drop + resize
       try {
-        window.PBNight?.mount({content,totalValue,totalCards,ghostCards,activeSales,snapshots,ready:(typeof _initialUserDataLoaded==='undefined'||_initialUserDataLoaded),failed:(typeof _dashCollectionLoadFailed!=='undefined'&&_dashCollectionLoadFailed)});
+        window.PBNight?.mount({content,ownedCards,totalCost,totalValue,totalCards,ghostCards,activeSales,snapshots,ready:(typeof _initialUserDataLoaded==='undefined'||_initialUserDataLoaded),failed:(typeof _dashCollectionLoadFailed!=='undefined'&&_dashCollectionLoadFailed)});
       } catch (err) { console.warn('Night City dashboard unavailable',err); }
       loadDashOrder();
       initDashDrag();
@@ -8678,6 +8702,17 @@ function _loadAdmin(){
     // ── Panel collapse ───────────────────────────────────────────────────────
     var DASH_COLLAPSE_KEY = 'pb_dash_collapse_v1';
 
+    function setDashDisclosure(btn,collapsed) {
+      const panel=btn.closest('[data-panel-id]');
+      const title=panel.querySelector('.ndash-panel-title')?.textContent.trim() || 'panel';
+      btn.title=(collapsed?'Expand ':'Collapse ')+title;
+      btn.setAttribute('aria-label',btn.title);
+      btn.setAttribute('aria-expanded',String(!collapsed));
+      btn.textContent=collapsed?'▸':'▾';
+      const body=panel.querySelector('.ndash-panel-body');
+      if(body) body.inert=collapsed;
+    }
+
     function dashToggleCollapse(btn) {
       var panel = btn.closest('[data-panel-id]');
       if (!panel) return;
@@ -8694,11 +8729,11 @@ function _loadAdmin(){
           body.style.opacity   = '0';
         }
         panel.classList.add('ndash-collapsed');
-        btn.textContent = '▸';
+        setDashDisclosure(btn,true);
       } else {
         // ── Expanding ──
         panel.classList.remove('ndash-collapsed');
-        btn.textContent = '▾';
+        setDashDisclosure(btn,false);
         if (body) {
           body.style.maxHeight = '0';
           body.style.opacity   = '0';
@@ -8734,7 +8769,7 @@ function _loadAdmin(){
           if (!p) return;
           p.classList.add('ndash-collapsed');
           var btn = p.querySelector('.ndash-collapse-btn');
-          if (btn) btn.textContent = '▸';
+          if (btn) setDashDisclosure(btn,true);
           // Apply collapsed state instantly (no transition on page load)
           var body = p.querySelector('.ndash-panel-body');
           if (body) {
@@ -8754,7 +8789,7 @@ function _loadAdmin(){
 
       document.querySelectorAll('[data-panel-id]').forEach(function(panel) {
         // Scan CTA is a fixed-size button — resizing it does nothing useful
-        if (panel.dataset.panelId === 'scan-cta') return;
+        if (panel.classList.contains('ndash-scan-wrap')) return;
 
         var handle = document.createElement('div');
         handle.className = 'ndash-resize-handle';
@@ -8763,7 +8798,9 @@ function _loadAdmin(){
 
         var startY, startH;
         function onMove(clientY) {
-          var newH = Math.max(80, startH + (clientY - startY));
+          const header = panel.querySelector('.ndash-panel-h')?.offsetHeight || 0;
+          const filters = panel.querySelector('.movers-toggles')?.offsetHeight || 0;
+          var newH = Math.max(header + filters + 80, startH + (clientY - startY));
           panel.style.height = newH + 'px';
         }
         function onUp() {
@@ -8822,7 +8859,7 @@ function _loadAdmin(){
     // How many cards fit in the current binder panel height
     function _refreshBinderGrid(panel) {
       var grid = panel.querySelector('.ndash-card-grid');
-      if (!grid) return;
+      if (!grid || grid.hasAttribute('aria-busy') || panel.classList.contains('ndash-collapsed')) return;
       var body = panel.querySelector('.ndash-panel-body');
       if (!body) return;
       var bodyH  = body.clientHeight;
@@ -8830,6 +8867,8 @@ function _loadAdmin(){
       var cols   = 4; // default grid columns
       if (window.innerWidth <= 480) cols = 2;
       else if (window.innerWidth <= 860) cols = 3;
+      // Auto-sized panels must not grow on each ResizeObserver callback.
+      if (!panel.style.height) return;
       var rows = Math.max(2, Math.floor(bodyH / (cardH || 120)));
       var target = rows * cols;
 
@@ -8843,20 +8882,7 @@ function _loadAdmin(){
       var show = sorted.slice(0, Math.min(target, sorted.length, 40));
       if (show.length === grid.children.length) return; // nothing changed
 
-      grid.innerHTML = show.map(function(item, i) {
-        var v = (item.current_value||item.purchase_price||0)*(item.quantity||1);
-        return '<div class="ndash-tcard" onclick="openBinderCardDetail(\'' + item.id + '\')">' +
-          '<div class="ndash-tcard-art">' +
-            (item.card_image_url
-              ? '<img src="' + _pickThumbVariant(item.card_image_url, 200) + '" data-fallback="' + item.card_image_url + '" alt="' + _escHtml(item.card_name) + '" loading="lazy" decoding="async" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{_binderImgFail(this,\'' + item.id + '\')}">'
-              : '<div class="ndash-tcard-art-ph">' + _escHtml(item.card_name.slice(0,12)) + '</div>') +
-          '</div>' +
-          '<div class="ndash-tcard-foot">' +
-            '<div class="ndash-tcard-name">' + _escHtml(item.card_name.slice(0,16)) + '</div>' +
-            (v>0 ? '<div class="ndash-tcard-val">$' + v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) + '</div>' : '') +
-          '</div>' +
-        '</div>';
-      }).join('');
+      grid.innerHTML = show.map(dashCardTile).join('');
     }
 
     // JIT-enrich ghost cards (wishlist items) with live catalog prices.
@@ -9012,7 +9038,7 @@ function _loadAdmin(){
       // Pro tier image-transformation quota. Browser scales the source
       // down to the slot size; the bandwidth delta is small here.
       var img = c.card_image_url
-        ? '<img src="' + c.card_image_url + '" alt="" loading="lazy" decoding="async">'
+        ? '<img src="' + _escHtml(c.card_image_url) + '" alt="" loading="lazy" decoding="async">'
         : '<div class="ndash-fund-mini-ph">♡</div>';
       var progress = target > 0
         ? '<div class="ndash-fund-bar"><div class="ndash-fund-bar-fill" style="width:' + pctStr + '%"></div></div>' +
@@ -9020,13 +9046,13 @@ function _loadAdmin(){
           ' <span style="color:var(--muted);font-size:.62rem">(' + targetLabel + ')</span> ' +
           '(' + pctStr + '%)</div>'
         : '<div class="ndash-fund-progress" style="font-style:italic">No market price or goal set</div>';
-      return '<div class="ndash-fund-row" onclick="openBinderCardDetail(\'' + c.id + '\')">' +
+      return '<button type="button" class="ndash-fund-row" onclick="openBinderCardDetail(\'' + c.id + '\')">' +
         '<div class="ndash-fund-mini">' + img + '</div>' +
         '<div class="ndash-fund-info">' +
           '<div class="ndash-fund-name">' + _escHtml((c.card_name || '').slice(0, 28)) + '</div>' +
           progress +
         '</div>' +
-      '</div>';
+      '</button>';
     }
 
     // Calculate how many ghost-fund rows fit in the current panel
@@ -9039,7 +9065,7 @@ function _loadAdmin(){
       if (!body) return;
       var bodyH = body.clientHeight;
       var rowH  = 64; // approx height of one fund row + gap
-      var rows  = Math.max(1, Math.floor(bodyH / rowH));
+      var rows  = panel.style.height ? Math.max(1, Math.floor(bodyH / rowH)) : 3;
 
       var ghostCards = typeof collectionItems !== 'undefined'
         ? collectionItems.filter(function(c) { return c.is_ghost && !c.sold_offline; })
@@ -9616,8 +9642,8 @@ function _loadAdmin(){
       function row(c) {
         const sign  = c.delta >= 0 ? '+' : '';
         const color = c.delta >= 0 ? 'var(--green)' : 'var(--red)';
-        const name  = (c.name || '').length > 24 ? c.name.slice(0, 23) + '…' : (c.name || '');
-        const setBit = c.set_name ? `<span style="font-size:.6rem;color:var(--muted);margin-left:5px">${c.set_name}</span>` : '';
+        const name  = c.name || 'Unknown card';
+        const setBit = c.set_name ? `<span style="font-size:.6rem;color:var(--muted);margin-left:5px">${_escHtml(c.set_name)}</span>` : '';
         const primary   = sortByDollar
           ? sign + '$' + Math.abs(c.delta).toFixed(2)
           : sign + c.deltaPct.toFixed(1) + '%';
@@ -9626,13 +9652,10 @@ function _loadAdmin(){
           : '(' + sign + '$' + Math.abs(c.delta).toFixed(2) + ')';
         // Escape the catalog_id for safe inline onclick attribute use.
         const safeId = _escJsAttr(c.id);
-        return `<div onclick="openMoversCardDetail('${safeId}')" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer;transition:background-color .12s" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
-          <div style="overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0">
-            <span style="font-size:.75rem;color:var(--text)">${name}</span>
-            ${setBit}
-          </div>
-          <span style="font-size:.78rem;color:${color};font-weight:700;white-space:nowrap;margin-left:8px">${primary} ${secondary}</span>
-        </div>`;
+        return `<button type="button" class="dash-movement" onclick="openMoversCardDetail('${safeId}')">
+          <span><span style="font-size:.75rem;color:var(--text)">${_escHtml(name)}</span>${setBit}</span>
+          <span style="font-size:.78rem;color:${color};font-weight:700">${primary} ${secondary}</span>
+        </button>`;
       }
       const tcgLabel    = (g.game_type || 'pokemon').replace(/^./, c => c.toUpperCase());
       const periodLabel = (g.period === 1) ? '24h' : (g.period + 'd');
@@ -9809,16 +9832,16 @@ function _loadAdmin(){
       function _moverRow(c) {
         const sign  = c.delta >= 0 ? '+' : '';
         const color = c.delta >= 0 ? 'var(--green)' : 'var(--red)';
-        const name  = c.card_name.length > 22 ? c.card_name.slice(0, 21) + '…' : c.card_name;
+        const name  = c.card_name || 'Unknown card';
         const ghostMark = c.is_ghost ? ' <span style="color:var(--teal);font-size:.6rem">♡</span>' : '';
-        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer"
+        return `<button type="button" class="dash-movement"
           onclick="openBinderCardDetail('${c.id}')">
           <div>
-            <span style="font-size:.75rem;color:var(--text)">${name}${ghostMark}</span>
+            <span style="font-size:.75rem;color:var(--text)">${_escHtml(name)}${ghostMark}</span>
             <span style="font-size:.6rem;color:var(--muted);margin-left:5px">${c.periodLabel}</span>
           </div>
           <span style="font-size:.78rem;color:${color};font-weight:700">${sign}${c.deltaPct.toFixed(1)}% (${sign}$${Math.abs(c.delta).toFixed(2)})</span>
-        </div>`;
+        </button>`;
       }
 
       // Personal section — show only the direction the user picked.
@@ -9985,28 +10008,28 @@ function _loadAdmin(){
         content.innerHTML = _connectHtml + _capHtml + '<div class="coll-empty">You have no active listings.<br>Click "List A Card" to get started.</div>';
         return;
       }
-      content.innerHTML = _connectHtml + _capHtml + `<div class="coll-table-wrap"><table class="coll-table">
-        <thead><tr><th>Card</th><th>Grade</th><th>Price</th><th>Status</th><th></th></tr></thead>
+      content.innerHTML = _connectHtml + _capHtml + `<div class="coll-table-wrap pb-seller-ledger"><table class="coll-table">
+        <thead><tr><th>Card</th><th>Grade</th><th>Price</th><th>Status</th><th aria-label="Actions"></th></tr></thead>
         <tbody>${mine.map(l => {
           const price = l.list_price || l.value || 0;
           // Whole row click → viewDetail. The Remove button calls
           // event.stopPropagation() so it doesn't double-fire.
           return `<tr onclick="viewDetail('${l.id}')" style="cursor:pointer">
-            <td>
+            <td class="pb-seller-card">
               <div style="display:flex;align-items:center;gap:8px">
                 ${l.photos && l.photos[0]
-                  ? `<img src="${_pickThumbVariant(l.photos[0], 200)}" data-fallback="${l.photos[0]}" style="height:40px;width:auto;border:1px solid var(--border)" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.display='none';this.onerror=null}" loading="lazy" decoding="async">`
+                  ? `<img src="${_escHtml(_pickThumbVariant(l.photos[0], 200))}" alt="" data-fallback="${_escHtml(l.photos[0])}" style="height:40px;width:auto;border:1px solid var(--border)" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.display='none';this.onerror=null}" loading="lazy" decoding="async">`
                   : `<div title="No photo yet" style="height:40px;width:29px;flex:0 0 auto;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:.85rem">?</div>`}
-                <span style="color:var(--text)">${l.name}</span>
+                <button type="button" class="pb-seller-name" onclick="event.stopPropagation();viewDetail('${l.id}')">${_escHtml(l.name || 'Unknown card')}</button>
                 ${(l.status !== 'sold' && (!l.photos || l.photos.length === 0))
-                  ? `<span title="Add a photo so buyers trust this listing — tap Edit" style="font-size:.58rem;letter-spacing:.05em;padding:2px 6px;border:1px solid var(--copper);color:var(--copper);white-space:nowrap">NEEDS PHOTO</span>`
+                  ? `<span class="pb-seller-photo-note" title="Add a photo so buyers trust this listing — tap Edit" style="font-size:.58rem;letter-spacing:.05em;padding:2px 6px;border:1px solid var(--copper);color:var(--copper);white-space:nowrap">NEEDS PHOTO</span>`
                   : ''}
               </div>
             </td>
-            <td><span class="${l.grade && l.grade !== 'Raw' ? 'grade-badge' : 'raw-badge'}">${l.grade || 'Raw'}</span></td>
-            <td style="color:var(--accent)">$${Number(price).toLocaleString()}</td>
-            <td><span class="badge ${l.status === 'sold' ? 'badge-full' : 'badge-open'}">${l.status || 'Active'}</span></td>
-            <td>
+            <td class="pb-seller-grade"><span class="${l.grade && l.grade !== 'Raw' ? 'grade-badge' : 'raw-badge'}">${_escHtml(l.grade || 'Raw')}</span></td>
+            <td class="pb-seller-price" style="color:var(--accent)">$${Number(price).toLocaleString()}</td>
+            <td class="pb-seller-status"><span class="badge ${l.status === 'sold' ? 'badge-full' : 'badge-open'}">${_escHtml(l.status || 'Active')}</span></td>
+            <td class="pb-seller-actions">
               ${l.status !== 'sold' ? `
                 <div style="display:flex;gap:6px;justify-content:flex-end">
                   <button onclick="event.stopPropagation();openEditMarketplaceListing('${l.id}')" style="background:transparent;border:1px solid var(--accent);color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;padding:4px 8px;cursor:pointer">Edit</button>

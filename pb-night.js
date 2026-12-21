@@ -37,7 +37,7 @@
     observer.observe(area,{subtree:true,childList:true,attributes:true,characterData:true,attributeFilter:['class','style','hidden']});
     refresh();
   }
-  function mount({content,totalValue,totalCards,ghostCards,activeSales,snapshots,ready,failed}) {
+  function mount({content,ownedCards=[],totalCost=0,totalValue,totalCards,ghostCards,activeSales,snapshots,ready,failed}) {
     if (!currentUser || !content.querySelector('.ndash-ribbon-wrap')) return;
     const uid = currentUser.id;
     // Collection readiness (item 2): callers before this change omit `ready`,
@@ -100,6 +100,35 @@ small{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--pe
 button.progress{appearance:none;-webkit-appearance:none;background:none;border:0;padding:0;text-align:left;cursor:pointer;display:block}
 button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .slot.tappable{cursor:pointer}
+#ranges{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;flex:1 1 240px}
+#ranges button{min-height:38px;padding:4px 0}
+#ranges button[aria-pressed=true]{background:rgba(var(--accent-rgb),.1)}
+#overview .expanded{grid-column:1/-1}
+#overview:has(.expanded){grid-template-columns:1fr}
+#overview:has(.expanded) #feature{width:100%;max-width:500px;justify-self:center}
+#expand{display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-align:left;padding:0;border:0;background:none;max-width:100%;min-height:44px}
+#expand:disabled{opacity:1}
+#expand:enabled:after{content:'Inspect ↗';color:var(--mint);font-size:12px}
+.expanded #expand:after{content:'Close ×'}
+.expanded #plot{height:clamp(170px,32vh,320px);cursor:crosshair;touch-action:pan-y}
+#sample{width:100%;min-height:44px;accent-color:var(--mint);margin:0}
+#point{display:block;color:var(--mint);font-weight:bold}
+#costs{max-height:85dvh;overscroll-behavior:contain}
+#costRows button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;min-height:48px;text-align:left;margin:6px 0}
+#costRows span{min-width:0;overflow-wrap:anywhere}
+#costRows b{color:var(--mint)}
+#costRows small{display:block;text-transform:none;letter-spacing:0;color:var(--muted)}
+#costs button{min-height:44px}
+#costs h2{font-size:16px;margin:0;color:var(--peach)}
+@media(max-width:760px){
+  #overview .expanded .chartwrap{order:0}
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:4px}
+  .nc-count{justify-content:space-between;padding:6px 2px;overflow-wrap:anywhere}
+  .stats small{font-size:10px;letter-spacing:0}
+  .hero .actions button,#feature button,#feature select,#ranges button{min-height:44px}
+  .hero .actions button{padding-inline:4px;flex:1;white-space:nowrap}
+  .hero .actions{gap:4px}
+}
 </style><div class=hero>
 <div class=scene aria-hidden=true><div id=sky></div><div class=train></div><div id=weather></div></div>
 <div class=identity><button id=passport aria-label="Open collector passport"><span class=portrait><img id=avatar src="/sprites/moth-wave.webp" alt=""></span><span><small>COLLECTOR PASSPORT</small><span class=handle></span><span class=rank><span id=dna>Collector</span> &nbsp; · &nbsp; LV <span id=level></span></span></span></button>
@@ -111,13 +140,16 @@ button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var
 </div>
 <div id="overview">
 <section><div class="row spread"><small>Collection value</small><div id="ranges"><button data-days="1">1D</button><button data-days="7">7D</button><button data-days="30">1M</button><button data-days="90">3M</button><button data-days="365">1Y</button><button data-days="100000">All</button></div></div>
-<strong id="value"></strong><div id="change"></div><div class="chartwrap"><svg viewBox="0 0 600 150" id="plot" role="img" aria-label="Portfolio value over time" preserveAspectRatio="none"></svg><small id="dates"></small></div>
+<button id="expand" disabled aria-expanded="false" aria-controls="inspection"><strong id="value"></strong></button><div id="change"></div><div class="chartwrap"><svg viewBox="0 0 600 150" id="plot" role="img" aria-label="Portfolio value over time" preserveAspectRatio="none"></svg><small id="dates"></small><div hidden id="inspection"><output id="point"></output><input type="range" id="sample" min="0" step="1" aria-label="Snapshot date"></div></div>
 <div class="row spread stats"><button type="button" class="nc-count" id="ownedBtn"><small>Owned copies</small><b id="owned"></b></button><button type="button" class="nc-count" id="wishBtn"><small>Ghost cards</small><b id="wish"></b></button><button type="button" class="nc-count" id="listedBtn"><small>Listings</small><b id="listed"></b></button></div></section>
 <section id="feature"><div class="row spread"><small>Featured binder</small><button id="pin">Pin page</button></div>
 <div class="row"><select id="books" aria-label="Binder"></select><select id="layout" aria-label="Page layout"><option value="3x3">3×3</option><option value="2x2">2×2</option><option value="1x1">1×1</option></select></div>
 <div class="row spread stage"><button id="prev" aria-label="Previous page">‹</button><div id="board"></div><button id="nextPage" aria-label="Next page">›</button></div>
 <div class="row spread"><span id="page"></span><button id="open">View page</button></div></section>
 </div>
+<dialog id="costs" aria-labelledby="costTitle">
+<div class="row spread"><h2 id="costTitle">Cost basis</h2><button id="closeCosts">Close</button></div>
+<p id="costInfo"></p><div id="costRows"></div><button id="moreCosts">Show more</button></dialog>
 <dialog id="pass"><div class="row spread">Collector passport <button id="closePass">Close</button></div><img id="city" hidden alt=""><canvas width="900" height="570" id="card"></canvas><div class="row spread"><button id="badges">Badges</button><button class="primary" id="download">Save PNG</button></div></dialog>
 `;
     const $ = s=>root.querySelector('#'+s);
@@ -232,13 +264,30 @@ button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var
       if(row.total_value!=null&&Number.isFinite(amount)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<today)points.set(date,amount);
     }
     if(dataReady)points.set(today,totalValue); // add today's point only once the value is confirmed
+    const expand=$('expand'), sample=$('sample'), plot=$('plot');
+    const valuePanel=expand.closest('section');
+    function expandChart(open){
+      valuePanel.classList.toggle('expanded',open);
+      expand.setAttribute('aria-expanded',String(open));
+      $('inspection').hidden=!open;
+      plot.querySelector('#marker')?.remove();
+      if(open) sample.oninput();
+    }
+    expand.onclick=()=>expandChart($('inspection').hidden);
+    valuePanel.onkeydown=e=>{
+      if(e.key==='Escape'&&!$('inspection').hidden){expandChart(false);expand.focus()}
+    };
     function chart(days){
+
       const start=Date.parse(today)-days*86400000;
       const data=[...points].filter(([d])=>Date.parse(d)>=start).sort(([a],[b])=>a.localeCompare(b));
       root.querySelectorAll('[data-days]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.days)===days));
       $('plot').replaceChildren();
       $('dates').textContent='';
+      expand.disabled=data.length<2;
       if(data.length<2){
+        expandChart(false);
+        $('change').style.color='';
         $('change').textContent=hasPriceTracking()?'History needs two snapshots in this range.':'Portfolio history is available with price tracking.';
         $('plot').setAttribute('hidden','');return;
       }
@@ -251,8 +300,33 @@ button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var
       $('change').style.color=gain<0?'var(--red)':'var(--accent)';
       $('dates').textContent=data[0][0]+'  —  '+today;
       $('plot').innerHTML='<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="M'+xy.join(' L')+' L600 150H0Z" fill="url(#fade)"/><polyline points="'+xy.join(' ')+'" stroke="currentColor" stroke-width="3" fill="none"/>';
+      sample.max=String(data.length-1);
+      sample.value=sample.max;
+      sample.oninput=()=>{
+        const i=Number(sample.value), [date,amount]=data[i], [x,y]=xy[i];
+        const label=date+' · '+money(amount);
+        $('point').textContent=label;
+        sample.setAttribute('aria-valuetext',label);
+        let marker=plot.querySelector('#marker');
+        if(!marker){
+          marker=document.createElementNS('http://www.w3.org/2000/svg','path');
+          marker.id='marker';
+          marker.setAttribute('stroke','var(--peach)');
+          marker.setAttribute('stroke-width','3');
+          plot.append(marker);
+        }
+        marker.setAttribute('d','M'+x+' 0V150 M'+(x-7)+' '+y+'h14');
+      };
+      function inspect(e){
+        if($('inspection').hidden)return;
+        const rect=plot.getBoundingClientRect(), x=600*(e.clientX-rect.left)/rect.width;
+        const nearest=xy.reduce((best,p,i)=>Math.abs(p[0]-x)<Math.abs(xy[best][0]-x)?i:best,0);
+        if(Number(sample.value)!==nearest){sample.value=nearest;sample.oninput()}
+      }
+      plot.onpointerdown=plot.onpointermove=inspect;
+      if(!$('inspection').hidden)sample.oninput();
     }
-    root.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>chart(Number(b.dataset.days)));
+    root.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{put('_range',b.dataset.days);chart(Number(b.dataset.days))});
     if(failed){
       // Load error (online, no cache): surface a retry, never a $0 balance.
       const c=$('change');c.textContent='Couldn’t load your collection. ';c.style.color='var(--red)';
@@ -264,7 +338,46 @@ button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var
       $('change').textContent='';$('plot').setAttribute('hidden','');$('dates').textContent='';$('ranges').hidden=true;
     }else{
       $('ranges').hidden=!hasPriceTracking();
-      chart(30);
+      const savedDays=Number(get('_range'));
+      chart([1,7,30,90,365,100000].includes(savedDays)?savedDays:30);
+    }
+    // Use the same unsold, owned rows as the summary, including manually entered prices.
+    const costCell=content.querySelector('[data-cost-basis]');
+    if(costCell && dataReady){
+      const trigger=document.createElement('button');
+      trigger.type='button';
+      trigger.className='ndash-sum-row ndash-sum-link';
+      trigger.setAttribute('aria-haspopup','dialog');
+      trigger.append(...costCell.childNodes);
+      costCell.replaceWith(trigger);
+      $('closeCosts').onclick=()=>$('costs').close();
+      trigger.onclick=()=>{
+        const rows=ownedCards.filter(c=>Number(c.purchase_price));
+        $('costInfo').textContent=money(totalCost)+' across '+rows.length+' priced '+(rows.length===1?'entry':'entries')+'. Includes manual costs. Ghost and sold cards are excluded.';
+        const list=$('costRows');
+        list.replaceChildren();
+        let offset=0;
+        function more(){
+          for(const c of rows.slice(offset,offset+25)){
+            const button=document.createElement('button'), name=document.createElement('span');
+            const detail=document.createElement('small'), amount=document.createElement('b');
+            const qty=c.quantity||1;
+            name.textContent=c.card_name||'Unknown card';
+            detail.textContent=[c.set_name,qty+' × '+money(Number(c.purchase_price))].filter(Boolean).join(' · ');
+            amount.textContent=money(qty*c.purchase_price);
+            name.append(detail);
+            button.append(name,amount);
+            button.onclick=()=>{$('costs').close();openBinderCardDetail(c.id)};
+            list.append(button);
+          }
+          offset+=25;
+          $('moreCosts').hidden=offset>=rows.length;
+        }
+        $('moreCosts').onclick=more;
+        more();
+        $('costs').showModal();
+        $('costs').scrollTop=0;
+      };
     }
     const groups=new Map();
     for(const c of collectionItems){
