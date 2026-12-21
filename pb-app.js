@@ -6106,7 +6106,21 @@ function _loadAdmin(){
       });
     }
 
+    // Date-only sales use the recorded calendar day. ISO timestamps use
+    // the viewer's local day, consistent with the date picker boundaries.
+    function salesDateLabel(value) {
+      if (!value) return '—';
+      const day = /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(value);
+      const date = new Date(day ? value.replaceAll('/', '-') + 'T00:00:00' : value);
+      return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-US', {
+        month: 'short', day: 'numeric', year: 'numeric'
+      });
+    }
+
+    let salesRequest = 0;
     async function renderSales(forceRefresh) {
+      const request = ++salesRequest;
+      const viewer = currentUser?.id;
       const wrap = document.getElementById('salesContent');
       if (!wrap) return;
       if (!currentUser) {
@@ -6135,6 +6149,7 @@ function _loadAdmin(){
         wantShopSales   ? _fetchSalesLog(fromIso, toIso) : Promise.resolve([]),
         wantMarketplace ? _fetchMarketplaceSales(fromIso, toIso) : Promise.resolve([]),
       ]);
+      if (request !== salesRequest || viewer !== currentUser?.id) return;
       // Offline sales live on collection_items (sold_offline=true) — already
       // loaded into the local collectionItems array. Filter in memory.
       const offlineRows = wantOffline
@@ -6172,13 +6187,16 @@ function _loadAdmin(){
           _raw:           s,
         });
       });
+      // Older orders omit snapshot fields. Use the same listing ID as Purchases.
+      const byListing = new Map(listings.map(l => [String(l.id), l]));
       orderRows.forEach(function(o) {
+        const listing = byListing.get(String(o.listing_id));
         rows.push({
           date:           o.shipped_at || o.completed_at || o.created_at,
           source:         'marketplace',
-          name:           o.listing_name || o.item_name || '?',
-          set_name:       o.listing_set || '',
-          variant:        o.listing_variant || 'normal',
+          name:           o.listing_name || o.item_name || listing?.name || 'Unknown card',
+          set_name:       o.listing_set || listing?.set_name || '',
+          variant:        o.listing_variant || listing?.variant || 'normal',
           qty:            o.quantity || 1,
           unit_price:     Number(o.unit_price || o.seller_payout || 0),
           total:          Number(o.seller_payout || o.total_amount || 0),
@@ -6224,7 +6242,7 @@ function _loadAdmin(){
         bySource[r.source] = (bySource[r.source] || 0) + r.total;
       });
       const summary = ''
-        + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">'
+        + '<div class="sales-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">'
         +   _invSummaryTile('Sales',       String(rows.length),         'var(--text)')
         +   _invSummaryTile('Units',       String(totalQty),            'var(--accent)')
         +   _invSummaryTile('Revenue',     '$' + totalRev.toFixed(2),   'var(--green)')
@@ -6247,24 +6265,24 @@ function _loadAdmin(){
         const variant = (r.variant && r.variant !== 'normal')
           ? ' <span style="font-size:.55rem;color:var(--copper, #d97e3e);letter-spacing:.06em">' + _escHtml(String(r.variant).toUpperCase().replace(/_/g,' ')) + '</span>'
           : '';
-        const dateLabel = (typeof _pbCompactDate === 'function') ? _pbCompactDate(r.date) : String(r.date || '').slice(0,10);
+        const dateLabel = salesDateLabel(r.date);
         const srcLabel = r.source === 'in-store'    ? '<span style="color:var(--accent)">IN-STORE</span>'
                       :  r.source === 'marketplace' ? '<span style="color:var(--copper, #d97e3e)">MARKET</span>'
                       :                                '<span style="color:var(--muted)">OFFLINE</span>';
         return ''
           + '<tr style="border-top:1px solid var(--border)">'
-          +   '<td style="padding:8px 12px;color:var(--muted);font-size:.7rem">' + dateLabel + '</td>'
-          +   '<td style="padding:8px 12px;font-size:.62rem;letter-spacing:.06em">' + srcLabel + '</td>'
-          +   '<td style="padding:8px 12px;color:var(--text)">' + _escHtml(r.name) + variant + '</td>'
-          +   '<td style="padding:8px 12px;color:var(--muted)">' + _escHtml(r.set_name) + '</td>'
-          +   '<td style="padding:8px 12px;text-align:right;color:var(--text)">' + r.qty + '</td>'
-          +   '<td style="padding:8px 12px;text-align:right;color:var(--muted)">$' + r.unit_price.toFixed(2) + '</td>'
-          +   '<td style="padding:8px 12px;text-align:right;color:var(--green);font-weight:700">$' + r.total.toFixed(2) + '</td>'
-          +   '<td style="padding:8px 12px;color:var(--muted);font-size:.65rem;letter-spacing:.06em">' + _escHtml(String(r.payment_method||'').toUpperCase()) + '</td>'
+          +   '<td class="pb-txn-date" style="padding:8px 12px;color:var(--muted);font-size:.7rem">' + dateLabel + '</td>'
+          +   '<td class="pb-txn-source" style="padding:8px 12px;font-size:.62rem;letter-spacing:.06em">' + srcLabel + '</td>'
+          +   '<td class="pb-txn-name" style="padding:8px 12px;color:var(--text)">' + _escHtml(r.name) + variant + '</td>'
+          +   '<td class="pb-txn-set" style="padding:8px 12px;color:var(--muted)">' + _escHtml(r.set_name) + '</td>'
+          +   '<td class="pb-txn-qty" style="padding:8px 12px;text-align:right;color:var(--text)"><span class="pb-txn-label">Qty</span>' + r.qty + '</td>'
+          +   '<td class="pb-txn-unit" style="padding:8px 12px;text-align:right;color:var(--muted)"><span class="pb-txn-label">Unit price</span>$' + r.unit_price.toFixed(2) + '</td>'
+          +   '<td class="pb-txn-total" style="padding:8px 12px;text-align:right;color:var(--green);font-weight:700"><span class="pb-txn-label">Total</span>$' + r.total.toFixed(2) + '</td>'
+          +   '<td class="pb-txn-pay" style="padding:8px 12px;color:var(--muted);font-size:.65rem;letter-spacing:.06em"><span class="pb-txn-label">Payment</span>' + _escHtml(String(r.payment_method||'—').toUpperCase()) + '</td>'
           + '</tr>';
       }).join('');
       wrap.innerHTML = summary
-        + '<div style="overflow-x:auto;border:1px solid var(--border);background:var(--surface);border-radius:8px">'
+        + '<div class="sales-ledger" style="overflow-x:auto;border:1px solid var(--border);background:var(--surface);border-radius:8px">'
         +   '<table style="width:100%;border-collapse:collapse;font-family:\'Space Mono\',monospace;font-size:.72rem">'
         +     '<thead><tr style="background:var(--surface2);color:var(--muted);letter-spacing:.06em">'
         +       '<th style="text-align:left;padding:10px 12px;font-weight:600;font-size:.62rem">DATE</th>'
@@ -9985,28 +10003,28 @@ function _loadAdmin(){
         content.innerHTML = _connectHtml + _capHtml + '<div class="coll-empty">You have no active listings.<br>Click "List A Card" to get started.</div>';
         return;
       }
-      content.innerHTML = _connectHtml + _capHtml + `<div class="coll-table-wrap"><table class="coll-table">
-        <thead><tr><th>Card</th><th>Grade</th><th>Price</th><th>Status</th><th></th></tr></thead>
+      content.innerHTML = _connectHtml + _capHtml + `<div class="coll-table-wrap pb-seller-ledger"><table class="coll-table">
+        <thead><tr><th>Card</th><th>Grade</th><th>Price</th><th>Status</th><th aria-label="Actions"></th></tr></thead>
         <tbody>${mine.map(l => {
           const price = l.list_price || l.value || 0;
           // Whole row click → viewDetail. The Remove button calls
           // event.stopPropagation() so it doesn't double-fire.
           return `<tr onclick="viewDetail('${l.id}')" style="cursor:pointer">
-            <td>
+            <td class="pb-seller-card">
               <div style="display:flex;align-items:center;gap:8px">
                 ${l.photos && l.photos[0]
-                  ? `<img src="${_pickThumbVariant(l.photos[0], 200)}" data-fallback="${l.photos[0]}" style="height:40px;width:auto;border:1px solid var(--border)" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.display='none';this.onerror=null}" loading="lazy" decoding="async">`
+                  ? `<img src="${_escHtml(_pickThumbVariant(l.photos[0], 200))}" alt="" data-fallback="${_escHtml(l.photos[0])}" style="height:40px;width:auto;border:1px solid var(--border)" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.display='none';this.onerror=null}" loading="lazy" decoding="async">`
                   : `<div title="No photo yet" style="height:40px;width:29px;flex:0 0 auto;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:.85rem">?</div>`}
-                <span style="color:var(--text)">${l.name}</span>
+                <button type="button" class="pb-seller-name" onclick="event.stopPropagation();viewDetail('${l.id}')">${_escHtml(l.name || 'Unknown card')}</button>
                 ${(l.status !== 'sold' && (!l.photos || l.photos.length === 0))
-                  ? `<span title="Add a photo so buyers trust this listing — tap Edit" style="font-size:.58rem;letter-spacing:.05em;padding:2px 6px;border:1px solid var(--copper);color:var(--copper);white-space:nowrap">NEEDS PHOTO</span>`
+                  ? `<span class="pb-seller-photo-note" title="Add a photo so buyers trust this listing — tap Edit" style="font-size:.58rem;letter-spacing:.05em;padding:2px 6px;border:1px solid var(--copper);color:var(--copper);white-space:nowrap">NEEDS PHOTO</span>`
                   : ''}
               </div>
             </td>
-            <td><span class="${l.grade && l.grade !== 'Raw' ? 'grade-badge' : 'raw-badge'}">${l.grade || 'Raw'}</span></td>
-            <td style="color:var(--accent)">$${Number(price).toLocaleString()}</td>
-            <td><span class="badge ${l.status === 'sold' ? 'badge-full' : 'badge-open'}">${l.status || 'Active'}</span></td>
-            <td>
+            <td class="pb-seller-grade"><span class="${l.grade && l.grade !== 'Raw' ? 'grade-badge' : 'raw-badge'}">${_escHtml(l.grade || 'Raw')}</span></td>
+            <td class="pb-seller-price" style="color:var(--accent)">$${Number(price).toLocaleString()}</td>
+            <td class="pb-seller-status"><span class="badge ${l.status === 'sold' ? 'badge-full' : 'badge-open'}">${_escHtml(l.status || 'Active')}</span></td>
+            <td class="pb-seller-actions">
               ${l.status !== 'sold' ? `
                 <div style="display:flex;gap:6px;justify-content:flex-end">
                   <button onclick="event.stopPropagation();openEditMarketplaceListing('${l.id}')" style="background:transparent;border:1px solid var(--accent);color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;padding:4px 8px;cursor:pointer">Edit</button>
