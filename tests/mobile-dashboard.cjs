@@ -52,3 +52,33 @@ async function test() {
   console.log('Passed seller actions, sales dates, name fallback and out-of-order responses.');
 }
 test().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Both the initial render and panel resize use this tile.
+vm.runInContext([
+  section('function dashCardTile(', 'function renderDashboard()'),
+  section('function _renderGlobalMovers(', 'async function _loadPriceHistorySnapshot'),
+  section('function _renderGhostFundRow(', 'function _refreshGhostFundList'),
+  section('function setDashDisclosure(', 'function dashToggleCollapse(')
+].join('\n'), ctx);
+const tile = ctx.dashCardTile({ id: 4, card_name: 'One & Two', quantity: 2, current_value: 22 });
+assert.match(tile, /×2/);
+assert.match(tile, /\$44.00/);
+assert.match(tile, /One &amp; Two/);
+assert.match(tile, /<button.*data-card="4"/);
+ctx._moversDirection = 'up';
+ctx._escJsAttr = String;
+const market = ctx._renderGlobalMovers({ period: 7, down: [], up: [
+  { id: 'one', name: 'A & B', set_name: '<Rare>', delta: 2, deltaPct: 10 }
+] });
+assert.match(market, /A &amp; B/);
+assert.match(market, /&lt;Rare&gt;/);
+assert.match(ctx._renderGhostFundRow({ id: 8, amount_saved: 12, current_value: 24 }), /50%/);
+const body = {};
+const panel = { querySelector: selector => selector === '.ndash-panel-body' ? body : { textContent: 'Alerts' } };
+const toggle = { closest: () => panel, setAttribute(key, value) { this[key] = value; } };
+for (const closed of [true, false]) {
+  ctx.setDashDisclosure(toggle, closed);
+  assert.equal(body.inert, closed);
+  assert.equal(toggle['aria-expanded'], String(!closed));
+  assert.equal(toggle['aria-label'], closed ? 'Expand Alerts' : 'Collapse Alerts');
+}

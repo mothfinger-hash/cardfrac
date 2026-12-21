@@ -6859,3 +6859,98 @@ body.on-binder .binder-frame > .pb-panel .ac-rail{display:none !important}
   #myListings .pb-panel-title{letter-spacing:0;font-size:10px}
   #myListings .pb-panel-link{font-size:10px;padding-inline:5px}
 }
+
+/* Carry Night City's surface, type and controls through the account views.
+   Leave other pages using the shared panel components alone. */
+#accountPage {
+  --dash-gap:16px;
+  --dash-label:600 11px/1.45 'Space Mono',monospace;
+  --dash-control:600 12px/1.3 'Space Mono',monospace;
+}
+#accountPage > .account-tabs {flex-wrap:wrap;gap:6px;overflow:visible;margin-bottom:var(--dash-gap)}
+#accountPage :is(.account-tab,.pb-panel-link,.ndash-panel-link,.ndash-reset-btn,.movers-game-select) {
+  border:1px solid var(--border);border-radius:6px;box-shadow:none;
+  color:var(--text);background:var(--surface2);font:var(--dash-control);
+  text-transform:none;letter-spacing:0;min-height:36px;padding:7px 10px;cursor:pointer
+}
+#accountPage :is(.account-tab.active,.account-tab:hover,.pb-panel-link:hover,.ndash-panel-link:hover,.ndash-reset-btn:hover,.movers-toggle.active) {
+  color:var(--accent);background:rgba(var(--accent-rgb),.1);border-color:var(--accent)
+}
+#accountPage :is(button,select,summary):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+#accountPage :is(.ndash-panel:not(.ndash-scan-wrap),.account-content>.pb-panel) {
+  min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:none
+}
+#accountPage :is(.ndash-panel-h,.account-content>.pb-panel>.pb-panel-h) {
+  flex-wrap:wrap;gap:6px;padding:10px var(--dash-gap);background:none;border:0;min-height:52px
+}
+#accountPage :is(.ndash-panel-title,.pb-panel-title) {
+  font:var(--dash-label);color:var(--copper);letter-spacing:.6px;text-transform:uppercase;gap:6px;overflow-wrap:anywhere
+}
+#accountPage :is(.ndash-panel-title-ico,.pb-panel-title-ico) {display:none}
+#accountPage :is(.ndash-panel-body,.account-content>.pb-panel>.pb-panel-body) {padding:4px var(--dash-gap) var(--dash-gap)}
+#accountPage .account-content>.pb-panel .pb-panel-actions {flex-wrap:wrap;min-width:0}
+#accountPage :is(.ndash-grid,.ndash-main,.ndash-rail,.ndash-wrap) {min-width:0;gap:var(--dash-gap)}
+#accountPage .ndash-grid {grid-template-columns:minmax(0,1fr) minmax(300px,30%)}
+#accountPage .ndash-panel-h>div:last-child {flex-wrap:wrap;max-width:100%;margin-left:auto}
+#accountPage :is(.ndash-collapse-btn,.ndash-drag-handle) {
+  display:grid;place-items:center;background:transparent;color:var(--muted);font-size:18px;
+  border:0;border-radius:6px;width:32px;height:36px;padding:0;transform:none
+}
+#accountPage .ndash-collapse-btn:hover {background:var(--surface2)}
+#accountPage .ndash-resize-handle {height:14px;flex:none;border:0}
+#accountPage .ndash-resize-handle:after {background:var(--border);width:38px;height:3px}
+#accountPage .ndash-panel:not(.ndash-collapsed)>.ndash-panel-body {overflow-y:auto;overflow-wrap:anywhere}
+#accountPage .ndash-panel.ndash-collapsed>.movers-toggles,
+#accountPage .movers-game-sel[hidden] {display:none}
+#accountPage .ndash-panel.ndash-collapsed>.ndash-panel-body {visibility:hidden}
+#accountPage .ndash-panel:not(.ndash-collapsed)>.ndash-panel-h,
+#accountPage .movers-toggles {flex-shrink:0}
+#accountPage .ndash-panel:not(.ndash-collapsed)>.ndash-panel-body {min-height:66px}
+#accountPage .ndash-panel:not(.ndash-collapsed):not(.ndash-scan-wrap) {min-height:min-content}
+#accountPage .ndash-scan-wrap>.ndash-panel-body {min-height:0}
+#accountPage :is(.ndash-sum-row,.ndash-bk-row,.dash-movement):last-child {border-bottom:none}
+#accountPage .ndash-fund-row {background:transparent;border:0;border-radius:6px;width:100%;text-align:left;color:inherit;padding:5px}
+#accountPage :is(.ndash-fund-row,.ndash-alert-row[onclick]):hover {background:var(--surface2)}
+#accountPage :is([data-dash-dna],#discordConnectPanel) {background:var(--surface)!important;border-radius:10px!important}
+#accountPage [data-dash-dna]>div:first-child>span {font:var(--dash-label)!important;letter-spacing:.6px!important}
+#accountPage [data-dash-dna] button {min-height:40px;font:var(--dash-control)!important;border-radius:6px!important}
+#accountPage .ndash-scan-cta {font:var(--dash-control);letter-spacing:0;box-shadow:none}
+#accountPage :is(.ndash-sum-row,.ndash-bk-row,.dash-movement) {
+  align-items:center;gap:6px;min-height:44px;flex-wrap:wrap;border-bottom:1px solid var(--border);overflow-wrap:anywhere;padding:6px 0
+}
+#accountPage :is(.ndash-sum-l,.ndash-bk-l,.ndash-alert-title,.ndash-fund-name) {
+  font:500 13px/1.45 'Space Mono',monospace;text-transform:none;letter-spacing:0;color:var(--text)
+}
+#accountPage :is(.ndash-alert-sub,.ndash-fund-progress,.ndash-fund-meta) {font:12px/1.5 'Space Mono',monospace;letter-spacing:0}
+#accountPage :is(.ndash-sum-r,.ndash-bk-val) {font:700 15px/1.4 'Space Mono',monospace;font-variant-numeric:tabular-nums;margin-left:auto}
+#accountPage button:is(.ndash-sum-row,.ndash-bk-row) :is(.ndash-sum-l,.ndash-bk-l)::after {content:' ›';color:var(--accent)}
+#accountPage .ndash-tcard {padding:0;min-width:0;width:100%;text-align:left;border-radius:7px;box-shadow:none}
+#accountPage .ndash-tcard-art {width:100%}
+#accountPage .ndash-tcard-foot {padding:24px 7px 7px;background:linear-gradient(transparent,rgba(3,13,19,.93) 40%)}
+#accountPage .ndash-tcard-name {font:600 12px/1.4 'Space Mono',monospace;color:#fff;letter-spacing:0}
+#accountPage .ndash-tcard-val {font:700 14px/1.4 'Space Mono',monospace}
+#accountPage .movers-toggles {gap:7px;padding:0 var(--dash-gap) 10px;justify-content:flex-start}
+#accountPage .movers-toggle-pair {border-radius:7px;background:var(--surface2)}
+#accountPage .movers-toggle {font:var(--dash-control);padding:6px;letter-spacing:0;min-height:36px;flex:1;white-space:nowrap}
+#accountPage .dash-movement {display:flex;justify-content:space-between;background:none;border:0;border-bottom:1px solid var(--border);width:100%;text-align:left;cursor:pointer;font:inherit}
+#accountPage .dash-movement:hover {background:var(--surface2)}
+#accountPage .dash-movement>span:last-child {margin-left:auto}
+#accountPage .dash-chart-section {margin-bottom:0!important}
+@media(max-width:1100px){
+  #accountPage .ndash-grid {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:900px){
+  #accountPage {--dash-gap:12px}
+  #accountPage[data-tab] > :is(.account-tabs,.account-content,.pb-page-hdr){padding-inline:14px}
+  #accountPage .account-content {min-width:0;padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+  #accountPage :is(.account-tab,.nc-menu,.ndash-panel-link,.pb-panel-link,.ndash-reset-btn,.movers-game-select,.ndash-collapse-btn,.ndash-drag-handle) {min-height:44px}
+  #accountPage .movers-toggle {min-height:42px}
+  #accountPage .ndash-panel-h {padding-block:8px}
+}
+@media(max-width:600px){
+  #accountPage .movers-toggles {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #accountPage .movers-toggle {font-size:11px;padding-inline:2px;letter-spacing:-.25px}
+  #accountPage .movers-game-sel {grid-column:1/-1}
+  #accountPage .movers-game-select {width:100%}
+  #accountPage .ndash-panel-h>div:has(>.ndash-panel-link) {width:100%}
+}
