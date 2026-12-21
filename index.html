@@ -2906,53 +2906,6 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     </div>
   </div>
 
-  <!-- PHONDEX MOBILE SEARCH MODAL -->
-  <div class="modal-overlay" id="acMobSearchModal">
-    <div class="modal" style="width:min(420px,92vw);padding:28px 24px">
-      <button class="modal-close" aria-label="Close" onclick="closeModal('acMobSearchModal');acMobSearchOpen=false">×</button>
-      <div style="font-family:'Space Mono','Share Tech Mono',monospace">
-        <div style="font-size:.62rem;letter-spacing:.2em;color:rgba(var(--accent-rgb),.65);margin-bottom:14px">CARD SEARCH</div>
-        <!-- Game / TCG selector — mirrors the desktop dropdown so mobile
-             search isn't pinned to Pokemon. acSetMobGame() handles the
-             selection and toggles the EN/JA strip below (Pokemon-only). -->
-        <div style="margin-bottom:12px">
-          <div style="font-size:.5rem;letter-spacing:.14em;color:rgba(var(--accent-rgb),.45);margin-bottom:5px">GAME</div>
-          <select id="acMobGame" onchange="acSetMobGame(this.value)"
-            style="width:100%;padding:9px 30px 9px 10px;background-color:rgba(255,255,255,.04);color:rgba(225,238,252,.9);font-family:inherit;font-size:.72rem;letter-spacing:.06em;border:1px solid rgba(var(--accent-rgb),.22);border-radius:4px;outline:none;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#1AC7A0 50%),linear-gradient(135deg,#1AC7A0 50%,transparent 50%);background-position:calc(100% - 18px) center,calc(100% - 13px) center;background-size:5px 5px,5px 5px;background-repeat:no-repeat">
-            <option value="pokemon">Pokémon</option>
-            <option value="magic">Magic: The Gathering</option>
-            <option value="yugioh">Yu-Gi-Oh!</option>
-            <option value="onepiece">One Piece</option>
-            <option value="gundam">Gundam</option>
-            <option value="lorcana">Lorcana</option>
-            <option value="dbz">Dragon Ball Z</option>
-          </select>
-        </div>
-        <!-- Pokemon language dropdown — hidden by acSetMobGame for
-             other TCGs (catalog only has multi-language Pokemon coverage).
-             Was an EN/JA toggle; now a native select so CN/KR/Topps
-             fit without crowding the mobile screen. -->
-        <div id="acMobLangRow" style="margin-bottom:16px">
-          <select id="acMobLangSelect" onchange="acSetSearchLang(this.value)"
-            style="width:100%;padding:8px 10px;background:rgba(var(--accent-rgb),.06);color:#1AC7A0;font-family:inherit;font-size:.78rem;letter-spacing:.08em;font-weight:700;border:1px solid rgba(var(--accent-rgb),.35);border-radius:4px;cursor:pointer;outline:none;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#1AC7A0 50%),linear-gradient(135deg,#1AC7A0 50%,transparent 50%);background-position:calc(100% - 18px) center,calc(100% - 13px) center;background-size:5px 5px,5px 5px;background-repeat:no-repeat">
-            <option value="EN">English</option>
-            <option value="JA">Japanese</option>
-            <option value="CN">Chinese</option>
-            <option value="KR">Korean</option>
-            <option value="TOPPS">Topps</option>
-          </select>
-        </div>
-        <input
-          id="acMobInput"
-          type="text"
-          placeholder="Charizard, Pikachu, Mewtwo..."
-          onkeydown="if(event.key==='Enter')acMobSearch()"
-          style="width:100%;background:rgba(255,255,255,.04);border:none;border-bottom:1px solid rgba(var(--accent-rgb),.25);color:rgba(225,238,252,.9);font-family:inherit;font-size:16px;padding:10px 6px;outline:none;margin-bottom:22px;letter-spacing:.03em;box-sizing:border-box;display:block;touch-action:manipulation">
-        <button onclick="acMobSearch()" style="display:block;width:100%;padding:13px;background:#1AC7A0;color:#060810;font-family:inherit;font-weight:bold;font-size:.82rem;letter-spacing:.14em;border:none;cursor:pointer;border-radius:4px;transition:filter .2s" onmouseover="this.style.filter='brightness(1.1)'" onmouseout="this.style.filter=''">SEARCH CARDS</button>
-      </div>
-    </div>
-  </div>
-
   <!-- PAGES -->
   <div id="landingPage" class="page active" style="padding:0;max-width:1440px">
 
@@ -3562,7 +3515,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       </div>
       <!-- List view search — only visible in list mode -->
       <div id="binderListSearchWrap" style="display:none;border-top:1px solid var(--border)">
-        <input id="binderListSearch" type="text" placeholder="Search by name, set, or card #…"
+        <input id="binderListSearch" type="search" aria-label="Search my binder by name, set or number" placeholder="Search my binder"
           oninput="renderBinder()"
           style="width:100%;padding:9px 14px;background:transparent;border:none;color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;box-sizing:border-box;outline:none"
           onfocus="this.style.background='var(--surface2)'" onblur="this.style.background='transparent'">
@@ -3778,34 +3731,42 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
         <!-- Hologram header — matches the desktop CRT title -->
         <div class="ac-mob-title">ADD CARD</div>
-
-        <!-- 2×2 button grid. IDs + onclicks preserved so existing JS
-             handlers (acMobToggleSearch, acNavClick, openMultiScan,
-             openManualAddModal, scanFromAddCard) work unchanged.
-             Glyphs removed per design pass — labels alone are clearer
-             and the row shrinks vertically, giving the card grid more
-             room. 'Manual' renamed to 'Custom' to signal the wider
-             use case (fan art, prototypes, anything not in catalog). -->
-        <div class="ac-nav ac-nav-grid ac-nav-compact">
-          <div class="ac-ni on" id="acNavSearch" onclick="acMobToggleSearch()">
-            <span class="ac-ni-lbl">Search</span>
+        <form id="pbSearchForm" role="search" aria-label="Search all cards">
+          <div class="pb-line">
+            <input id="acMobInput" autocomplete="off" aria-label="Search all cards" placeholder="Name or card number" enterkeyhint="search">
+            <button type="button" id="pbClear" aria-label="Clear search" hidden>×</button>
+            <button type="submit" class="pb-go">Search</button>
           </div>
-          <div class="ac-ni" onclick="acNavClick(this);openManualAddModal()">
-            <span class="ac-ni-lbl">Custom</span>
+          <div class="pb-line">
+            <select id="acMobGame" aria-label="Game"><option value="pokemon">Pokémon</option>
+            <option value="magic">Magic: The Gathering</option>
+            <option value="yugioh">Yu-Gi-Oh!</option>
+            <option value="onepiece">One Piece</option>
+            <option value="gundam">Gundam</option>
+            <option value="lorcana">Lorcana</option>
+            <option value="dbz">Dragon Ball Z</option></select>
+            <span id="acMobLangRow"><select id="acMobLangSelect" aria-label="Language"><option value="EN">English</option>
+            <option value="JA">Japanese</option>
+            <option value="CN">Chinese</option>
+            <option value="KR">Korean</option>
+            <option value="TOPPS">Topps</option></select></span>
+            <button type="button" id="pbLayout" aria-label="Show list">List</button>
           </div>
-          <div class="ac-ni" onclick="acNavClick(this);document.getElementById('acMobScanInput').click()">
-            <span class="ac-ni-lbl">Scan</span>
-          </div>
-          <input id="acMobScanInput" type="file" accept="image/*" capture="environment" style="display:none" onchange="scanFromAddCard(this)">
-          <div class="ac-ni" onclick="acNavClick(this);openMultiScan()">
-            <span class="ac-ni-lbl">Multi Scan</span>
-          </div>
+        </form>
+        <div class="pb-line" id="pbFilters" hidden>
+          <select aria-label="Filter results by set" id="pbSet"></select>
+          <select aria-label="Filter results by rarity" id="pbRarity"></select>
+          <button type="button" id="pbReset" hidden>Reset</button>
         </div>
-
-        <!-- CRT div: wraps the results grid so the tube-on flash
-             doesn't shake the button grid -->
+        <div class="pb-line pb-caption"><span id="pbMatches" role="status"></span><button type="button" id="pbRetry" hidden>Retry</button></div>
         <div class="ac-crt" id="acCrtMob">
-          <div class="ac-mob-grid" id="acMobGrid"></div>
+          <div class="ac-mob-grid" id="acMobGrid" aria-label="Catalog results"></div>
+        </div>
+        <div class="pb-line pb-shortcuts">
+          <button type="button" onclick="document.getElementById('acMobScanInput').click()">Scan</button>
+          <input id="acMobScanInput" type="file" accept="image/*" capture="environment" hidden onchange="scanFromAddCard(this)">
+          <button type="button" onclick="openMultiScan()">Multi Scan</button>
+          <button type="button" onclick="openManualAddModal()">Custom</button>
         </div>
       </div>
     </div>

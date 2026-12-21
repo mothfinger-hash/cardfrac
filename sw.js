@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v748';
+const CACHE = 'pathbinder-v752';
 
 const PRECACHE = [
   '/offline.html',
@@ -662,6 +662,7 @@ const PRECACHE = [
   // (moth analyst: inspect idle, point empty-state). Other poses in /sprites/
   // cache on first use via the generic image handler.
   '/sprites/duffalo-celebrate.webp',
+  '/sprites/duffalo-inspect.webp',
   '/sprites/moth-celebrate.webp',
   '/sprites/moth-inspect.webp',
   '/sprites/moth-point.webp',
