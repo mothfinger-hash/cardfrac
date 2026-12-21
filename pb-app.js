@@ -17745,9 +17745,10 @@ function _loadAdmin(){
           onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.style.visibility='hidden';this.onerror=null}">
         <div style="flex:1;min-width:0">
           <div style="font-size:.78rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.card_name}</div>
-          <div style="font-size:.65rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.set_name || ''}${item.card_number ? ' #' + item.card_number : ''}</div>
+          <div style="font-size:.65rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml(String(item.set_name || ''))} ${item.card_number ? '<b class="pb-num">#'+_escHtml(String(item.card_number))+'</b>' : ''}</div>
+          ${item.quantity>1 && !isGhost ? '<small class="pb-qty">×'+Number(item.quantity)+' copies</small>' : ''}
         </div>
-        <span class="allcards-binder-tag" style="${tagStyle}">${binderName}</span>
+        <span class="allcards-binder-tag" data-empty="${!item.binder_id}" style="${tagStyle}">${_escHtml(binderName)}</span>
         <div style="flex-shrink:0;text-align:right">
           <div style="margin-bottom:2px">${isGhost ? `<span style="color:var(--teal);font-size:.62rem">Wishlist</span>` : `<span class="${isGraded ? 'grade-badge' : 'raw-badge'}" style="font-size:.58rem;padding:1px 4px">${condLabel}</span>`}</div>
           <div style="font-size:.8rem;color:${isGhost ? 'var(--teal)' : 'var(--accent)'};font-weight:700">${isGhost ? '—' : (val > 0 ? '$' + val.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—')}</div>
@@ -20118,7 +20119,8 @@ function _loadAdmin(){
           activeItems = activeItems.filter(c =>
             (c.card_name || '').toLowerCase().includes(q) ||
             (c.set_name  || '').toLowerCase().includes(q) ||
-            (c.card_number || '').toLowerCase().includes(q)
+            String(c.card_number || '').toLowerCase().includes(q) ||
+            ((c.card_name || '')+' '+(c.card_number || '')).toLowerCase().includes(q.replace(/\s+#/, ' '))
           );
         }
       }
@@ -21448,6 +21450,7 @@ function _loadAdmin(){
           foil:               'tcgplayer_foil',
         };
         const wantSrc = VARIANT_SOURCE[variant];
+        result.baseFallback = !!(wantSrc && !tcgMap[wantSrc] && tcgMap.tcgplayer);
         result.tcgplayer = (wantSrc && tcgMap[wantSrc]) || tcgMap['tcgplayer'] || null;
         return result;
       } catch (_) { return null; }
@@ -21568,6 +21571,10 @@ function _loadAdmin(){
         if (!slot) return;
         const extras = await _loadExtraPricesByCatalogId(catalogId, variant);
         slot.innerHTML = _buildExtrasHtml(extras, null, cardName);
+        if(extras?.baseFallback){
+          slot.insertAdjacentHTML('beforeend','<p class="pb-basis">TCGplayer shows the base printing. Exact finish unconfirmed.</p>');
+          return;
+        }
         // Patch the Est_Value tile if it's currently showing the
         // em-dash placeholder. We deliberately don't overwrite an
         // existing displayed value — current_value (when set) reflects
@@ -21608,11 +21615,11 @@ function _loadAdmin(){
     // source. That way the user sees the freshest data from each
     // source even when the catalog has dupes.
     const _setsPriceCache = new Map();
-    async function _loadSetsModalExtraPrices(pokemontcgId, jpMode) {
+    async function _loadSetsModalExtraPrices(pokemontcgId, jpMode, exactCatalog = false) {
       if (!pokemontcgId) return null;
-      const cacheKey = (jpMode ? 'jp-' : '') + pokemontcgId;
+      const cacheKey = (exactCatalog ? 'exact:' : jpMode ? 'jp-' : '') + pokemontcgId;
       if (_setsPriceCache.has(cacheKey)) return _setsPriceCache.get(cacheKey);
-      const candidates = jpMode
+      const candidates = exactCatalog ? [String(pokemontcgId)] : jpMode
         ? ['jp-' + pokemontcgId, 'pd-' + pokemontcgId]
         : ['en-' + pokemontcgId, pokemontcgId];
       try {
@@ -21705,12 +21712,12 @@ function _loadAdmin(){
 
     // Renders the placeholder div for async price + button injection.
     // populateFn runs after the modal is in the DOM and fills the slots.
-    function _renderSetsModalExtrasPlaceholder(pokemontcgId, jpMode, fallbackTcgUrl, cardName, hadPokemontcgPrices) {
+    function _renderSetsModalExtrasPlaceholder(pokemontcgId, jpMode, fallbackTcgUrl, cardName, hadPokemontcgPrices, exactCatalog = false) {
       const elId = 'setsExtras_' + String(pokemontcgId || 'unknown').replace(/[^a-z0-9]/gi, '_');
       setTimeout(async function() {
         const slot = document.getElementById(elId);
         if (!slot) return;
-        const extras = await _loadSetsModalExtraPrices(pokemontcgId, jpMode);
+        const extras = await _loadSetsModalExtraPrices(pokemontcgId, jpMode, exactCatalog);
         const pcRow  = extras && extras.pricecharting;
         const tcgRow = extras && extras.tcgplayer;
         // Build extra price rows. Avoids duplicating anything the
@@ -21877,9 +21884,17 @@ function _loadAdmin(){
       openBinderCardDetail(itemId);
     };
 
-    function openBinderCardDetail(itemId) {
+    function openBinderCardDetail(itemId, full=false) {
       const item = collectionItems.find(c => String(c.id) === String(itemId));
       if (!item) return;
+
+      if(!full && item.api_card_id && !item.sold_offline && currentUser?.id===item.user_id &&
+         window.matchMedia('(max-width:768px)').matches && !document.getElementById('binderDetailModal')?.classList.contains('open')){
+        const card={id:item.api_card_id,name:item.card_name,set:{name:item.set_name,id:item.set_code},number:item.card_number,
+          images:{small:item.card_image_url},rarity:item.rarity,_source:'catalog'};
+        const lang=item.language||'EN';
+        return openSearchCardDetail(0,lang!=='EN',{card,item,lang,game:item.game_type||'pokemon',user:currentUser.id,tile:document.activeElement});
+      }
 
       // ── Ghost / Wishlist card view ─────────────────────────────────────────
       if (item.is_ghost) {
@@ -21973,13 +21988,13 @@ function _loadAdmin(){
 
           <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;justify-content:center;align-items:center">
             <button onclick="convertGhostToOwned('${item.id}')"
-              style="padding:9px 18px;border:1px solid var(--green);background:rgba(210,120,40,.08);color:var(--green);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;cursor:pointer">Mark_As_Owned</button>
+              style="padding:9px 18px;border:1px solid var(--green);background:rgba(210,120,40,.08);color:var(--green);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;cursor:pointer">Mark as owned</button>
             <button onclick="deleteCollectionItem('${item.id}')"
               style="padding:9px 18px;border:1px solid var(--copper);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;cursor:pointer">Remove</button>
           </div>
         `;
         const titleEl = document.getElementById('binderDetailTitle');
-        if (titleEl) { titleEl.textContent = 'Wishlist_Card'; titleEl.style.color = 'var(--teal)'; titleEl.style.display = ''; }
+        if (titleEl) { titleEl.textContent = 'Wishlist card'; titleEl.style.color = 'var(--teal)'; titleEl.style.display = ''; }
         openModal('binderDetailModal');
         return;
       }
@@ -22090,12 +22105,17 @@ function _loadAdmin(){
 
         <!-- Stats 2×2 -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-          <div class="coll-stat-box"><div class="coll-stat-label">Est_Value</div><div class="coll-stat-value" id="binderEstValueTile_${item.id}" style="font-size:.95rem">${unit > 0 ? '$' + unit.toFixed(2) : '—'}</div></div>
+          <div class="coll-stat-box"><div class="coll-stat-label">Est. per copy</div><div class="coll-stat-value" id="binderEstValueTile_${item.id}" style="font-size:.95rem">${unit > 0 ? '$' + unit.toFixed(2) : '—'}</div></div>
           <div class="coll-stat-box"><div class="coll-stat-label">Cost Basis</div><div class="coll-stat-value" style="font-size:.95rem">${unitCost > 0 ? '$' + unitCost.toFixed(2) : '—'}</div></div>
           <div class="coll-stat-box" id="binderGainLossTile_${item.id}"><div class="coll-stat-label" id="binderGainLossLabel_${item.id}">Gain/Loss</div><div class="coll-stat-value ${gainPct === null ? '' : (unitGain >= 0 ? 'coll-gain-pos' : 'coll-gain-neg')}" id="binderGainLossValue_${item.id}" style="font-size:${gainPct === null ? '.6rem' : '.95rem'};${gainPct === null ? 'color:var(--muted);font-weight:400;line-height:1.3' : ''}">${gainPct !== null ? gainSign + '$' + Math.abs(unitGain).toFixed(2) + ' (' + gainSign + gainPct + '%)' : (item.created_at ? 'Loading…' : 'Add cost basis<br>to track')}</div></div>
           <div class="coll-stat-box"><div class="coll-stat-label">Qty</div><div class="coll-stat-value" style="font-size:.95rem">${qty}${(qty > 1 && val > 0) ? `<span style="display:block;font-size:.55rem;color:var(--muted);font-weight:400;letter-spacing:.02em;margin-top:2px">$${val.toFixed(2)} total</span>` : ''}</div></div>
         </div>
 
+        <details class="pb-basis"><summary>How your copy is valued</summary>
+          <p>${item.current_value ? 'Saved estimate' : item._compEstimate ? 'Catalog comparison (exact finish unconfirmed)' : item.purchase_price ? 'Purchase price used because no estimate was available' : 'No saved estimate'} · ${qty} ${qty === 1 ? 'copy' : 'copies'}</p>
+          <p>${unit>0 ? '$'+Number(unit).toFixed(2)+' per copy × '+qty+' = $'+val.toFixed(2) : 'Separate references may be available below.'}</p>
+          <p>With a purchase cost, gain or loss compares the per-copy value with that cost. Market references can differ by date, finish or grade.</p>
+        </details>
         <!-- Multi-source extras: PriceCharting + TCGplayer rows +
              buttons to each product page. Shared renderer with the
              Sets-page card detail modal so the two views stay
@@ -22106,7 +22126,7 @@ function _loadAdmin(){
         ${hasPriceTracking()
           ? `<div id="cardTrendSection_${item.id}" style="margin:0 0 14px;padding:12px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-md)">
                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;gap:8px">
-                 <div style="font-size:.65rem;color:var(--accent);letter-spacing:.08em">// PRICE_TREND</div>
+                 <div style="font-size:.65rem;color:var(--accent);letter-spacing:.08em">Price history</div>
                  <span id="cardTrendRange_${item.id}" style="font-size:.62rem;color:var(--muted);white-space:nowrap">Loading…</span>
                </div>
                <svg id="cardTrendSvg_${item.id}" width="100%" height="70" style="display:block;overflow:visible;background:transparent;border:none">
@@ -22114,7 +22134,7 @@ function _loadAdmin(){
                </svg>
              </div>`
           : `<div style="padding:8px 10px;background:var(--surface2);border:1px dashed var(--border);border-radius:var(--r-md);text-align:center;margin-bottom:12px">
-               <div style="font-size:.62rem;color:var(--muted)">// PRICE_TREND — <span style="color:var(--teal)">Enthusiast+</span></div>
+               <div style="font-size:.62rem;color:var(--muted)">Price history — <span style="color:var(--teal)">Enthusiast+</span></div>
                <button onclick="closeModal('binderDetailModal');renderPricingGrid()" style="margin-top:5px;padding:3px 10px;border:1px solid var(--teal);background:transparent;color:var(--teal);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.62rem;cursor:pointer;border-radius:var(--r-sm)">Upgrade →</button>
              </div>`}
 
@@ -22513,6 +22533,19 @@ function _loadAdmin(){
       if (_wmp) { _wmp.style.display = 'none'; _wmp.textContent = ''; }
       populateBinderDropdown('wishlistBinderId', currentBinderId);
       openModal('addToWishlistModal');
+      if(cardData.pocketQuote){
+        const quote=cardData.pocketQuote;
+        pendingCollectionCard._catalogCurrentValue=quote.value;
+        if(nameEl)nameEl.textContent+=' · '+cardData.language+' · '+quote.label;
+        if(_wmp){
+          _wmp.textContent=quote.value ? quote.provider+' · $'+quote.value.toFixed(2)+' · '+quote.label : 'No quote for this finish';
+          _wmp.style.display='block';
+        }
+        const field=document.getElementById('wishlistPriceUrl');
+        field.value=/^https:\/\//i.test(quote.url||'') ? quote.url : '';
+        field.placeholder='Price source URL for tracking';
+        return;
+      }
       // Auto-populate price URL + show current market price. Two-tier:
       //   1. card_price_urls — legacy hand-curated mapping table (URL only)
       //   2. catalog row — has both URL and live daily-refreshed value
@@ -22618,6 +22651,7 @@ function _loadAdmin(){
         condition:        'raw',
         quantity:         1,
         is_ghost:         true,
+        ...(pendingCollectionCard.pocketQuote ? {language:pendingCollectionCard.language} : {}),
         savings_goal:     savingsGoal,
         amount_saved:     amountSaved,
         price_source_url: priceUrl,
@@ -22647,6 +22681,7 @@ function _loadAdmin(){
       closeModal('addToWishlistModal');
       pendingCollectionCard = null;
       await loadCollection();
+      document.getElementById('addCardPage')?.dispatchEvent(new Event('pb:ownership'));
       // Same slide-in animation as owned cards — wishlist items still
       // live in a binder slot, so the new ghost-card cell animates in.
       if (newRow?.id) window._justAddedCardId = newRow.id;
@@ -23119,86 +23154,916 @@ function _loadAdmin(){
     window.addEventListener('load',   () => { acFitDevice(); acPositionMobLed(); });
     window.addEventListener('resize', () => { acFitDevice(); acPositionMobLed(); });
 
-    let acMobSearchOpen  = false;
-    let acSearchLanguage = 'EN'; // 'EN' | 'JA' — Pokemon only
-    let acMobGame        = 'pokemon'; // 'pokemon' | 'magic' | 'yugioh' | 'onepiece' | 'gundam' | 'dbz'
-
-    function acSetSearchLang(lang) {
-      acSearchLanguage = lang;
-      // Keep the <select> in sync if this was called programmatically
-      // (e.g. game-type change forcing a reset).
-      const sel = document.getElementById('acMobLangSelect');
-      if (sel && sel.value !== lang) sel.value = lang;
-      const inp = document.getElementById('acMobInput');
-      if (inp) {
-        const placeholders = {
-          EN: 'Charizard, Pikachu, Mewtwo...',
-          JA: 'Pikachu, Charizard, Mewtwo...',
-          CN: 'Pikachu, Charizard...',
-          KR: 'Pikachu, Charizard...',
-          TOPPS: 'Pikachu, Charizard, Mewtwo...',
-        };
-        inp.placeholder = placeholders[lang] || 'Card name...';
-      }
+    // Mobile catalog. Keep each result list paired with its original search context.
+    function pbPrintingStatus(card, game, lang) {
+      if (!card.id || !currentUser) return '';
+      const rows = collectionItems.filter(r => !r.sold_offline && r.api_card_id === card.id &&
+        (r.game_type || 'pokemon') === game && (r.language || 'EN') === lang);
+      const qty = rows.reduce((n,r) => n + (r.is_ghost ? 0 : Number(r.quantity || 1)), 0);
+      return [qty ? 'Owned ×' + qty : '', rows.some(r=>r.is_ghost) ? 'Wishlist' : ''].filter(Boolean).join(' · ');
     }
 
-    function acSetMobGame(game) {
-      acMobGame = game;
-      const langRow = document.getElementById('acMobLangRow');
-      if (langRow) langRow.style.display = (game === 'pokemon') ? 'flex' : 'none';
-      const inp = document.getElementById('acMobInput');
-      if (inp) {
-        const placeholders = {
-          pokemon:  acSearchLanguage === 'JA' ? 'Pikachu, Charizard, Mewtwo...' : 'Charizard, Pikachu, Mewtwo...',
-          magic:    'Lightning Bolt, Black Lotus...',
-          yugioh:   'Blue-Eyes, Dark Magician...',
-          onepiece: 'Luffy, Zoro, Nami...',
-          gundam:   'Gundam, Char...',
-          dbz:      'Goku, Vegeta...',
-        };
-        inp.placeholder = placeholders[game] || 'Card name...';
+    // Mobile catalog detail. A base quote cannot establish a specific finish.
+    function pbFinishBook(card, game, rows, reverse) {
+      const book = new Map();
+      const prices = card.tcgplayer?.prices || {};
+      function add(key, label, source, live, available, provider = 'TCGplayer') {
+        const match = rows.filter(r => r.source === source && Number(r.value)>0)
+          .sort((a,b)=>(Date.parse(b.recorded_at)||0)-(Date.parse(a.recorded_at)||0))[0];
+        if (!available && !match && !(live>0)) return;
+        book.set(key,{label, value:match ? Number(match.value) : live>0 ? Number(live) : null,
+          provider:match ? 'TCGplayer' : provider, date:match?.recorded_at || null,
+          url:match?.source_url || card.tcgplayer?.url});
       }
+      const magic = game==='magic';
+      add('normal','Base / default','tcgplayer',magic ? card.prices?.usd : prices.normal?.market || prices.unlimited?.market,true,magic?'Scryfall':'TCGplayer');
+      if(game==='pokemon'){
+        add('reverse_holo','Reverse holo','tcgplayer_reverse_holo',prices.reverseHolofoil?.market,reverse || card.has_reverse_holo || prices.reverseHolofoil);
+        add('holo','Holo','tcgplayer_holo',prices.holofoil?.market || prices.unlimitedHolofoil?.market,prices.holofoil || prices.unlimitedHolofoil);
+        add('1st_edition_holo','1st edition holo','tcgplayer_1st_edition_holo',prices['1stEditionHolofoil']?.market,prices['1stEditionHolofoil']);
+      }
+      if(magic) add('foil','Foil','tcgplayer_foil',card.prices?.usd_foil,false,'Scryfall');
+      return book;
     }
 
-    function acMobSearch() {
-      const mob   = document.getElementById('acMobInput');
-      const query = mob ? mob.value.trim() : '';
-      if (!query) return;
-      acMobSearchOpen = false;
-      closeModal('acMobSearchModal');
-      // Mirror the query into the desktop input so the shared search
-      // functions (which read from cardSearchInput) work identically
-      // on both layouts.
-      const desk = document.getElementById('cardSearchInput');
-      if (desk) desk.value = query;
-      if (acMobGame === 'pokemon') {
-        if (acSearchLanguage === 'JA' || acSearchLanguage === 'CN' ||
-            acSearchLanguage === 'KR' || acSearchLanguage === 'TOPPS') {
-          // Same catalog-prefix path desktop uses — JA queries route
-          // through the JA-specific helper for trigram ranking, the
-          // others go through searchNonEnglishCatalog.
-          if (acSearchLanguage === 'JA') {
-            searchJapaneseCards(query);
-          } else {
-            searchNonEnglishCatalog(query, acSearchLanguage);
+    function pbStageAdd(write, finish) {
+      let state='pending';
+      const timer=setTimeout(commit,7000);
+      async function commit(){
+        if(state!=='pending')return;
+        clearTimeout(timer);
+        state='saving';
+        try { await write(); state='saved'; }
+        catch(err){ state=err?.retryable ? 'failed' : 'unknown'; }
+        finish(state);
+      }
+      return {commit, cancel(){
+        if(state!=='pending')return false;
+        clearTimeout(timer);
+        state='cancelled';
+        finish(state);
+        return true;
+      }};
+    }
+
+    async function pbInsertCopy(d, uid, binder, variant, quantity) {
+      const reject=()=>{throw Object.assign(new Error('Save rejected'),{retryable:true});};
+      const valid=()=>currentUser?.id===uid && (!binder || binders.some(b=>String(b.id)===binder));
+      if(!valid() || !d.apiCardId || !Number.isSafeInteger(quantity) || quantity<1 || quantity>999 || !navigator.onLine)reject();
+      const row={user_id:uid,api_card_id:d.apiCardId,card_name:d.cardName,set_name:d.setName||null,
+        set_code:d.setCode||null,card_number:d.cardNumber||null,card_image_url:d.cardImageUrl||null,
+        game_type:d.gameType,language:d.language,condition:'raw',quantity,variant,binder_id:binder||null,
+        is_ghost:false,rarity:d.rarity||null};
+      try {
+        const {data}=await sb.from('card_price_urls').select('price_source_url').eq('api_card_id',d.apiCardId).maybeSingle();
+        if(data?.price_source_url)row.price_source_url=data.price_source_url;
+      } catch(_) {}
+      applyOverrideToInsertRow(row);
+      if(!valid() || !navigator.onLine || !canAddMoreCards())reject();
+      const {data,error,status}=await sb.from('collection_items').insert(row).select('id').single();
+      if(error && status>=400 && status<500 && status!==408 && status!==406)reject();
+      if(error || !data?.id)throw new Error('Unconfirmed insert');
+      if(currentUser?.id!==uid)return;
+      if(!collectionItems.some(r=>r.id===data.id))
+        collectionItems.push({...row,id:data.id,current_value:null,purchase_price:null,price_history_log:[]});
+      try {sessionStorage.setItem('pb.destination.'+uid,binder);}catch(_){}
+      document.getElementById('addCardPage')?.dispatchEvent(new Event('pb:ownership'));
+      try {checkBadge_stacked();}catch(_){}
+      try {renderCollection();}catch(_){}
+    }
+
+    // V3. Match a specific printing, without assuming old imports are equivalent.
+    // Mobile details V4. Keep the catalog denominator separate from search results.
+    function pbSetCounts(ids,rows,uid,game,language){
+      const set=new Set(ids),owned=new Set(),wishes=new Set();
+      for(const row of rows){
+        if(row.user_id!==uid || row.sold_offline || !set.has(row.api_card_id) ||
+          (row.game_type||'pokemon')!==game || (row.language||'EN')!==language ||
+          !['single','tcg_single'].includes(row.product_type||'single'))continue;
+        (row.is_ghost?wishes:owned).add(row.api_card_id);
+      }
+      for(const id of owned)wishes.delete(id);
+      return {owned:owned.size,wanted:wishes.size,total:set.size};
+    }
+
+    const pbSetLookups=new Map();
+    async function pbSetIds(d){
+      if(!d.apiCardId || !d.setCode || /[%_]/.test(d.setCode))return [];
+      const prefix=d.gameType==='pokemon' && d.language==='EN'?'en-':String(d.apiCardId).match(/^[a-z0-9]+-/i)?.[0];
+      if(!prefix)return [];
+      const key=JSON.stringify([prefix,d.setCode]);
+      if(!pbSetLookups.has(key)){
+        if(pbSetLookups.size>=16)pbSetLookups.delete(pbSetLookups.keys().next().value);
+        pbSetLookups.set(key,(async()=>{
+          const {data,error,count}=await sb.rpc('catalog_cards_in_set',
+            {p_prefix:prefix,p_set_code:d.setCode},{count:'exact'}).select('id').limit(1000);
+          if(error || !data?.length || (count==null ? data.length>=1000 : data.length!==count))throw new Error('Incomplete set');
+          return data.map(c=>c.id).filter(Boolean);
+        })());
+      }
+      try{return await pbSetLookups.get(key);}catch(_){pbSetLookups.delete(key);return [];}
+    }
+
+    async function pbProgress(host,d,uid){
+      if(!uid)return;
+      const ids=await pbSetIds(d);
+      if(!host.isConnected || currentUser?.id!==uid || !ids.includes(d.apiCardId))return;
+      const {owned,total,wanted}=pbSetCounts(ids,collectionItems,uid,d.gameType,d.language);
+      host.innerHTML='<div><b></b><strong></strong></div><progress aria-label="Set completion"></progress><small></small>';
+      host.querySelector('b').textContent=owned===total?'Set complete':'Set progress';
+      host.querySelector('strong').textContent=owned+' / '+total;
+      const bar=host.querySelector('progress');
+      bar.max=total;bar.value=owned;
+      host.querySelector('small').textContent=owned===total?'Every printing collected':(total-owned)+' remaining'+(wanted?' · '+wanted+' on wishlist':'');
+    }
+
+    function pbDuffalo(celebrate = false) {
+      const icon = document.createElement('img');
+      icon.className = 'pb-duffalo';
+      icon.alt = '';
+      icon.width = icon.height = 44;
+      icon.onerror = () => icon.remove();
+      icon.src = celebrate ? '/sprites/duffalo-celebrate.webp' : '/sprites/duffalo-inspect.webp';
+      return icon;
+    }
+
+    function pbFoil(button){
+      const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+      function move(e){
+        if(motion.matches || !e.isPrimary)return;
+        const rect=button.getBoundingClientRect();
+        if(!rect.width || !rect.height)return;
+        const clamp=n=>Math.max(0,Math.min(1,n));
+        const x=clamp((e.clientX-rect.left)/rect.width),y=clamp((e.clientY-rect.top)/rect.height);
+        button.style.setProperty('--px',100*x+'%');
+        button.style.setProperty('--py',100*y+'%');
+        button.style.setProperty('--rx',(0.5-y)*14+'deg');
+        button.style.setProperty('--ry',(x-0.5)*16+'deg');
+        button.classList.add('pb-lit');
+      }
+      function reset(){button.classList.remove('pb-lit');}
+      button.onpointermove=button.onpointerdown=move;
+      button.onpointerleave=button.onpointercancel=reset;
+      button.onpointerup=e=>{if(e.pointerType!=='mouse')reset();};
+    }
+
+    function pbCelebrate(message){
+      document.querySelector('.pb-receipt')?.remove();
+      const toast=document.createElement('div');
+      toast.className='pb-receipt';toast.setAttribute('role','status');
+      toast.append(pbDuffalo(true),document.createTextNode(message));
+      document.body.append(toast);
+      setTimeout(()=>toast.remove(),3000);
+    }
+
+    function pbMemoryPayload(row,uid,source,note,date){
+      if(!uid || uid!==row.user_id || !row.id || row.is_ghost || row.sold_offline)return null;
+      return {user_id:uid,collection_item_id:row.id,source,note:note.trim()||null,
+        acquired_date:date||null,updated_at:new Date().toISOString()};
+    }
+
+    async function pbMemory(host,row,uid){
+      if(!row || row.user_id!==uid || !uid || row.is_ghost)return;
+      const box=document.createElement('div');
+      box.className='pb-keepsake';
+      host.append(box);
+      const live=()=>box.isConnected && currentUser?.id===uid;
+      const dates=[];
+      if(row.became_owned_at)dates.push('Wishlist fulfilled · '+String(row.became_owned_at).slice(0,10));
+      if(row.purchase_date)dates.push('Purchased · '+row.purchase_date);
+      if(row.created_at)dates.push((row.became_owned_at?'Wishlist started':'Added')+' · '+String(row.created_at).slice(0,10));
+      let old;
+      try{
+        const response=await sb.from('card_memories').select('source,note,acquired_date,updated_at')
+          .eq('collection_item_id',row.id).eq('user_id',uid).maybeSingle();
+        if(response.error)throw response.error;
+        old=response.data;
+      }catch(_){
+        if(live())box.textContent=dates.concat('Card memory unavailable').join(' • ');
+        return;
+      }
+      if(!live())return;
+      function show(){
+        box.innerHTML='<strong>Card memory</strong><p></p><small></small><button type="button"></button>';
+        const title=old?[_cardMemorySourceLabel(old.source),old.acquired_date].filter(Boolean).join(' · '):'';
+        box.querySelector('p').textContent=[title,old?.note].filter(Boolean).join('\n');
+        box.querySelector('small').textContent=dates.join('\n');
+        const edit=box.querySelector('button');
+        edit.textContent=old?'Edit memory':'+ Add how you got it';
+        edit.onclick=editor;
+      }
+      function editor(){
+        if(!live())return;
+        const dialog=document.createElement('dialog');
+        dialog.className='pb-memory-editor';
+        dialog.setAttribute('aria-label','Private card memory');
+        dialog.innerHTML='<form><strong>Private card memory</strong><p></p><label>How did you get it?<select></select></label><label>Acquired on<input type="date"></label><label>Story<textarea rows="4" placeholder="What made this card special?"></textarea></label><div role="status"></div><footer><button type="button">Cancel</button><button>Save memory</button></footer></form>';
+        document.body.append(dialog);
+        const form=dialog.querySelector('form'),select=form.querySelector('select'),date=form.querySelector('input'),note=form.querySelector('textarea');
+        form.querySelector('p').textContent=row.card_name;
+        for(const choice of _CARD_MEMORY_SOURCES)select.add(new Option(choice.label,choice.v));
+        if(old?.source==='marketplace')select.add(new Option('Bought on PathBinder','marketplace'));
+        select.value=old?.source||'other';
+        date.value=old?.acquired_date||row.purchase_date||'';
+        note.value=old?.note||'';
+        let saving=false;
+        form.querySelector('button').onclick=()=>dialog.close();
+        dialog.oncancel=e=>{if(saving)e.preventDefault();};
+        dialog.onclose=()=>dialog.remove();
+        dialog.onkeydown=e=>e.stopPropagation();
+        dialog.showModal();
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          if(saving || !live())return;
+          const payload=pbMemoryPayload(row,uid,select.value,note.value,date.value);
+          if(!payload)return;
+          saving=true;
+          for(const el of form.elements)el.disabled=true;
+          const msg=form.querySelector('[role=status]');
+          msg.textContent='Saving…';
+          try{
+            const table=sb.from('card_memories');
+            const request=old?table.update(payload).eq('user_id',uid).eq('collection_item_id',row.id)
+              .eq('updated_at',old.updated_at):table.insert(payload);
+            const {data,error}=await request.select('updated_at').single();
+            if(error || !data?.updated_at)throw new Error();
+            dialog.close();
+            if(!live())return;
+            old={...payload,updated_at:data.updated_at};
+            show();
+            pbCelebrate('Memory saved · '+row.card_name);
+          }catch(_){
+            msg.textContent='Save unconfirmed. Copy your note and reopen the card to check.';
+            saving=false;
+            for(const el of form.elements)el.disabled=false;
           }
-        } else {
-          searchPokemonCards();
-        }
-      } else {
-        // searchOtherTcgCards reads cardSearchInput and renders to both
-        // acDeskGrid and acMobGrid via acRenderMobGrid — same shared
-        // pipeline as desktop.
-        searchOtherTcgCards(acMobGame);
+        };
       }
+      show();
     }
+
+    function pbEligibleStack(c,d,uid,binder,variant) {
+      return !!(uid && d.apiCardId && c.id && c.user_id===uid && c.api_card_id===d.apiCardId &&
+        c.game_type===d.gameType && c.language===d.language && c.variant===variant &&
+        String(c.binder_id??'')===binder && c.condition==='raw' && c.is_ghost===false &&
+        !c.sold_offline && !c.grade_value && !c.cert_number && c.purchase_price==null && !c.purchase_date &&
+        !c.is_listed && !c.listing_id && Number.isInteger(c.quantity) && c.quantity>0 && c.quantity<999);
+    }
+
+    async function pbPatchCopy(uid,old,changes,columns) {
+      const reject=()=>{throw Object.assign(new Error('Refresh this copy'),{retryable:true});};
+      if(!uid || currentUser?.id!==uid || old.user_id!==uid || !old.id || !navigator.onLine)reject();
+      let request=sb.from('collection_items').update(changes).eq('user_id',uid).eq('id',old.id);
+      for(const col of columns)request=old[col]==null ? request.is(col,null) : request.eq(col,old[col]);
+      const {data,error}=await request.select('id').maybeSingle();
+      if(error)throw new Error('Save unconfirmed');
+      if(!data || data.id!==old.id)reject();
+      if(currentUser?.id!==uid)return;
+      const local=collectionItems.find(c=>c.id===old.id);
+      if(local)Object.assign(local,changes);
+      document.getElementById('addCardPage')?.dispatchEvent(new Event('pb:ownership'));
+      try {renderCollection();renderDashboard();}catch(_){}
+    }
+
+    async function pbIncreaseCopy(d,uid,binder,variant,qty,old){
+      if(!pbEligibleStack(old,d,uid,binder,variant) || !Number.isInteger(qty) || qty<1 ||
+          old.quantity+qty>999 || !canAddMoreCards())throw Object.assign(new Error('Invalid stack'),{retryable:true});
+      await pbPatchCopy(uid,old,{quantity:old.quantity+qty},['quantity','language','game_type','variant',
+        'api_card_id','condition','is_ghost','sold_offline','grade_value','cert_number','purchase_price','purchase_date','binder_id']);
+      if(currentUser?.id===uid)try {sessionStorage.setItem('pb.destination.'+uid,binder);}catch(_){}
+    }
+
+    function pbHistoryPoints(rows,days,now=Date.now()){
+      return rows.map(r=>({x:Date.parse(r.recorded_at),y:Number(r.recorded_value)}))
+        .filter(pt=>Number.isFinite(pt.y) && pt.y>0 && pt.x<=now && pt.x>=now-days*86400000)
+        .sort((a,b)=>a.x-b.x);
+    }
+
+    function pbHistory(host,copies,uid,catalogId,variant,active){
+      host.replaceChildren();
+      if(!uid || !hasPriceTracking())return;
+      const catalog=!copies.length;
+      const source={normal:'tcgplayer',reverse_holo:'tcgplayer_reverse_holo',holo:'tcgplayer_holo',
+        '1st_edition_holo':'tcgplayer_1st_edition_holo',foil:'tcgplayer_foil'}[variant];
+      if(catalog && (!source || !catalogId))return;
+      const picker=document.createElement('select');
+      picker.setAttribute('aria-label','Price history copy');
+      copies.forEach((c,i)=>picker.add(new Option((binders.find(b=>b.id===c.binder_id)?.name||'Unsorted')+' · '+c.condition+' · Entry '+(i+1),i)));
+      picker.hidden=copies.length<2;
+      if(!catalog)picker.selectedIndex=Math.max(0,copies.findIndex(c=>c.id===active));
+      const caption=document.createElement('strong'),ranges=document.createElement('div'),chart=document.createElement('div');
+      caption.textContent=catalog?'TCGplayer · '+(variant==='normal'?'Base history':'Finish history'):'Your recorded prices';
+      ranges.className='pb-ranges';
+      host.append(caption,picker,ranges,chart);
+      let days=30, revision=0;
+      function draw(rows){
+        const pts=pbHistoryPoints(rows,days);
+        chart.replaceChildren();
+        if(!pts.length){chart.textContent='No recorded prices in this range.';return;}
+        const point=document.createElement('p');
+        const at=i=>{point.textContent=new Date(pts[i].x).toISOString().slice(0,10)+' UTC · $'+pts[i].y.toFixed(2);};
+        at(pts.length-1);
+        chart.append(point);
+        if(pts.length===1)return;
+        const values=pts.map(t=>t.y),min=Math.min(...values),max=Math.max(...values);
+        const xy=pts.map(t=>[6+288*(t.x-pts[0].x)/(pts.at(-1).x-pts[0].x||1),max===min?45:80-70*(t.y-min)/(max-min)]);
+        chart.insertAdjacentHTML('beforeend','<svg aria-hidden="true" viewBox="0 0 300 90"><polyline fill="none" stroke="currentColor" stroke-width="2" points="'+xy.map(p=>p.join(',')).join(' ')+'"/><circle r="5" fill="currentColor"/></svg>');
+        const cursor=chart.querySelector('circle'),slider=document.createElement('input');
+        slider.type='range';slider.min=0;slider.max=pts.length-1;slider.value=slider.max;
+        slider.setAttribute('aria-label','Inspect price by date');
+        slider.oninput=()=>{
+          const [x,y]=xy[slider.value];cursor.setAttribute('cx',x);cursor.setAttribute('cy',y);
+          at(slider.value);slider.setAttribute('aria-valuetext',point.textContent);
+        };
+        slider.oninput();chart.append(slider);
+      }
+      async function load(){
+        const n=++revision,copy=copies[picker.selectedIndex];
+        chart.textContent='Loading history…';
+        for(const b of ranges.children)b.setAttribute('aria-pressed',String(b.value===String(days)));
+        try {
+          const query=sb.from(catalog?'catalog_price_history':'price_history').select('recorded_at,recorded_value');
+          const {data,error}=await (catalog?query.eq('catalog_id',catalogId).eq('source',source):
+            query.eq('user_id',uid).eq('collection_item_id',copy.id))
+            .gte('recorded_at',new Date(Date.now()-days*86400000).toISOString()).order('recorded_at',{ascending:true});
+          if(error)throw error;
+          if(n===revision && currentUser?.id===uid && hasPriceTracking())draw(data||[]);
+        } catch(_){if(n===revision)chart.textContent='History unavailable. Tap a range to retry.';}
+      }
+      for(const period of [7,30,90]){
+        const b=document.createElement('button');b.value=period;b.textContent=period+'D';
+        b.onclick=()=>{days=period;load();};ranges.append(b);
+      }
+      picker.onchange=load;
+      load();
+    }
+
+    function pbBrowse(overlay,p,blocked){
+      if(!p.neighbors || p.neighbors.length<2)return;
+      const pos=p.neighbors.indexOf(p.tile);
+      if(pos<0)return;
+      const group=document.createElement('div');
+      group.className='pb-browse';
+      group.innerHTML='<button aria-label="Previous card">‹</button><span></span><button aria-label="Next card">›</button>';
+      group.querySelector('span').textContent=(pos+1)+' / '+p.neighbors.length;
+      overlay.querySelector('.pb-head strong').replaceWith(group);
+      const move=step=>{
+        const next=p.neighbors[pos+step];
+        if(!next || blocked() || currentUser?.id!==p.user)return;
+        if(!next.isConnected){
+          const fresh=document.querySelector('#acMobGrid .'+(p.quick?'pb-quick':'pb-hit')+'[data-index="'+next.dataset.index+'"]');
+          if(fresh && fresh.dataset.print===next.dataset.print)fresh.click();
+          return;
+        }
+        next.scrollIntoView({block:'nearest'});
+        next.click();
+      };
+      const [prev,next]=group.querySelectorAll('button');
+      prev.disabled=pos===0;next.disabled=pos===p.neighbors.length-1;
+      prev.onclick=()=>move(-1);next.onclick=()=>move(1);
+      let start;
+      overlay.addEventListener('touchstart',e=>{
+        start=e.touches.length===1 && !e.target.closest('form,input,select,.pb-history,.pb-manage,.pb-stage') ? e.touches[0]:null;
+      },{passive:true});
+      overlay.addEventListener('touchcancel',()=>start=null);
+      overlay.addEventListener('touchend',e=>{
+        if(!start)return;
+        const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;
+        start=null;
+        if(Math.abs(dx)>68 && Math.abs(dx)>2*Math.abs(dy))move(dx<0?1:-1);
+      },{passive:true});
+      overlay.addEventListener('keydown',e=>{
+        if(e.target.closest('input,select'))return;
+        if(e.key==='ArrowLeft' || e.key==='ArrowRight'){e.preventDefault();move(e.key==='ArrowLeft'?-1:1);}
+      });
+    }
+
+    function pbManage(host,c,uid,overlay,refresh){
+      host.replaceChildren();
+      if(!c)return;
+      const title=document.createElement('strong');
+      title.textContent=(binders.find(b=>b.id===c.binder_id)?.name || 'Unsorted')+' · '+(c.is_ghost?'Wishlist':(c.condition||'Raw')+' '+(c.grade_value||'')+' ×'+c.quantity);
+      host.append(title);
+      function action(label,fn){
+        const b=document.createElement('button');b.textContent=label;b.onclick=fn;host.append(b);return b;
+      }
+      if(c.is_ghost){
+        const target=Number(c.savings_goal)||Number(c.current_value)||0,saved=Number(c.amount_saved)||0;
+        const meter=document.createElement('progress');
+        meter.max=target||1;meter.value=Math.min(saved,target);meter.hidden=!target;
+        meter.setAttribute('aria-label','Savings progress');
+        const line=document.createElement('p');
+        line.textContent='$'+saved.toFixed(2)+' saved'+(target?' of $'+target.toFixed(2)+' · $'+Math.max(0,target-saved).toFixed(2)+' left'+(Number(c.savings_goal)?'':' · Market target'):' · No target yet');
+        host.append(line,meter);
+        const fields=['Target ($)','Saved ($)'].map((name,i)=>{
+          const label=document.createElement('label'),input=document.createElement('input');
+          label.textContent=name;input.type='number';input.step='0.01';input.min='0';input.required=true;
+          input.value=i?saved:Number(c.savings_goal)||0;label.append(input);host.append(label);return input;
+        });
+        const message=document.createElement('p');message.setAttribute('role','status');
+        async function write(convert){
+          if(overlay.dataset.writing || !fields.every(f=>f.reportValidity()))return;
+          const changes=convert?{is_ghost:false,amount_saved:0,savings_goal:0,became_owned_at:new Date().toISOString()}:
+            {savings_goal:fields[0].valueAsNumber,amount_saved:fields[1].valueAsNumber};
+          const old={...c};
+          overlay.querySelectorAll('input,select,button').forEach(b=>{if(!b.disabled){b.disabled=true;b.dataset.saving='1';}});
+          overlay.dataset.writing='1';
+          message.textContent='Saving…';
+          try{
+            await pbPatchCopy(uid,old,changes,['is_ghost','amount_saved','savings_goal']);
+            if(uid!==currentUser?.id)return overlay.remove();
+            if(convert)try {checkBadge_phantom_p2();}catch(_){}
+            refresh();
+            pbCelebrate(convert?'Moved to your binder':'Savings updated');
+          } catch(_){message.textContent='Could not confirm. Reload your binder before retrying.';}
+          finally{
+            delete overlay.dataset.writing;
+            overlay.querySelectorAll('[data-saving]').forEach(b=>{b.disabled=false;delete b.dataset.saving;});
+          }
+        }
+        action('Update savings',()=>write(false));
+        const convert=action('Mark as owned',()=>{
+          if(convert.dataset.confirm)return write(true);
+          convert.dataset.confirm='1';convert.textContent='Confirm ownership';
+          message.textContent='This moves the goal into your binder and clears the saved amount and target.';
+        });
+        host.append(message);
+      }else{
+        const info=document.createElement('p');
+        info.textContent=(Number(c.current_value)>0?'Saved estimate $'+Number(c.current_value).toFixed(2):'No saved estimate')+
+          (c.purchase_price!=null?' · Paid $'+Number(c.purchase_price).toFixed(2):'')+' per copy';
+        host.append(info);
+        pbMemory(host,c,uid);
+        action('Edit card',()=>{overlay.remove();openEditCardModal(c.id);});
+      }
+      action(c.is_ghost?'More wishlist options':'More card options',()=>{overlay.remove();openBinderCardDetail(c.id,true);});
+    }
+
+    function pbMobileDetail(overlay,p,d,large) {
+      const q=s=>overlay.querySelector(s);
+      const text=(s,t)=>{q(s).textContent=t;};
+      overlay.innerHTML=`<div class="modal pb-sheet">
+        <div class="pb-head"><strong>PATHBINDER · CARD</strong><button class="modal-close">×</button></div>
+        <header><button class="pb-thumb" aria-label="Enlarge card"><img alt=""></button>
+          <div><h2></h2><p class="pb-print"></p><p class="pb-rarity"></p></div></header>
+        <div class="pb-sections" role="group" aria-label="Card sections"><button>Overview</button><button>Market</button><button>My Card</button></div>
+        <label class="pb-choice">Finish<select aria-label="Finish"></select></label>
+        <div class="pb-quote"><strong></strong><span></span></div>
+        <section><p class="pb-owned"></p><div class="pb-progress"></div><div class="pb-copies"></div><button class="pb-primary pb-next">Add to binder</button></section>
+        <section hidden><div class="pb-history"></div><div class="pb-refs"></div><p>Prices are per raw copy in USD. Grades, condition and purchase cost can change your copy’s value.</p><p class="pb-source"></p></section>
+        <section hidden><div class="pb-manage"></div><button class="pb-new"></button><form>
+          <label hidden>Save as<select class="pb-mode"></select></label>
+          <label>Destination binder<select id="searchCardBinderSelect"><option value="">Unsorted</option></select></label>
+          <label class="pb-choice">Raw · Quantity<input type="number" inputmode="numeric" min="1" max="999" step="1" value="1" required></label>
+          <p class="pb-dup"></p><button class="pb-primary pb-save">Add card</button>
+          <button type="button" class="pb-goal">Add to wishlist</button>
+        </form><div class="pb-stage" hidden><button class="pb-undo">Undo</button><button class="pb-now">Save now</button></div>
+        <p role="status"></p></section>
+        <p class="pb-load" role="status"></p><button class="pb-retry" hidden>Retry prices</button>
+      </div>`;
+      const tabs=[...overlay.querySelectorAll('.pb-sections button')], panes=[...overlay.querySelectorAll('section')];
+      const finish=q('.pb-choice select'), dest=q('#searchCardBinderSelect'), form=q('form');
+      const status=t=>text('section [role=status]',t);
+      const thumb=q('.pb-thumb');
+      document.querySelector('.pb-receipt')?.remove();
+      pbFoil(thumb);
+      thumb.hidden=!d.cardImageUrl;
+      if(d.cardImageUrl)q('img').src=d.cardImageUrl;
+      q('img').onerror=()=>thumb.hidden=true;
+      thumb.onclick=()=>openImageLightbox(large);
+      text('h2',d.cardName);
+      text('.pb-print',[d.setName,'#'+(d.cardNumber||'?'),p.lang].filter(Boolean).join(' · '));
+      text('.pb-rarity',[d.rarity,p.card.artist].filter(Boolean).join(' · '));
+      q('.modal-close').onclick=()=>overlay.remove();
+      const manage=q('.pb-manage'),mode=q('.pb-mode'),modeRow=mode.parentElement;
+      let active=p.item?.id,selectedCopies=[],historyReady=false;
+      function drawHistory(){
+        if(!historyReady && !panes[1].hidden){
+          pbHistory(q('.pb-history'),selectedCopies,p.user,d.apiCardId,finish.value,active);
+          historyReady=true;
+        }
+      }
+      function chooseMode(){
+        if(busy)return;
+        const list=selectedCopies.filter(c=>pbEligibleStack(c,d,p.user,dest.value,finish.value));
+        mode.replaceChildren(new Option('Separate copy',''));
+        for(const c of list)mode.add(new Option('Increase quantity · ×'+c.quantity+' · entry '+(selectedCopies.indexOf(c)+1),String(c.id)));
+        modeRow.hidden=!list.length;
+        mode.onchange=()=>{
+          const stack=list.find(c=>String(c.id)===mode.value);
+          text('.pb-save',stack?'Increase quantity':selectedCopies.length?'Add separate copy':'Add card');
+          q('form input').max=stack?999-stack.quantity:999;
+          if(selectedCopies.length)text('.pb-dup',stack?'Adds to this raw stack. Quantity above is how many to add.':'A separate entry keeps your existing copies unchanged.');
+        };
+        mode.onchange();
+      }
+      pbBrowse(overlay,p,()=>busy || !!overlay.dataset.writing);
+      function view(i){
+        tabs.forEach((t,j)=>{t.setAttribute('aria-pressed',String(i===j));panes[j].hidden=i!==j;});
+        if(i===1)drawHistory();
+        q('.pb-sheet').dataset.panel=i;
+        panes[i].classList.add('pb-pane');
+        q('.pb-sheet').scrollTop=0;
+      }
+      tabs.forEach((t,i)=>t.onclick=()=>view(i));
+      tabs[2].hidden=q('.pb-next').hidden=!currentUser;
+      q('.pb-next').onclick=()=>{view(2);tabs[2].focus();};
+      view(p.quick && currentUser ? 2 : 0);
+      for(const b of binders||[])dest.add(new Option(b.name,b.id));
+      dest.add(new Option('+ New binder','_new_binder'));
+      try {
+        const last=sessionStorage.getItem('pb.destination.'+p.user);
+        if(last && binders.some(b=>String(b.id)===last))dest.value=last;
+      }catch(_){}
+      dest.onchange=()=>{handleBinderDropdownChange(dest);chooseMode();};
+      let book, busy=false, failed=false;
+      const money=n=>n>0?'$'+Number(n).toFixed(2):'No quote';
+      function reference(r){
+        const date=new Date(r.date);
+        return r.value ? r.provider+' · '+(r.date && Number.isFinite(+date)?date.toLocaleDateString(undefined,{timeZone:"UTC"})+" UTC":'Date unavailable') : 'No price for this finish';
+      }
+      function render(){
+        const key=finish.value,r=book.get(key);
+        text('.pb-quote strong',money(r.value));
+        text('.pb-quote span',reference(r)+(key==='normal' && r.value?' · Exact finish unconfirmed':''));
+        for(const ref of overlay.querySelectorAll('.pb-refs [data-finish]'))ref.hidden=ref.dataset.finish===key && !ref.querySelector('a');
+        const matches=collectionItems.filter(c=>p.user && c.user_id===p.user && !c.sold_offline && c.api_card_id===d.apiCardId &&
+          (c.game_type||'pokemon')===p.game && (c.language||'EN')===p.lang && (c.variant||'normal')===key);
+        const owned=matches.filter(c=>!c.is_ghost);
+        const total=owned.reduce((sum,c)=>sum+Number(c.quantity||1),0);
+        const ghost=matches.some(c=>c.is_ghost);
+        pbProgress(q('.pb-progress'),d,p.user);
+        text('.pb-owned',!p.user?'Sign in to add cards':total?'Owned ×'+total+' · '+r.label:ghost?'On your wishlist':'No matching copies found');
+        text('.pb-dup',total?'You own '+total+'. This creates a separate entry.':ghost?'This adds a separate copy and keeps your wishlist goal.':'Creates a separate entry. Edit condition and cost in your binder.');
+        text('.pb-next',total?'Add another':'Add to binder');
+        text('.pb-save',total?'Add separate copy':'Add card');
+        q('.pb-goal').hidden=ghost;
+        selectedCopies=owned;
+        historyReady=false;
+
+        const selected=matches.find(c=>c.id===active) || matches.find(c=>c.is_ghost) || matches[0];
+        active=selected?.id;
+        drawHistory();
+        q('.pb-copies').hidden=matches.length<2;
+        q('.pb-next').hidden=!currentUser || matches.length>1;
+        tabs[2].textContent=selected?.is_ghost && !p.quick?'My Goal':'My Card';
+        text('.pb-next',selected?.is_ghost?'View goal':selected?'Manage card':'Add to binder');
+        pbManage(manage,selected,p.user,overlay,render);
+        manage.hidden=!selected;
+        q('.pb-new').hidden=!selected;
+        q('.pb-new').textContent=selected?.is_ghost?'Add separately and keep goal':'Add another';
+        form.hidden=!!selected && !p.quick;
+        manage.hidden ||= !!p.quick;
+        q('.pb-new').hidden ||= !!p.quick;
+        q('.pb-new').onclick=()=>{form.hidden=false;q('.pb-new').hidden=true;manage.hidden=true;dest.focus();};
+        chooseMode();
+        q('.pb-copies').replaceChildren();
+        for(const c of matches){
+          const btn=document.createElement('button');
+          btn.textContent=c.is_ghost?'View wishlist goal ›':(binders.find(b=>b.id===c.binder_id)?.name||'Unsorted')+' · '+(c.condition||'Raw')+' ×'+(c.quantity||1)+' ›';
+          btn.onclick=()=>{active=c.id;p.quick=false;render();view(2);tabs[2].focus();};
+          q('.pb-copies').append(btn);
+        }
+        text('.pb-source',key==='normal'?'Base is the catalog default. It may represent a different finish.':'A missing finish price stays blank. The base price is shown only for comparison.');
+      }
+      finish.onchange=render;
+      function populate(rows=[],reverse=false,meta={}){
+        const old=finish.value;
+        book=pbFinishBook(p.card,p.game,rows,reverse);
+        for(const c of collectionItems){
+          if(p.user && c.user_id===p.user && c.api_card_id===d.apiCardId && (c.game_type||'pokemon')===p.game && (c.language||'EN')===p.lang &&
+            !c.sold_offline && c.variant && !book.has(c.variant))book.set(c.variant,{label:c.variant.replaceAll('_',' '),value:null});
+        }
+        finish.replaceChildren();
+        const refs=q('.pb-refs');
+        refs.replaceChildren();
+        function ref(label,r,k){
+          const line=document.createElement('p');
+          if(k)line.dataset.finish=k;
+          line.textContent=label+' · '+money(r.value)+' — '+reference(r);
+          if(/^https:\/\//i.test(r.url||'')){
+            const a=document.createElement('a');
+            a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=' View source ↗';line.append(a);
+          }
+          refs.append(line);
+        }
+        for(const [key,r] of book){
+          finish.add(new Option(r.label,key));
+          if(key==='normal')r.url ||= meta.tcgplayer_url;
+          ref(r.label,r,key);
+        }
+        const pc=rows.find(x=>x.source==='pricecharting' && x.value>0);
+        if(PRICECHARTING_ENABLED && pc)ref('General reference',{value:pc.value,provider:'PriceCharting',url:pc.source_url,date:pc.recorded_at});
+        const initial=old||p.item?.variant||'normal';
+        if(book.has(initial))finish.value=initial;
+        render();
+      }
+      async function load(){
+        text('.pb-load','Checking finishes and prices…');
+        q('.pb-retry').hidden=true;
+        try {
+          const [prices,meta]=await Promise.all([
+            sb.from('card_prices').select('source,value,source_url,recorded_at').eq('catalog_id',d.apiCardId),
+            sb.from('catalog').select('has_reverse_holo,tcgplayer_url').eq('id',d.apiCardId).maybeSingle()
+          ]);
+          if(!overlay.isConnected || p.user!==currentUser?.id)return;
+          if(busy || overlay.dataset.writing || overlay.dataset.dirty){text('.pb-load','');return;}
+          populate(prices.data||[],meta.data?.has_reverse_holo,meta.data||{});
+          if(prices.error || meta.error)throw new Error();
+          text('.pb-load','');
+        }catch(_){
+          text('.pb-load','Some finishes or prices may be unavailable.');
+          q('.pb-retry').hidden=false;
+        }
+      }
+      overlay.addEventListener('input',e=>{
+        if(e.target.closest('.pb-manage,form'))overlay.dataset.dirty='1';
+      });
+      populate();
+      q('.pb-retry').onclick=load;
+      load();
+      q('.pb-goal').onclick=()=>{
+        if(busy || p.user!==currentUser?.id)return;
+        overlay.remove();
+        openAddToWishlistModal({...d,variant:finish.value,pocketQuote:book.get(finish.value),currentValue:book.get(finish.value).value});
+      };
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(busy || failed || !p.user || p.user!==currentUser?.id)return;
+        if(!navigator.onLine)return status('Offline. Reconnect and try again.');
+        if(!canAddMoreCards())return openPricingModal('enthusiast');
+        const binder=dest.value, key=finish.value, qty=form.querySelector('input[type=number]').valueAsNumber;
+        if(!form.reportValidity() || !book.has(key) || binder==='_new_binder')return;
+        const target=selectedCopies.find(c=>String(c.id)===mode.value);
+        if(mode.value && !target)return status('Select a matching entry again.');
+        const stack=target?{...target}:null;
+        const summary=book.get(key).label+' · Raw '+(stack?'×'+stack.quantity+' → ×'+(stack.quantity+qty):'×'+qty)+' · '+dest.selectedOptions[0].text;
+        busy=true;
+        const stage=q('.pb-stage');
+        form.hidden=true;stage.hidden=false;
+        const locked=[...tabs,finish,q('.pb-retry'),...overlay.querySelectorAll('.pb-browse button:not(:disabled)')];
+        locked.forEach(b=>b.disabled=true);
+        status(summary+' · Saving in 7 seconds. Closing now cancels.');
+        const undo=q('.pb-undo'),now=q('.pb-now');
+        undo.focus({preventScroll:true});
+        q('.pb-sheet').scrollTop=0;
+        const watcher=new MutationObserver(()=>{if(!overlay.isConnected)job.cancel();});
+        const cancel=()=>job.cancel();
+        const job=pbStageAdd(async()=>{
+          if(!overlay.isConnected)throw new Error();
+          stage.hidden=true;
+          status('Saving…');
+          if(stack)await pbIncreaseCopy(d,p.user,binder,key,qty,stack);
+          else await pbInsertCopy(d,p.user,binder,key,qty);
+        },state=>{
+          watcher.disconnect();
+          window.removeEventListener('pagehide',cancel);
+          if(p.user!==currentUser?.id){overlay.remove();return;}
+          if(state==='saved'){
+            overlay.remove();
+            pbCelebrate(d.cardName+' added · '+summary);
+            return;
+          }
+          failed=state==='unknown';
+          busy=false;
+          locked.forEach(b=>b.disabled=false);
+          form.hidden=false;
+          stage.hidden=true;
+          q('.pb-save').disabled=failed;
+          const msg=failed?'Save unconfirmed. Reload your binder before adding again.':state==='failed'?'Could not save. Check your binder selection and connection, then try again.':'Canceled. Nothing saved.';
+          status(msg);
+          if(!overlay.isConnected && state!=='cancelled')showToast(msg);
+          if(overlay.isConnected)dest.focus({preventScroll:true});
+        });
+        watcher.observe(document.body,{childList:true});
+        window.addEventListener('pagehide',cancel);
+        undo.onclick=cancel;now.onclick=job.commit;
+      };
+    }
+
+    function initPocketSearch() {
+      const byId = id => document.getElementById(id);
+      const input = byId('acMobInput'), grid = byId('acMobGrid'), status = byId('pbMatches');
+      if (!input || !grid || !status) return;
+      input.closest('.ac-mob-shell')?.querySelector('.ac-mob-title')?.prepend(pbDuffalo());
+      const game = byId('acMobGame'), language = byId('acMobLangSelect');
+      const layout = byId('pbLayout'), set = byId('pbSet'), rarity = byId('pbRarity');
+      const retry = byId('pbRetry'), tools = byId('pbFilters');
+      let revision = 0, timer, results = [], context, opening = false;
+      function refreshOwnership() {
+        if (!context || !results.length) return;
+        const top = grid.scrollTop;
+        paint();
+        grid.scrollTop = top;
+      }
+      byId('addCardPage').addEventListener('pb:ownership', refreshOwnership);
+      const listMode = on => {
+        grid.classList.toggle('pb-list',on);
+        layout.textContent = on ? 'Grid' : 'List';
+        layout.setAttribute('aria-label', on ? 'Show grid' : 'Show list');
+      };
+      try { listMode(localStorage.getItem('pb.catalog.layout') === 'list'); } catch { listMode(false); }
+      layout.onclick = () => {
+        const on = !grid.classList.contains('pb-list');
+        listMode(on);
+        try { localStorage.setItem('pb.catalog.layout', on ? 'list' : 'grid'); } catch {}
+      };
+      function options(el, title, values) {
+        el.replaceChildren(new Option(title,''));
+        for (const val of [...new Set(values.filter(Boolean))].sort()) el.add(new Option(val,val));
+        el.disabled = el.options.length === 1;
+      }
+      function paint() {
+        const frag = document.createDocumentFragment();
+        results.forEach((card,index) => {
+          if ((set.value && set.value !== card.set?.name) || (rarity.value && rarity.value !== card.rarity)) return;
+          const tile = document.createElement('button');
+          tile.type = 'button';
+          tile.className = 'pb-hit';
+          tile.dataset.index = index;
+          tile.dataset.print = card.id;
+          const art = document.createElement('span');
+          art.className = 'pb-art';
+          art.textContent = 'No image';
+          const src = card.images?.small || '';
+          if (/^(https:\/\/|\/(?!\/))/i.test(src)) {
+            const img = document.createElement('img');
+            img.alt = ''; img.loading = 'lazy';
+            img.onerror = () => {art.textContent='No image';};
+            img.src = src;
+            art.replaceChildren(img);
+          }
+          const copy = document.createElement('span');
+          const line = (tag,value) => {
+            const el = document.createElement(tag);
+            el.textContent = value;
+            copy.append(el);
+          };
+          line('strong',card.name || 'Unnamed card');
+          if (card.number != null && card.number !== "") line('b','#'+card.number);
+          line('span',' '+(card.set?.name || 'Unknown set'));
+          const ownership = pbPrintingStatus(card,context.game,context.lang);
+          if (ownership) {
+            line('em',ownership);
+            tile.dataset.state=ownership.includes('Owned')?'owned':'wish';
+          }
+          tile.append(art,copy);
+          const result=document.createElement('div');
+          result.className='pb-result';
+          result.append(tile);
+          if(currentUser && card.id){
+            const quick=document.createElement('button');
+            quick.type='button';
+            quick.className='pb-quick';
+            quick.dataset.index=index;
+            quick.dataset.print=card.id;
+            quick.setAttribute('aria-label','Quick add '+card.name+' #'+card.number+' '+(card.set?.name||''));
+            quick.textContent='+';
+            result.append(quick);
+          }
+          frag.append(result);
+        });
+        const count = frag.childElementCount;
+        grid.replaceChildren(frag);
+        grid.scrollTop = 0;
+        status.textContent = count ? (count === results.length ? count : count+' of '+results.length)+' matches' :
+          (results.length ? 'No matches. Clear filters.' : 'No matches. Try a name or number.');
+        if (count === 1 && results.length === 1) status.textContent = '1 match';
+        byId('pbReset').hidden = !set.value && !rarity.value;
+      }
+      set.onchange = rarity.onchange = paint;
+      byId('pbReset').onclick = () => {set.value = rarity.value = ''; paint();};
+      grid.addEventListener('click',async e => {
+        const tile = e.target.closest('.pb-hit,.pb-quick');
+        if (!tile || opening) return;
+        const index = Number(tile.dataset.index);
+        const card = results[index];
+        if (!card) return;
+        opening = true;
+        tile.setAttribute('aria-busy','true');
+        try {
+          remember();
+          const neighbors=[...grid.querySelectorAll(tile.classList.contains('pb-quick')?'.pb-quick':'.pb-hit')];
+          await openSearchCardDetail(index,context.lang !== 'EN',{...context,card,tile,neighbors,quick:tile.classList.contains("pb-quick"),user:currentUser?.id});
+        } catch (error) {
+          console.warn('Unable to open card',error);
+          status.textContent='Could not open the card. Try again.';
+        } finally {
+          opening = false;
+          tile.removeAttribute('aria-busy');
+        }
+      });
+      const recent=document.createElement('div');
+      recent.className='pb-recent';
+      byId('pbSearchForm').after(recent);
+      const historyKey=()=> 'pb.recent.v3.'+(currentUser?.id||'guest');
+      function readRecent(){
+        try{return JSON.parse(sessionStorage.getItem(historyKey())||'[]').slice(0,6);}catch(_){return [];}
+      }
+      function remember(){
+        if(!context || !input.value.trim())return;
+        const record={...context,term:input.value.trim().slice(0,100),set:set.value,rarity:rarity.value};
+        const same=r=>['game','lang','term','set','rarity'].every(k=>r[k]===record[k]);
+        const entries=readRecent(),old=entries.find(same);
+        record.count=(old?.count||0)+1;
+        try{sessionStorage.setItem(historyKey(),JSON.stringify([record,...entries.filter(r=>!same(r))].slice(0,6)));}catch(_){}
+      }
+      function recentButtons(){
+        recent.replaceChildren();
+        recent.hidden=true;
+        if(input.value.trim())return;
+        const entries=readRecent();
+        if(!entries.length)return;
+        recent.hidden=false;
+        function chip(label,fn){
+          const b=document.createElement('button');
+          b.textContent=label;b.onclick=fn;recent.append(b);
+        }
+        chip('Clear recent',()=>{try{sessionStorage.removeItem(historyKey());}catch(_){}recentButtons();});
+        entries.forEach(r=>chip([r.term,r.term.toLowerCase().replaceAll(' ','')===r.game?'':r.game,r.lang,r.set,r.rarity].filter(Boolean).join(' · '),()=>{
+          input.value=r.term;game.value=r.game;language.value=r.lang;schedule(true,r);
+        }));
+      }
+      input.addEventListener('focus',recentButtons);
+      const frequent=document.createElement('button');
+      frequent.textContent='Frequent filters';
+      frequent.hidden=true;
+      tools.after(frequent);
+      frequent.className='pb-frequent';
+      function offerFilters(){
+        const r=readRecent().filter(r=>r.count>=2 && (r.set||r.rarity) && r.game===context.game && r.lang===context.lang &&
+          [...set.options].some(o=>o.value===r.set) && [...rarity.options].some(o=>o.value===r.rarity))
+          .sort((a,b)=>b.count-a.count)[0];
+        frequent.hidden=!r;
+        if(r){
+          frequent.textContent='Use '+[r.set,r.rarity].filter(Boolean).join(' · ');
+          frequent.onclick=()=>{set.value=r.set;rarity.value=r.rarity;paint();frequent.hidden=true;};
+        }
+      }
+      function schedule(now,restore=null) {
+        frequent.hidden=true;
+        recentButtons();
+        clearTimeout(timer);
+        const id = ++revision;
+        const term = input.value.trim();
+        const selected = game.value;
+        const lang = selected === 'pokemon' ? language.value : 'EN';
+        byId('acMobLangRow').hidden = selected !== 'pokemon';
+        byId('pbClear').hidden = !input.value;
+        results = [];
+        grid.replaceChildren();
+        retry.hidden = true;
+        tools.hidden = true;
+        if (!term) {status.textContent = 'Search by name or card number';return;}
+        if (!now && term.length < 2) {status.textContent='Type more or tap Search';return;}
+        status.textContent='Searching…';
+        timer=setTimeout(async()=>{
+          const pair=term.match(/^(.+?)\s+#?(\d+[a-z]?)(?:\/\d+)?$/i);
+          const q=pair ? pair[1] : term.replace(/^#(?=\d)/,'');
+          try {
+            let cards = selected !== 'pokemon' ? await searchOtherTcgCards(selected,q) :
+              lang === 'EN' ? await searchPokemonCards(q) :
+              lang === 'JA' && !/^\d/.test(q) ? await searchJapaneseCards(q,true) :
+              await searchNonEnglishCatalog(q,lang,true);
+            if (id !== revision) return;
+            if (!Array.isArray(cards)) throw new Error('Search unavailable');
+            if (pair) {
+              const norm = n=>String(n||'').split('/')[0].replace(/^0+(?=\d)/,'').toLowerCase();
+              cards = cards.filter(card=>norm(card.number)===norm(pair[2]));
+            }
+            results = cards;
+            context = {game:selected,lang};
+            options(set,'Set',cards.map(r=>r.set?.name));
+            options(rarity,'Rarity',cards.map(r=>r.rarity));
+            if(restore){
+              if([...set.options].some(o=>o.value===restore.set))set.value=restore.set;
+              if([...rarity.options].some(o=>o.value===restore.rarity))rarity.value=restore.rarity;
+            }
+            offerFilters();
+            tools.hidden = !cards.length;
+            paint();
+          } catch {
+            if (id !== revision) return;
+            status.textContent='Search unavailable.';
+            retry.hidden=false;
+          }
+        },now ? 0 : 390);
+      }
+      byId('pbSearchForm').onsubmit=e=>{e.preventDefault();input.blur();schedule(true);};
+      input.oninput=e=>{if (!e.isComposing) schedule(false);};
+      input.oncompositionend=()=>schedule(false);
+      byId('pbClear').onclick=()=>{input.value='';schedule(false);input.focus();};
+      retry.onclick=game.onchange=language.onchange=()=>schedule(true);
+      schedule(false);
+    }
+    initPocketSearch();
 
     // ── JP card search — queries the Supabase catalog table (jp- prefixed rows) ──
-    async function searchJapaneseCards(query) {
+    async function searchJapaneseCards(query, pocket = null) {
       const grid = document.getElementById('acMobGrid');
       if (!grid) return;
-      grid.innerHTML = '<div class="ac-mc" style="grid-column:1/-1"><div class="ac-mc-ph" id="_jpSearchStatus" style="color:rgba(var(--accent-rgb),.35);font-size:.55em;letter-spacing:.1em;text-align:center">SEARCHING JP DATABASE…</div></div>';
-      _setProcessingText(document.getElementById('_jpSearchStatus'), 'SEARCHING JP DATABASE…');
+      if (!pocket) grid.innerHTML = '<div class="ac-mc" style="grid-column:1/-1"><div class="ac-mc-ph" id="_jpSearchStatus" style="color:rgba(var(--accent-rgb),.35);font-size:.55em;letter-spacing:.1em;text-align:center">SEARCHING JP DATABASE…</div></div>';
+      if (!pocket) _setProcessingText(document.getElementById('_jpSearchStatus'), 'SEARCHING JP DATABASE…');
 
       try {
         // Use the same RPC as EN search but with jp_mode='only' — gives
@@ -23220,6 +24085,7 @@ function _loadAdmin(){
         if (error) throw new Error(error.message);
 
         if (!items || !items.length) {
+          if (pocket) return [];
           grid.innerHTML = '<div class="ac-mc" style="grid-column:1/-1"><div class="ac-mc-ph" style="color:rgba(var(--accent-rgb),.3);font-size:.5em;text-align:center;padding:12px;line-height:1.7">NO JP CARDS FOUND<br><span style="opacity:.5;font-size:.9em">Try a different name</span></div></div>';
           return;
         }
@@ -23235,6 +24101,7 @@ function _loadAdmin(){
           _fromCatalog: true,
         }));
 
+        if (pocket) return normalised;
         window._acLastJpCards = normalised;
         const html = normalised.map((card, idx) => {
           return `<div class="ac-mc" onclick="openSearchCardDetail(${idx}, true)">
@@ -23253,30 +24120,13 @@ function _loadAdmin(){
         acCrtFlash('acCrtMob');
 
       } catch (err) {
+        if (pocket) return null;
         const msg = err?.message || String(err);
         grid.innerHTML = `<div class="ac-mc" style="grid-column:1/-1"><div class="ac-mc-ph" style="color:rgba(255,80,80,.5);font-size:.45em;text-align:center;padding:8px">Search error:<br>${msg}</div></div>`;
         console.error('[searchJapaneseCards]', err);
       }
     }
 
-
-    function acMobToggleSearch() {
-      if (!acMobSearchOpen) {
-        acMobSearchOpen = true;
-        openModal('acMobSearchModal');
-        setTimeout(() => { const inp = document.getElementById('acMobInput'); if (inp) inp.focus(); }, 80);
-      } else {
-        acMobSearchOpen = false;
-        closeModal('acMobSearchModal');
-      }
-    }
-
-    function acNavClick(el) {
-      document.querySelectorAll('.ac-ni').forEach(n => n.classList.remove('on'));
-      el.classList.add('on');
-      acMobSearchOpen = false;
-      closeModal('acMobSearchModal');
-    }
 
     function acBackdropClose(e) { /* no-op — backdrop removed */ }
 
@@ -23296,38 +24146,11 @@ function _loadAdmin(){
     document.addEventListener('keydown', e => {
       const page = document.getElementById('addCardPage');
       if (!page || !page.classList.contains('active')) return;
+      if (e.target.closest?.('input,textarea,select,[contenteditable],.modal-overlay,.ac-mob-shell')) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); acGridScroll(1); }
       if (e.key === 'ArrowUp')   { e.preventDefault(); acGridScroll(-1); }
     });
 
-    function acRenderMobGrid(cards) {
-      const mob = document.getElementById('acMobGrid');
-      if (!mob || !cards || cards.length === 0) return;
-      window._acLastSearchCards = cards; // store full card objects for detail popup
-      // Render ALL search results in the scrollable phondex grid — the
-      // container already scrolls internally, and lazy <img loading="lazy">
-      // means only visible card images decode, so a few hundred result
-      // tiles aren't expensive.
-      const display = cards;
-      const html = display.map((card, idx) => {
-        return `<div class="ac-mc" onclick="openSearchCardDetail(${idx}, false)">
-          ${card.images && card.images.small
-            ? `<img class="ac-mc-img" src="${card.images.small}" alt="${card.name}" loading="lazy">`
-            : '<div class="ac-mc-ph"></div>'}
-          <div class="ac-mc-name">${card.name}</div>
-          <div class="ac-mc-sub">${(card.set && card.set.name) || ''} #${card.number || '?'}</div>
-          <div class="ac-mc-add">VIEW DETAILS</div>
-        </div>`;
-      }).join('');
-      // Populate cards FIRST, then run the CRT power-on animation so
-      // the tube effect actually plays over the visible cards (matches
-      // the desktop pdex flow). Previously cards were added after the
-      // animation peaked, which made them appear with no visible CRT
-      // effect — just a sudden pop.
-      mob.innerHTML = html;
-      mob.scrollTop = 0;
-      acCrtFlash('acCrtMob');
-    }
     /* ══ END ADD CARD DEVICE FUNCTIONS ══════════════════════════════════════ */
 
     /* ── Multi-language price fetching ───────────────────────────────────────
@@ -23563,7 +24386,7 @@ function _loadAdmin(){
     // Same query shape as before (ilike name OR card_number lookup),
     // just with the prefix swapped in. searchJapaneseAllPanels stays
     // as a back-compat alias so any other callers don't break.
-    async function searchNonEnglishCatalog(query, lang) {
+    async function searchNonEnglishCatalog(query, lang, pocket = null) {
       lang = lang || 'JA';
       var LANG_PREFIX = {
         JA:    'id.like.jp-%,id.like.pd-%',
@@ -23574,19 +24397,13 @@ function _loadAdmin(){
       var LANG_LABEL = { JA: 'JP', CN: 'CN', KR: 'KR', TOPPS: 'TOPPS' };
       var prefixFilter = LANG_PREFIX[lang] || LANG_PREFIX.JA;
       var langLabel    = LANG_LABEL[lang]  || 'JP';
-      const deskStatus = document.getElementById('acDeskStatus');
-      const deskCount  = document.getElementById('acDeskCount');
-      const deskGrid   = document.getElementById('acDeskGrid');
-      const mobGrid    = document.getElementById('acMobGrid');
+      const deskStatus = pocket ? null : document.getElementById('acDeskStatus');
+      const deskCount  = pocket ? null : document.getElementById('acDeskCount');
+      const deskGrid   = pocket ? null : document.getElementById('acDeskGrid');
 
       if (deskStatus) { deskStatus.style.display = 'block'; _setProcessingText(deskStatus, '// SEARCHING ' + langLabel + ' DATABASE…'); }
       if (deskCount)  deskCount.textContent = '—';
       if (deskGrid)   deskGrid.innerHTML = '';
-      if (mobGrid) {
-        mobGrid.innerHTML = '<div class="ac-mc" style="grid-column:1/-1"><div class="ac-mc-ph" id="_mobSearchStatus" style="color:rgba(var(--accent-rgb),.35);font-size:.55em;text-align:center">SEARCHING…</div></div>';
-        _setProcessingText(document.getElementById('_mobSearchStatus'), 'SEARCHING…');
-      }
-
       try {
         const q = query.trim();
         // Card-number queries (e.g. "063" or "063/182") route through
@@ -23623,10 +24440,10 @@ function _loadAdmin(){
           _fromCatalog: true,
         }));
 
+        if (pocket) return cards;
         if (!cards.length) {
           if (deskStatus) deskStatus.textContent = `// NO ${langLabel} RESULTS FOR "${query.toUpperCase()}"`;
           if (deskCount)  deskCount.textContent = '0 results';
-          if (mobGrid)    mobGrid.innerHTML = '<div class="ac-mc" style="grid-column:1/-1"><div class="ac-mc-ph" style="color:rgba(var(--accent-rgb),.3);font-size:.5em;text-align:center;padding:12px">NO ' + langLabel + ' CARDS FOUND</div></div>';
           return;
         }
 
@@ -23648,21 +24465,11 @@ function _loadAdmin(){
             <div class="card-result-set">${card.set.name} ${card.number ? '#' + card.number : ''}</div>
           </div>`).join('');
 
-        // Mobile grid
-        const mobHTML = cards.map((card, idx) => `
-          <div class="ac-mc" onclick="openSearchCardDetail(${idx}, true)">
-            ${card.images.small ? `<img class="ac-mc-img" src="${card.images.small}" alt="${card.name}" loading="lazy">` : '<div class="ac-mc-ph"></div>'}
-            <div class="ac-mc-name">${card.name} <span style="color:rgba(var(--accent-rgb),.5);font-size:.8em">[${langLabel}]</span></div>
-            <div class="ac-mc-sub">${card.set.name} ${card.number ? '#' + card.number : ''}</div>
-            <div class="ac-mc-add">VIEW DETAILS</div>
-          </div>`).join('');
-
         if (deskGrid) deskGrid.innerHTML = deskHTML;
-        if (mobGrid)  mobGrid.innerHTML = '';
         acCrtFlash('acCrtRight');
-        acCrtFlash('acCrtMob', () => { if (mobGrid) { mobGrid.innerHTML = mobHTML; mobGrid.scrollTop = 0; } });
 
       } catch(e) {
+        if (pocket) return null;
         if (deskStatus) deskStatus.textContent = '// SEARCH FAILED — CHECK CONNECTION';
         console.error('[searchNonEnglishCatalog]', e);
       }
@@ -23898,14 +24705,14 @@ function _loadAdmin(){
     // Search a non-Pokemon TCG (Magic / Yu-Gi-Oh / One Piece). Catalog
     // first, then falls back to the game-specific external API if local
     // catalog returned nothing.
-    async function searchOtherTcgCards(gameType) {
+    async function searchOtherTcgCards(gameType, pocket = null) {
       const input = document.getElementById('cardSearchInput');
-      const query = input ? input.value.trim() : '';
+      const query = pocket || (input ? input.value.trim() : '');
       if (!query) { showToast('Enter a card name to search'); return; }
 
-      const deskStatus = document.getElementById('acDeskStatus');
-      const deskCount  = document.getElementById('acDeskCount');
-      const deskGrid   = document.getElementById('acDeskGrid');
+      const deskStatus = pocket ? null : document.getElementById('acDeskStatus');
+      const deskCount  = pocket ? null : document.getElementById('acDeskCount');
+      const deskGrid   = pocket ? null : document.getElementById('acDeskGrid');
 
       if (deskStatus) { deskStatus.style.display = 'block'; _setProcessingText(deskStatus, '// SEARCHING…'); }
       if (deskCount)  deskCount.textContent = '—';
@@ -23955,6 +24762,7 @@ function _loadAdmin(){
         if (error) throw error;
         cards = (rows || []).map(_catalogRowToApiShape);
       } catch (e) {
+        if (pocket && !['magic','yugioh'].includes(gameType)) return null;
         console.warn('[search] catalog query failed for', gameType, e);
       }
 
@@ -23973,10 +24781,10 @@ function _loadAdmin(){
       }
 
       try {
+        if (pocket) return cards;
         if (cards.length === 0) {
           if (deskStatus) deskStatus.textContent = `// NO RESULTS FOR "${query.toUpperCase()}"`;
           if (deskCount)  deskCount.textContent = '0 results';
-          acRenderMobGrid([]);
           return;
         }
         if (deskStatus) deskStatus.textContent = `// CLICK A CARD TO ADD IT`;
@@ -23993,22 +24801,22 @@ function _loadAdmin(){
           </div>`;
         }).join('');
         if (deskGrid) deskGrid.innerHTML = cardHTML;
-        acRenderMobGrid(cards);
         acCrtFlash('acCrtRight');
       } catch (e) {
+        if (pocket) return null;
         if (deskStatus) deskStatus.textContent = '// SEARCH FAILED';
         console.error('[search]', gameType, e);
       }
     }
 
-    async function searchPokemonCards() {
+    async function searchPokemonCards(pocket = null) {
       const input = document.getElementById('cardSearchInput');
-      const query = input ? input.value.trim() : '';
+      const query = pocket || (input ? input.value.trim() : '');
       if (!query) { showToast('Enter a card name to search'); return; }
 
-      const deskStatus = document.getElementById('acDeskStatus');
-      const deskCount  = document.getElementById('acDeskCount');
-      const deskGrid   = document.getElementById('acDeskGrid');
+      const deskStatus = pocket ? null : document.getElementById('acDeskStatus');
+      const deskCount  = pocket ? null : document.getElementById('acDeskCount');
+      const deskGrid   = pocket ? null : document.getElementById('acDeskGrid');
 
       if (deskStatus) { deskStatus.style.display = 'block'; _setProcessingText(deskStatus, '// SEARCHING…'); }
       if (deskCount)  deskCount.textContent = '—';
@@ -24099,10 +24907,10 @@ function _loadAdmin(){
           total = json.totalCount || cards.length;
         }
 
+        if (pocket) return cards;
         if (cards.length === 0) {
           if (deskStatus) deskStatus.textContent = `// NO RESULTS FOR "${query.toUpperCase()}"`;
           if (deskCount)  deskCount.textContent = '0 results';
-          acRenderMobGrid([]);
           return;
         }
         const moreNote = total > cards.length ? ` (${cards.length} of ${total})` : `${total} result${total !== 1 ? 's' : ''}`;
@@ -24122,14 +24930,11 @@ function _loadAdmin(){
 
         if (deskGrid) deskGrid.innerHTML = cardHTML;
 
-        // Mobile phondex grid — renders all results (scrollable),
-        //   stores to _acLastSearchCards for the detail popup.
-        acRenderMobGrid(cards);
-
         // CRT flash on desktop right panel
         acCrtFlash('acCrtRight');
 
       } catch(e) {
+        if (pocket) return null;
         if (deskStatus) deskStatus.textContent = '// SEARCH FAILED — CHECK CONNECTION';
         console.error('Pokémon TCG search error:', e);
       }
@@ -24155,9 +24960,9 @@ function _loadAdmin(){
     window._acLastSearchCards = [];
     window._acLastJpCards     = [];
 
-    async function openSearchCardDetail(idx, isJp) {
+    async function openSearchCardDetail(idx, isJp, pocket = null) {
       const cards = isJp ? window._acLastJpCards : window._acLastSearchCards;
-      const card  = cards[idx];
+      const card = pocket?.card || cards[idx];
       if (!card) return;
 
       document.getElementById('setCardDetailSheet')?.remove();
@@ -24168,7 +24973,7 @@ function _loadAdmin(){
       // ── Catalog image lookup: fills in hosted image when API has none ────
       // Only runs when PTCG API provided no image — the API is authoritative
       // for EN cards and catalog data can have corrupt image_urls (wrong card)
-      if (!isJp && !imgSmall && card.set?.id && /^\d+$/.test(card.number || '')) {
+      if ((!pocket || pocket.game === 'pokemon') && !isJp && !imgSmall && card.set?.id && /^\d+$/.test(card.number || '')) {
         try {
           const { data: mapRow } = await sb.from('set_map')
             .select('pd_code').eq('ptcg_code', card.set.id).maybeSingle();
@@ -24284,18 +25089,20 @@ function _loadAdmin(){
       // and then the extras block populated below it with real data.
 
       const cardData = {
-        apiCardId:    (isJp ? 'jp-' : '') + card.id,
+        apiCardId:    pocket ? card.id : (isJp ? 'jp-' : '') + card.id,
         cardName:     card.name,
         setName:      card.set?.name  || '',
         setCode:      card.set?.id    || '',
         cardNumber:   card.number     || '',
         cardImageUrl: imgSmall,
-        gameType:     'pokemon',
-        language:     isJp ? 'JA' : 'EN',
+        gameType:     pocket?.game || 'pokemon',
+        language:     pocket?.lang || (isJp ? 'JA' : 'EN'),
         currentValue: bestPrice,
         rarity:       card.rarity     || '',
       };
       // Store for the "+" button handler — avoids JSON-in-HTML-attribute quoting issues
+      if (pocket && ((!pocket.item && !pocket.tile.getClientRects().length) || pocket.user !== currentUser?.id)) return;
+      const note = pocket ? pbPrintingStatus(card,pocket.game,pocket.lang) : '';
       window._searchCardDetailData = cardData;
 
       const binderOptions = (currentUser && binders.length > 0)
@@ -24304,13 +25111,20 @@ function _loadAdmin(){
 
       const overlay = document.createElement('div');
       overlay.id    = 'setCardDetailSheet';
+      if (pocket) {
+        overlay.dataset.pocket = 'true';
+        overlay.setAttribute('role','dialog');
+        overlay.setAttribute('aria-modal','true');
+        overlay.setAttribute('aria-label','Card details');
+      }
       overlay.className = 'modal-overlay';
       overlay.style.cssText = 'position:fixed;inset:0;z-index:10010;display:flex;align-items:center;justify-content:center;padding:16px';
 
-      overlay.innerHTML = `
+      if(pocket) pbMobileDetail(overlay,pocket,cardData,imgLarge);
+      else overlay.innerHTML = `
         <div class="modal" style="width:100%;max-width:360px;padding:22px 20px;max-height:92vh;overflow-y:auto;overflow-x:hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
-            <h3 style="font-size:.6rem;letter-spacing:.14em;margin:0">CARD DETAIL${isJp ? ' <span style="color:rgba(var(--accent-rgb),.5);font-size:.9em">[JP]</span>' : ''}</h3>
+            <h3 style="font-size:.6rem;letter-spacing:.14em;margin:0">CARD DETAIL${pocket ? " · " + _escHtml(pocket.lang) : isJp ? ' <span style="color:rgba(var(--accent-rgb),.5);font-size:.9em">[JP]</span>' : ''}</h3>
             <button class="modal-close" onclick="document.getElementById('setCardDetailSheet').remove()"
               style="background:none;border:none;font-size:1.4rem;cursor:pointer;line-height:1;padding:0 2px">×</button>
           </div>
@@ -24336,22 +25150,22 @@ function _loadAdmin(){
                populates after the modal lands so the initial render
                isn't blocked on a Supabase round-trip. Hidden cleanly
                when neither source has data. -->
-          ${_renderSetsModalExtrasPlaceholder(card.id, isJp, card.tcgplayer?.url || null, card.name, priceRows.length > 0)}
+          ${_renderSetsModalExtrasPlaceholder(card.id, isJp, card.tcgplayer?.url || null, card.name, priceRows.length > 0, !!pocket && (card._fromCatalog || card._source === 'catalog'))}
           ${currentUser ? `
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;border-top:1px solid rgba(var(--accent-rgb),.1);padding-top:16px">
-            <div style="font-size:.52rem;letter-spacing:.14em;color:rgba(var(--accent-rgb),.38);text-align:center;margin-bottom:2px">ADD CARD</div>
+            <div style="font-size:.52rem;letter-spacing:.14em;color:rgba(var(--accent-rgb),.38);text-align:center;margin-bottom:2px">${note ? note+" · " : ""}Destination binder</div>
             <div style="display:flex;gap:0;width:100%">
-              <select id="searchCardBinderSelect" onchange="handleBinderDropdownChange(this)"
+              <select aria-label="Destination binder" id="searchCardBinderSelect" onchange="handleBinderDropdownChange(this)"
                 style="flex:1;min-width:0;padding:7px 8px;background:#030c14;border:1px solid rgba(var(--accent-rgb),.28);border-right:none;color:rgba(210,240,255,.88);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;-webkit-appearance:none;appearance:none;cursor:pointer">
                 <option value="" style="background:#030c14;color:rgba(210,240,255,.88)">Unsorted</option>
                 ${(currentUser && binders.length > 0) ? binders.map(b => `<option value="${b.id}" style="background:#030c14;color:rgba(210,240,255,.88)">${_escHtml(b.name)}</option>`).join('') : ''}
                 <option value="_new_binder" style="background:#030c14;color:#1AC7A0">＋ New Binder</option>
               </select>
-              <button onclick="addSearchCardFromDetail()"
+              <button class="pb-confirm" onclick="addSearchCardFromDetail()"
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.08);color:#1AC7A0;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
-                onmouseover="this.style.background='rgba(var(--accent-rgb),.18)'" onmouseout="this.style.background='rgba(var(--accent-rgb),.08)'">ADD CARD</button>
+                onmouseover="this.style.background='rgba(var(--accent-rgb),.18)'" onmouseout="this.style.background='rgba(var(--accent-rgb),.08)'">${note.includes('Owned') ? 'Add another' : 'Add card'}</button>
             </div>
-            <button onclick="wishlistFromDetail()"
+            <button class="pb-wish" onclick="wishlistFromDetail()"
               style="width:100%;padding:7px;border:1px solid rgba(var(--accent-rgb),.22);background:transparent;color:rgba(var(--accent-rgb),.55);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
               onmouseover="this.style.borderColor='rgba(var(--accent-rgb),.55)';this.style.color='rgba(var(--accent-rgb),.9)'"
               onmouseout="this.style.borderColor='rgba(var(--accent-rgb),.22)';this.style.color='rgba(var(--accent-rgb),.55)'">&#9825; ADD TO WISHLIST</button>
@@ -24361,6 +25175,26 @@ function _loadAdmin(){
 
       overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
       document.body.appendChild(overlay);
+      if (pocket) {
+        const close = overlay.querySelector('.modal-close');
+        overlay.querySelector('.pb-head')?.insertBefore(pbDuffalo(),close);
+        close.setAttribute('aria-label',pocket.item?'Back to binder':'Back to results');
+        close.focus({preventScroll:true});
+        overlay.addEventListener('keydown', e => {
+          if(e.key==='Escape') { e.stopPropagation(); overlay.remove(); }
+          if(e.key!=='Tab') return;
+          const focusable=[...overlay.querySelectorAll('button,select,a[href],input')].filter(el=>!el.disabled && el.getClientRects().length);
+          const first=focusable[0],last=focusable[focusable.length-1];
+          if(e.shiftKey && e.target===first){e.preventDefault();last.focus();}
+          else if(!e.shiftKey && e.target===last){e.preventDefault();first.focus();}
+        });
+        const watcher=new MutationObserver(()=>{
+          if(overlay.isConnected)return;
+          watcher.disconnect();
+          if(!document.querySelector('.modal-overlay.open,#setCardDetailSheet'))pocket.tile?.focus({preventScroll:true});
+        });
+        watcher.observe(document.body,{childList:true});
+      }
     }
 
     async function addSearchCardFromDetail() {
@@ -24423,6 +25257,7 @@ function _loadAdmin(){
       // will actually land at the END of the binder.
       const fresh = { id: newRow.id, ...row, current_value: null, purchase_price: null, price_history_log: [] };
       collectionItems.push(fresh);
+      document.getElementById('addCardPage')?.dispatchEvent(new Event('pb:ownership'));
       try { checkBadge_stacked(); } catch(_) {}
 
       const binderLabel = b ? (binders.find(bb => String(bb.id) === String(b))?.name || 'binder') : 'your binder';
