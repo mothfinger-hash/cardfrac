@@ -57,6 +57,7 @@ test().catch(error => { console.error(error); process.exitCode = 1; });
 vm.runInContext([
   section('function dashCardTile(', 'function renderDashboard()'),
   section('function _renderGlobalMovers(', 'async function _loadPriceHistorySnapshot'),
+  section('function pbGhostAmounts(', 'const pbGhostUndo'),
   section('function _renderGhostFundRow(', 'function _refreshGhostFundList'),
   section('function setDashDisclosure(', 'function dashToggleCollapse(')
 ].join('\n'), ctx);
@@ -82,3 +83,7 @@ for (const closed of [true, false]) {
   assert.equal(toggle['aria-expanded'], String(!closed));
   assert.equal(toggle['aria-label'], closed ? 'Expand Alerts' : 'Collapse Alerts');
 }
+
+assert.match(ctx._renderGhostFundRow({id:9,amount_saved:230,current_value:392.96,savings_goal:250}),/59%/);
+assert.equal(ctx.pbGhostAmounts({amount_saved:99.99,current_value:100}).percent,99);
+assert.equal(ctx.pbGhostAmounts({amount_saved:100,current_value:100}).percent,100);
