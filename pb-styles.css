@@ -6977,3 +6977,67 @@ body.on-binder .binder-frame > .pb-panel .ac-rail{display:none !important}
   #accountPage .movers-game-select {width:100%}
   #accountPage .ndash-panel-h>div:has(>.ndash-panel-link) {width:100%}
 }
+
+/* Binder controls and pocket previews */
+#collectionSummary:empty {display:none}
+#pbInartOverlay {pointer-events:auto;overscroll-behavior:contain}
+#pbInartStage {touch-action:none}
+#binderTools button {letter-spacing:normal}
+#binderControls #binderTools, #binderControls .bp-add {display:none}
+.bp-duffalo {display:block;width:92px;height:92px;object-fit:contain;margin:0 auto 10px;image-rendering:pixelated}
+#binderPicker {
+  position:fixed;inset:0;margin:auto;padding:14px;width:min(94vw,510px);max-height:90dvh;
+  border:1px solid var(--accent);background:var(--surface,#101b26);color:var(--text);
+  box-shadow:0 14px 60px #0009;overscroll-behavior:contain;font:14px system-ui;
+}
+#binderPicker::backdrop {background:#040911cc}
+#binderPicker header,#binderPicker form,#binderPicker .bp-nav:not([hidden]) {display:flex;gap:8px;align-items:center;justify-content:space-between}
+#binderPicker h2 {font:700 17px system-ui;margin:0;color:var(--accent)}
+#binderPicker button,#binderPicker input,.bp-jump {
+  background:var(--surface2,#111f2c);border:1px solid var(--border);border-radius:8px;
+  color:var(--text);min-height:44px;min-width:44px;padding:6px 10px;font:600 14px system-ui;cursor:pointer;
+}
+#binderPicker input {font-size:16px;flex:1;min-width:0;cursor:text}
+#binderPicker button:is([aria-pressed=true],[aria-current=true],:focus-visible),.bp-jump {
+  border-color:var(--accent);color:var(--accent);background:rgba(var(--accent-rgb),.08)
+}
+#binderPicker .bp-body {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}
+#binderPicker .bp-status {font:12px monospace;color:var(--muted)}
+#binderPicker .bp-results {display:grid;grid-auto-rows:max-content;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,114px),1fr));gap:8px;max-height:50dvh;overflow-y:auto;overscroll-behavior:contain;padding:2px}
+#binderPicker .bp-tile {height:auto;min-height:max-content;display:flex;flex-direction:column;gap:5px;align-items:center;padding:8px 4px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+#binderPicker .bp-tile small {color:var(--muted);font:12px/1.35 system-ui}
+#binderPicker .bp-mini {
+  display:grid;grid-template:repeat(var(--cols),1fr)/repeat(var(--cols),1fr);gap:4px;
+  position:relative;flex:none;width:min(100%,104px);aspect-ratio:245/342;background:center/cover;isolation:isolate
+}
+.bp-mini>span {position:relative;overflow:hidden;min-width:0;min-height:0;background:#102630;border:1px solid #284450;display:grid;place-items:center;font:10px monospace}
+.bp-mini>span.reserved {display:block;background:transparent;border:1px dotted var(--copper)}
+.bp-mini>span>img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.bp-mini .ghost img {opacity:.5}
+.bp-mini .hit {outline:2px solid var(--copper)}
+#binderPicker button:disabled,#binderTools button:disabled {opacity:.45}
+#pbInartStage .pb-inart-cell {overflow:hidden;min-width:0;min-height:0}
+#pbInartStage .pb-inart-cellnum {position:relative;z-index:2}
+.pb-draft-card {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;opacity:.65}
+.pb-inart-clean .pb-draft-card {opacity:1}
+#pbInartStage .pb-inart-cell:not(.on) .pb-inart-cellnum {opacity:1;background:#081420df}
+@media(max-width:600px){
+  body.on-binder #binderControls:has(#binderTools:not([hidden])) {padding:3px;gap:3px}
+  #binderControls #binderTools:not([hidden]) {display:grid;flex:1;min-width:0;grid-template-columns:1fr .9fr 1.23fr 1fr;gap:2px}
+  #binderTools:not([hidden]) ~ .pb-panel-title,#binderTools:not([hidden]) ~ .pb-panel-actions>.pb-panel-link {display:none!important}
+  #binderTools:not([hidden]) ~ .pb-panel-actions .bp-add {display:flex;color:var(--accent)}
+  #binderTools button,body.on-binder #binderControls #binderOverflowBtn {
+    min-height:44px;padding:0 2px!important;border:1px solid var(--border);background:var(--surface2);
+    color:var(--text);font:600 clamp(11px,3.35vw,14px) system-ui;cursor:pointer
+  }
+  body.on-binder #binderControls #binderOverflowBtn {min-width:40px;color:var(--text)!important}
+  #binderTools button[data-mode=design] {color:var(--copper);border-color:#915d39}
+  #binderTools button:active {border-color:var(--accent);color:var(--accent)}
+  #binderPagination {gap:6px;margin:12px 0 84px}
+  #binderPagination button {padding:6px 10px;min-height:44px}
+  #pbInartBar {max-height:44dvh;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  #pbInartBar .pb-inart-actions {width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #pbInartBar .pb-inart-btn {padding:6px 4px;min-height:38px;white-space:normal}
+  #pbInartBar .pb-inart-actions .done:not(.ghost) {grid-column:span 2}
+  #pbInartBar .pb-inart-controls {justify-content:center}
+}
