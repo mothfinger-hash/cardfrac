@@ -20306,7 +20306,14 @@ function _loadAdmin(){
         if (!tools) return;
         tools.hidden = currentBinderId === null || !currentUser || binderView === 'list';
         tools.querySelectorAll('button').forEach(button => {
-          button.disabled = !next && button.dataset.mode !== 'organize';
+          const layout = button.dataset.mode === 'organize';
+          button.disabled = !next && !layout;
+          if (layout && !tools.hidden) {
+            const size = binderView.replace('x', '×');
+            const label = button.querySelector('b') || button;
+            label.textContent = size + ' ▾';
+            button.setAttribute('aria-label', 'Layout ' + size + ', change binder size or organize cards');
+          }
         });
       }
 
@@ -20316,10 +20323,10 @@ function _loadAdmin(){
         const box = dialog();
         const body = box.querySelector('.bp-body');
         const search = mode === 'search';
-        box.querySelector('h2').textContent = search ? 'Find a card' : mode === 'pages' ? 'Binder pages' : 'Organize';
+        box.querySelector('h2').textContent = search ? 'Find a card' : mode === 'pages' ? 'Binder pages' : 'Binder layout';
         body.replaceChildren();
         if (mode === 'organize') {
-          for (const [view,label] of [['3x3','3 × 3 grid'],['2x2','2 × 2 grid'],['1x1','Single card'],['list','Organize cards in a list']]) {
+          for (const [view,label] of [['3x3','3×3 · 9 pockets'],['2x2','2×2 · 4 pockets'],['1x1','1×1 · Single card'],['list','Organize cards in a list']]) {
             const btn = document.createElement('button');
             btn.textContent = label;
             btn.setAttribute('aria-pressed', String(view === binderView));

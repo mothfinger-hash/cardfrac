@@ -3497,7 +3497,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         <div id="binderTools" hidden>
           <button data-mode="search" onclick="binderPicker.open('search')">Search</button>
           <button data-mode="pages" onclick="binderPicker.open('pages')">Pages</button>
-          <button data-mode="organize" onclick="binderPicker.open('organize')">Organize</button>
+          <button data-mode="organize" aria-haspopup="dialog" aria-controls="binderPicker" onclick="binderPicker.open('organize')"><span>Layout</span><b>3×3 ▾</b></button>
           <button data-mode="design" onclick="enterInlineArtEdit()">Design</button>
         </div>
         <div class="pb-panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
