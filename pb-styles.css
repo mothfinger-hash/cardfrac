@@ -7041,3 +7041,39 @@ body.on-binder .binder-frame > .pb-panel .ac-rail{display:none !important}
   #pbInartBar .pb-inart-actions .done:not(.ghost) {grid-column:span 2}
   #pbInartBar .pb-inart-controls {justify-content:center}
 }
+
+/* Optional batch review, separate from the scanner and its candidate sheet. */
+#multiScanModal .sr-label {font:700 10px monospace;color:var(--accent);letter-spacing:.1em}
+#multiScanModal.sr-active :is(#msReviewView,#msFooter) {display:none!important}
+#srPanel:not([hidden]) {display:flex;flex-direction:column;min-height:0;color:var(--text);font:14px/1.4 system-ui}
+#srPanel .sr-bar,#srPanel .sr-head,#srActions {display:flex;gap:8px;align-items:center;justify-content:space-between}
+#srPanel>.sr-bar,#srPanel .sr-footer {padding:8px 14px;border-block:1px solid var(--border);background:var(--surface2)}
+#srPanel strong,#srPanel summary {color:var(--accent)}
+#srList {overflow-y:auto;overscroll-behavior:contain;padding:12px;min-height:0}
+#srList article {margin-top:10px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:9px}
+#srPanel :is(button,select,input),#srOpen {font:600 14px system-ui;min-height:44px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 9px;cursor:pointer;min-width:0}
+#srOpen {color:var(--accent);border-color:var(--accent)}
+#srPanel .sr-pick {display:flex;align-items:center;gap:7px;flex:1;text-align:left;overflow-wrap:anywhere;background:none;border:none;padding:0}
+#srPanel .sr-pick span {min-width:0}
+#srPanel .sr-pick img {width:clamp(38px,12vw,55px);aspect-ratio:5/7;object-fit:cover;border-radius:5px}
+#srPanel small,#srList label {display:block;font-size:12px;color:var(--muted);font-weight:500}
+#srPanel input[type=checkbox] {width:24px;flex:none;accent-color:var(--accent)}
+#srPanel .sr-note {color:var(--copper);font:600 12px/1.5 system-ui}
+#srPanel summary {cursor:pointer;padding:10px 0 4px;overflow-wrap:anywhere;font-size:13px}
+#srPanel .sr-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
+#srList label :is(input,select) {display:block;width:100%;font-size:16px}
+#srList label:last-child {grid-column:1/-1}
+#srActions {margin-top:8px}
+#srActions button {flex:1}
+#srActions button:last-child {background:var(--accent);color:var(--bg)}
+#srPanel button:disabled {opacity:.5}
+@media(max-width:768px) {
+  #addCardPage .pb-shortcuts {padding:4px;border:1px solid var(--border);background:var(--surface2);border-radius:12px}
+  #addCardPage .pb-shortcuts button:first-child {background:rgba(var(--accent-rgb),.1);border-color:var(--accent)}
+  #multiScanModal {padding: max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));align-items:center}
+  #multiScanModal .modal {max-height:100%!important}
+  #multiScanModal.sr-active .modal {overflow:hidden!important}
+  #srList label:nth-child(3) {grid-column:1/-1}
+  #srPanel .sr-pick img {width:clamp(33px,10vw,50px)}
+  #multiScanModal #msFooter {padding:10px 12px!important}
+}
