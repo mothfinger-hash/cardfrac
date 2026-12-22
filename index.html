@@ -3457,6 +3457,17 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   <div id="collectionPage" class="page">
     <!-- Everything lives inside the centered binder-frame -->
     <div class="binder-frame">
+    <section id="phoneBinders" aria-label="My binders" hidden>
+      <button type="button" class="switcher" aria-expanded="false" aria-controls="phoneBinderPanel">
+        <span class="jacket"></span>
+        <span class="caption" aria-live="polite"><small></small><strong></strong><span class="totals"></span></span>
+        <span class="chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="phoneBinderPanel" class="shelf-panel" hidden>
+        <div class="rack" role="group" aria-label="Binder shelf"></div>
+        <div class="tips">Hold a cover to customize <button type="button" class="edit">Edit current</button></div>
+      </div>
+    </section>
     <!-- Binder shelf (visual covers) — single binder switcher -->
     <div id="binderShelfWrap" style="display:none;margin-bottom:0">
       <div id="binderShelfRow" class="binder-shelf-row"></div>
@@ -3469,7 +3480,17 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
     <!-- Binder controls panel -->
     <div class="pb-panel" style="margin-bottom:12px">
-      <div class="pb-panel-h">
+      <dialog id="binderPicker" aria-labelledby="bpTitle">
+        <header><h2 id="bpTitle">Binder pages</h2><button aria-label="Close" onclick="this.closest('dialog').close()">×</button></header>
+        <div class="bp-body"></div>
+      </dialog>
+      <div class="pb-panel-h" id="binderControls">
+        <div id="binderTools" hidden>
+          <button data-mode="search" onclick="binderPicker.open('search')">Search</button>
+          <button data-mode="pages" onclick="binderPicker.open('pages')">Pages</button>
+          <button data-mode="organize" onclick="binderPicker.open('organize')">Organize</button>
+          <button data-mode="design" onclick="enterInlineArtEdit()">Design</button>
+        </div>
         <div class="pb-panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <!-- View toggle — collapsed into a single trigger that opens a popover with the four layout options (3×3/2×2/1×1/List). -->
           <div id="binderViewToggle" style="position:relative">
@@ -3505,6 +3526,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
                     aria-haspopup="true" aria-expanded="false" title="More actions"
                     style="border-color:var(--border);color:var(--muted);padding:3px 11px;letter-spacing:.05em;font-size:14px;line-height:1">⋯</button>
             <div id="binderOverflowPop" class="binder-pop binder-pop-right" role="menu" aria-labelledby="binderOverflowBtn">
+              <button class="binder-pop-item bp-add" role="menuitem" onclick="closeBinderPops();showPage('addCard');setMobileNav('addCard')">＋ Add card</button>
               <button id="vendorBulkImportBtn" onclick="openVendorImportModal();closeBinderPops()" class="binder-pop-item js-bulk-import-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--gold)">↧</span><span>Import</span></button>
               <button onclick="openPageArtEditor();closeBinderPops()" class="binder-pop-item js-page-art-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--copper)">▦</span><span>Artwork (panel)</span></button>
               <button id="shareBinderBtn" onclick="copyShareLink();closeBinderPops()" class="binder-pop-item js-share-binder-btn" style="display:none" role="menuitem"><span class="binder-pop-ico" style="color:var(--teal)">⇗</span><span>Share Binder</span></button>

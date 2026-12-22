@@ -17560,12 +17560,13 @@ function _loadAdmin(){
     }
 
     function setBinderView(view) {
+      const resumePage = phoneBinders.pageForView(view);
       binderView = view;
       // Remember the last actual GRID layout so the Organize ('list') view can
       // edit slots for the layout the user was viewing (per-layout Michi).
       if (view === '3x3' || view === '2x2' || view === '1x1') _lastGridView = view;
       try { localStorage.setItem('pb_binderView', view); } catch(_) {}
-      binderPage = 0;
+      binderPage = resumePage;
       ['3x3','2x2','1x1','list'].forEach(v => {
         const btn = document.getElementById('binderBtn' + v);
         if (btn) btn.classList.toggle('active', v === view);
@@ -18000,9 +18001,200 @@ function _loadAdmin(){
       }
     }
 
-    function selectBinder(id) {
+    // The phone switcher is outside collectionContent, so page turns and
+    // card reordering never receive shelf gestures.
+    const phoneBinders = (() => {
+      const media = matchMedia('(max-width:600px)');
+      const pages = new Map();
+      let owner, signature, books, index;
+      const root = () => document.getElementById('phoneBinders');
+      media.addEventListener('change', () => refresh(true));
+
+      function cover(book) {
+        const jacket = document.createElement('span');
+        jacket.className = 'jacket';
+        jacket.setAttribute('aria-hidden', 'true');
+        jacket.style.setProperty('--wash', /^#[0-9a-f]{6}$/i.test(book.color) ? book.color : '#1ac7a0');
+        jacket.textContent = _binderMonogram(book.name);
+        if (book.cover_image_url) {
+          const img = new Image();
+          img.alt = '';
+          img.draggable = false;
+          img.onerror = () => {
+            if (img.getAttribute('src') !== book.cover_image_url) img.src = book.cover_image_url;
+            else img.remove();
+          };
+          img.src = _pickThumbVariant(book.cover_image_url, 200);
+          jacket.append(img);
+        }
+        return jacket;
+      }
+
+      function rememberPage() {
+        if (currentBinderId !== null && binderView !== 'list' && owner === currentUser?.id)
+          pages.set(binderView + ':' + currentBinderId, binderPage);
+      }
+
+      function pageForView(view) {
+        if (!media.matches || currentBinderId === null || owner !== currentUser?.id) return 0;
+        rememberPage();
+        return pages.get(view + ':' + currentBinderId) || 0;
+      }
+
+      function choose(i) {
+        if (!books[i] || _flipping) return;
+        const toggle = root().querySelector('.switcher');
+        expand(false);
+        toggle.focus({preventScroll:true});
+        if (index === i) return;
+        rememberPage();
+        const id = books[i].id;
+        selectBinder(id, pages.get(binderView + ':' + id) || 0);
+      }
+
+      function expand(open) {
+        const panel = root().querySelector('.shelf-panel');
+        panel.hidden = !open;
+        root().querySelector('.switcher').setAttribute('aria-expanded', String(open));
+        if (open) {
+          const rack = panel.querySelector('.rack');
+          const active = rack.querySelector('[aria-current=true]');
+          rack.scrollLeft = active.offsetLeft + (active.offsetWidth - rack.clientWidth) / 2;
+        }
+      }
+
+      function gestures(button, i, header) {
+        let start, timer;
+        function cancel() {
+          clearTimeout(timer);
+          start = null;
+          button.style.transform = '';
+        }
+        button.oncontextmenu = e => e.preventDefault();
+        button.onpointerdown = e => {
+          if (!e.isPrimary || e.button !== 0) return;
+          button._suppressTap = false;
+          start = {x:e.clientX, y:e.clientY};
+          button.setPointerCapture(e.pointerId);
+          if (!header || e.target.closest('.jacket')) timer = setTimeout(() => {
+            cancel();
+            button._suppressTap = true;
+            edit(i);
+          }, 520);
+        };
+        button.onpointercancel = button.onlostpointercapture = cancel;
+        button.onpointermove = e => {
+          if (!start) return;
+          const dx = e.clientX - start.x, dy = e.clientY - start.y;
+          if (Math.hypot(dx,dy) > 9) { clearTimeout(timer); button._suppressTap = true; }
+          if (header && Math.abs(dx) > Math.abs(dy))
+            button.style.transform = 'translateX(' + Math.max(-12,Math.min(12,dx*.18)) + 'px)';
+        };
+        button.onpointerup = e => {
+          if (!start) return;
+          const dx = e.clientX - start.x, dy = e.clientY - start.y;
+          cancel();
+          if (header && Math.abs(dx) > Math.max(38,Math.abs(dy)*1.4)) {
+            button._suppressTap = true;
+            choose(i + (dx < 0 ? 1 : -1));
+          }
+        };
+        button.onclick = e => {
+          if (button._suppressTap && e.detail) return;
+          if (header) expand(button.getAttribute('aria-expanded') !== 'true');
+          else choose(i);
+        };
+      }
+
+      function edit(i) {
+        const id = books[i].id;
+        if (id === null) changeAllCardsCover();
+        else openEditBinder(id);
+      }
+
+      function refresh(force = false) {
+        const el = root();
+        if (!el) return;
+        if (owner !== currentUser?.id) {
+          pages.clear();
+          signature = null;
+          owner = currentUser?.id;
+          force = true;
+        }
+        el.hidden = !currentUser || !media.matches;
+        document.body.classList.toggle('has-phone-binders', !el.hidden);
+        if (el.hidden) return;
+        const allCover = _allCardsCoverUrl();
+        const canAdd = binders.length < getMaxBinders();
+        const key = JSON.stringify([currentBinderId,allCover,canAdd,
+          binders.map(b => [b.id,b.name,b.color,b.cover_image_url])]);
+        if (!force && key === signature) return;
+        signature = key;
+        books = [{id:null,name:'All Cards',cover_image_url:allCover}, ...binders];
+        index = Math.max(0, books.findIndex(b => String(b.id) === String(currentBinderId)));
+        const current = books[index];
+        const toggle = el.querySelector('.switcher');
+        toggle.querySelector('.jacket').replaceWith(cover(current));
+        toggle.querySelector('strong').textContent = current.name;
+        toggle.querySelector('small').textContent = index ? 'Binder ' + index + ' / ' + binders.length
+          : binders.length + (binders.length === 1 ? ' binder' : ' binders');
+        gestures(toggle,index,true);
+        const rack = el.querySelector('.rack');
+        rack.replaceChildren();
+        books.forEach((book,i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          const name = document.createElement('span');
+          name.textContent = book.name;
+          button.append(cover(book),name);
+          if (i === index) button.setAttribute('aria-current','true');
+          gestures(button,i,false);
+          button.ondragover = e => {
+            if (!_shelfDragCardId) return;
+            e.preventDefault();
+            button.classList.add('over');
+          };
+          button.ondragleave = () => button.classList.remove('over');
+          button.ondrop = e => {
+            button.classList.remove('over');
+            if (_shelfDragCardId) shelfDrop(e,book.id);
+          };
+          rack.append(button);
+        });
+        if (canAdd) {
+          const add = document.createElement('button');
+          add.type = 'button';
+          add.innerHTML = '<span class="jacket" aria-hidden="true">＋</span>New binder';
+          add.className = 'create';
+          add.onclick = () => { expand(false); openNewBinder(true); };
+          rack.append(add);
+        }
+        el.querySelector('.edit').onclick = () => edit(index);
+        el.onkeydown = e => {
+          if (e.key === 'Escape') { expand(false); toggle.focus(); }
+        };
+        expand(false);
+      }
+
+      function totals(items) {
+        const el = root();
+        if (!el || !currentUser) return;
+        let owned = 0, ghosts = 0, value = 0;
+        for (const card of items) {
+          if (card.is_ghost) { ghosts++; continue; }
+          const qty = Number(card.quantity) || 1;
+          owned += qty;
+          value += qty * (card.current_value || card.purchase_price || 0);
+        }
+        el.querySelector('.totals').textContent = owned + ' owned · ' + ghosts +
+          (ghosts === 1 ? ' ghost · ' : ' ghosts · ') + value.toLocaleString('en-US', {style:'currency',currency:'USD'});
+      }
+      return {refresh,totals,pageForView,rememberPage};
+    })();
+
+    function selectBinder(id, page = 0) {
       currentBinderId = id;
-      binderPage = 0;
+      binderPage = page;
       _binderCardFilter = 'all';   // a deliberate binder pick is a fresh view
       renderBinderTabs();
       renderBinder();
@@ -18047,6 +18239,7 @@ function _loadAdmin(){
     // cover images.
     let _lastBinderSidebarSig = null;
     function renderBinderSidebar(forceRebuild) {
+      phoneBinders.refresh(forceRebuild);
       const sbEl = document.getElementById('binderSidebar');
       if (!sbEl) return;
 
@@ -18161,7 +18354,9 @@ function _loadAdmin(){
       shelfDrop(e, binderId);
     }
 
-    function openNewBinder() {
+    let _newFromPhoneShelf = false;
+    function openNewBinder(fromPhoneShelf = false) {
+      _newFromPhoneShelf = fromPhoneShelf === true;
       if (!currentUser) return false;
       const max = getMaxBinders();
       if (binders.length >= max) {
@@ -18496,7 +18691,7 @@ function _loadAdmin(){
       var cols = _paState.cols || 3;
       var aspect = (gr.width > 0 && gr.height > 0) ? (gr.width / gr.height) : 1;
       var barH = bar ? bar.getBoundingClientRect().height : 0;
-      var pad = 14, tipH = 34;
+      var pad = 14, tipH = _inart.clean ? 48 : 38;
       var vw = window.innerWidth, vh = window.innerHeight;
       var top = tipH + pad;
       var availH = Math.max(120, vh - barH - top - pad);
@@ -18524,6 +18719,12 @@ function _loadAdmin(){
       else { stage.style.backgroundImage = 'none'; }
       // Art layers first (grid children, pointer-events:none), then tappable cells.
       var html = _pbRegionBg(_paState.regions, cols);
+      // A pan/zoom changes only the crop. Recompute card flow on pocket changes.
+      var key = JSON.stringify(_paState.regions.map(r => r.pockets));
+      if (_paState.flowKey !== key) {
+        _paState.flowKey = key;
+        _paState.draftCards = _inartExportCardsByPocket();
+      }
       for (var i = 0; i < n; i++) {
         var r = Math.floor(i / cols), c = i % cols, owner = -1;
         for (var k = 0; k < _paState.regions.length; k++) { if (_paState.regions[k].pockets.indexOf(i) !== -1) { owner = k; break; } }
@@ -18538,11 +18739,37 @@ function _loadAdmin(){
         if (owner === _paState.active) aria = base + (activeLocked ? ', locked' : ', tap to clear');
         else if (owner >= 0) aria = base + ((ownerLocked || activeLocked) ? ', locked' : ', tap to move to Image ' + (_paState.active + 1));
         else aria = 'Pocket ' + (i + 1) + (activeLocked ? ', empty, active layer locked' : ', empty, tap to fill with Image ' + (_paState.active + 1));
-        html += '<button type="button" class="' + cls + '" data-i="' + i + '" aria-label="' + aria + '" title="' + aria + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')"><span class="pb-inart-cellnum" aria-hidden="true">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
+        var card = _paState.draftCards[i];
+        if (card) aria = 'Pocket ' + (i+1) + ', ' + (activeLocked ? 'layer locked' : 'tap to reserve for artwork');
+        var slice = '';
+        if (owner >= 0) {
+          var layer = _paState.regions[owner];
+          if (layer.url && layer.bleed === false) {
+            var bounds = _regionBBox(layer, cols);
+            slice = _pbPocketArtWindow(layer,r-bounds.minR,c-bounds.minC,bounds.cols,bounds.rows,4);
+          }
+        }
+        html += '<button type="button" class="' + cls + '" data-i="' + i + '" aria-label="' + aria + '" title="' + aria + '" style="grid-column:' + (c + 1) + ';grid-row:' + (r + 1) + '" onclick="_inartTogglePocket(' + i + ')">' + slice + '<span class="pb-inart-cellnum" aria-hidden="true">' + (owner >= 0 ? (owner + 1) : '+') + '</span></button>';
       }
       stage.innerHTML = html;
-      var tip = document.getElementById('pbInartTip');
-      if (tip) { var hasArt = _paState.regions.some(function (rr) { return !!rr.url; }); tip.textContent = hasArt ? 'Drag to move · scroll to zoom · tap a pocket to fill or clear it' : 'Upload an image, then tap the pockets it should fill'; }
+      stage.querySelectorAll('.pb-inart-cell').forEach(cell => {
+        const item = _paState.draftCards[cell.dataset.i];
+        if (!item) return;
+        cell.setAttribute('aria-label',cell.getAttribute('aria-label') + ', ' + item.card_name);
+        const source = item.card_image_url || item.image_url;
+        if (!source) return;
+        const img = new Image();
+        img.className = 'pb-draft-card';
+        img.draggable = false;
+        img.alt = '';
+        img.src = source;
+        cell.prepend(img);
+      });
+      const tip = document.getElementById('pbInartTip');
+      const active = _inartActiveReg();
+      if (tip) tip.textContent = !active?.url ? 'Upload an image, then tap pockets to place it'
+        : active.locked ? 'Unlock this image to move it or change pockets'
+        : 'Image ' + (_paState.active + 1) + ' · ' + active.pockets.length + ' selected · Tap pockets or drag to move';
     }
     // ── P2c undo/redo ──────────────────────────────────────────────────────
     // Snapshot the editable draft. Discrete actions push once; continuous
@@ -18558,6 +18785,12 @@ function _loadAdmin(){
       _inart.undo = _inart.undo || []; _inart.undo.push(snap);
       if (_inart.undo.length > 60) _inart.undo.shift();
       _inart.redo = []; _inart.dirty = true; _inart.coKey = null;
+      // Enable undo immediately, without rebuilding a slider during input.
+      const bar = document.getElementById('pbInartBar');
+      if (bar) {
+        bar.querySelector('[aria-label="Undo"]').disabled = false;
+        bar.querySelector('[aria-label="Redo"]').disabled = true;
+      }
     }
     function _inartPushUndo() { _inartCommitUndo(_inartSnapshot()); }
     function _inartCoalescedPush(key) {
@@ -18566,6 +18799,7 @@ function _loadAdmin(){
       _inart.coKey = key; _inart.coT = now;
     }
     function _inartApplySnapshot(s) {
+      _inart.coKey = null;
       _paState.regions = s.regions.map(function (r) { return { url: r.url, scale: r.scale, x: r.x, y: r.y, newBlob: r.newBlob, pockets: r.pockets.slice(), bleed: r.bleed, fit: r.fit, locked: r.locked }; });
       _paState.active = Math.max(0, Math.min(s.active, _paState.regions.length - 1));
       _paState.bg = s.bg; _paState.bgUrl = s.bgUrl; _paState.bgBlob = s.bgBlob;
@@ -18643,6 +18877,7 @@ function _loadAdmin(){
       var ps = reg.pockets || [], rects = [];
       ps.forEach(function (p) {
         var cell = _inartExCell(p, cols, cw, ch, g), c = p % cols;
+        if (reg.bleed === false) { rects.push(cell); return; }
         var tE = ps.indexOf(p - cols) !== -1 ? g : 0, bE = ps.indexOf(p + cols) !== -1 ? g : 0;
         var lE = (c > 0 && ps.indexOf(p - 1) !== -1) ? g : 0, rE = (c < cols - 1 && ps.indexOf(p + 1) !== -1) ? g : 0;
         rects.push({ x: cell.x - lE, y: cell.y - tE, w: cell.w + lE + rE, h: cell.h + tE + bE });
@@ -18689,8 +18924,8 @@ function _loadAdmin(){
         var cardByPocket = _inartExportCardsByPocket();
         var urls = {};
         if (_paState.bgUrl) urls[_paState.bgUrl] = 1;
-        _paState.regions.forEach(function (r) { if (r.bleed !== false && r.url) urls[r.url] = 1; });
-        Object.keys(cardByPocket).forEach(function (s) { var u = cardByPocket[s].image_url; if (u) urls[u] = 1; });
+        _paState.regions.forEach(function (r) { if (r.url) urls[r.url] = 1; });
+        Object.keys(cardByPocket).forEach(function (s) { var u = cardByPocket[s].card_image_url || cardByPocket[s].image_url; if (u) urls[u] = 1; });
         var urlList = Object.keys(urls), loaded = {};
         var ims = await Promise.all(urlList.map(function (u) { return _inartExLoad(u); }));
         urlList.forEach(function (u, i) { loaded[u] = ims[i]; });
@@ -18699,7 +18934,7 @@ function _loadAdmin(){
         ctx.fillStyle = _paState.bg || '#0b0e14'; ctx.fillRect(0, 0, W, H);
         if (_paState.bgUrl && loaded[_paState.bgUrl]) { var bi = loaded[_paState.bgUrl], bf = _inartExFitRect(bi.naturalWidth, bi.naturalHeight, { x: 0, y: 0, w: W, h: H }, 'cover', 1, 0, 0); ctx.drawImage(bi, bf.x, bf.y, bf.w, bf.h); }
         _paState.regions.forEach(function (r) {
-          if (r.bleed === false || !r.url || !loaded[r.url]) return;
+          if (!r.url || !loaded[r.url] || !r.pockets?.length) return;
           var im = loaded[r.url], box = _inartExBBoxRect(_regionBBox(r, cols), cw, ch, g);
           var fit = _inartExFitRect(im.naturalWidth, im.naturalHeight, box, r.fit === 'contain' ? 'contain' : 'cover', r.scale || 1, r.x || 0, r.y || 0);
           ctx.save(); ctx.beginPath();
@@ -18707,7 +18942,7 @@ function _loadAdmin(){
           ctx.clip(); ctx.drawImage(im, fit.x, fit.y, fit.w, fit.h); ctx.restore();
         });
         Object.keys(cardByPocket).forEach(function (sk) {
-          var s = parseInt(sk, 10), card = cardByPocket[s], im = loaded[card.image_url], cell = _inartExCell(s, cols, cw, ch, g);
+          var s = parseInt(sk, 10), card = cardByPocket[s], im = loaded[card.card_image_url || card.image_url], cell = _inartExCell(s, cols, cw, ch, g);
           ctx.save(); ctx.beginPath(); ctx.rect(cell.x, cell.y, cell.w, cell.h); ctx.clip();
           if (im) { var f = _inartExFitRect(im.naturalWidth, im.naturalHeight, cell, 'cover', 1, 0, 0); ctx.drawImage(im, f.x, f.y, f.w, f.h); }
           else { ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(cell.x, cell.y, cell.w, cell.h); }
@@ -18779,16 +19014,17 @@ function _loadAdmin(){
           '</span>' +
         '</div>' +
         '<div class="pb-inart-actions">' +
-          '<button type="button" class="pb-inart-btn ghost' + (_inart.tpl ? ' done' : '') + '" onclick="_inartToggleTemplates()" title="Apply a starter layout to this page">Layouts</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartToggleClean()" title="Hide the outlines and controls to preview the page (Esc to exit)">Preview</button>' +
-          '<button type="button" class="pb-inart-btn ghost" onclick="_inartExportImage()" title="Save this page as a shareable image">Export image</button>' +
-          '<button type="button" class="pb-inart-btn ghost" onclick="_inartShareLayout()" title="Share this page layout to the community gallery (structure only — your images and cards are never shared)">Share layout</button>' +
-          '<button type="button" class="pb-inart-btn ghost" onclick="_inartBrowseLayouts()" title="Browse layouts other collectors shared and apply one to this page">Browse layouts</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartUndo()" aria-label="Undo"' + (canUndo ? '' : ' disabled') + '>Undo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartRedo()" aria-label="Redo"' + (canRedo ? '' : ' disabled') + '>Redo</button>' +
           '<button type="button" class="pb-inart-btn ghost" onclick="_inartCancel()">Cancel</button>' +
           '<button type="button" class="pb-inart-btn done" onclick="_inartSave()">Save design</button>' +
+          '<button type="button" class="pb-inart-btn ghost' + (_inart.tpl ? ' done' : '') + '" onclick="_inartToggleTemplates()" title="Apply a starter layout to this page">Layouts</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartExportImage()" title="Save this page as a shareable image">Export image</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartShareLayout()" title="Share this page layout to the community gallery (structure only — your images and cards are never shared)">Share layout</button>' +
+          '<button type="button" class="pb-inart-btn ghost" onclick="_inartBrowseLayouts()" title="Browse layouts other collectors shared and apply one to this page">Browse layouts</button>' +
         '</div>';
+      requestAnimationFrame(_inartSyncRect);
     }
     function _inartBgFile(e) {
       var f = e.target.files && e.target.files[0]; if (!f) return;
@@ -18868,10 +19104,11 @@ function _loadAdmin(){
       cards.forEach(function (c) { var pb = pageOf(before, c.id), pa = pageOf(after, c.id); if (pb === pageIdx && pa > pageIdx) moved.push(c); });
       return moved;
     }
-    function _inartToggleLock() { var reg = _inartActiveReg(); if (!reg || !reg.url) return; reg.locked = !reg.locked; _inartRenderStage(); _inartRenderBar(); }
+    function _inartToggleLock() { var reg = _inartActiveReg(); if (!reg || !reg.url) return; _inartPushUndo(); reg.locked = !reg.locked; _inartRenderStage(); _inartRenderBar(); }
     function _inartToggleClean() {
       _inart.clean = !_inart.clean;
       var ov = document.getElementById('pbInartOverlay'); if (ov) ov.classList.toggle('pb-inart-clean', _inart.clean);
+      _inartSyncRect();
     }
     // Drag state lives on _inart (module-level) so the window move/up handlers
     // can be bound ONCE ever — the stage is a fresh element each mount, so
@@ -18887,6 +19124,7 @@ function _loadAdmin(){
         window.addEventListener('mouseup', _inartUp);
         window.addEventListener('touchmove', _inartMove, { passive: false });
         window.addEventListener('touchend', _inartUp);
+        window.addEventListener('touchcancel', _inartUp);
         window.addEventListener('keydown', _inartKey);
       }
     }
@@ -18906,6 +19144,7 @@ function _loadAdmin(){
     function _inartMove(e) {
       if (!_inart.dragging) return; var reg = _inartActiveReg(); if (!reg) return;
       var p = e.touches ? e.touches[0] : e;
+      if (!_inart._moved && Math.abs(p.clientX-_inart.sx)<=4 && Math.abs(p.clientY-_inart.sy)<=4) return;
       var st = document.getElementById('pbInartStage'), w = (st && st.clientWidth) || 1, h = (st && st.clientHeight) || 1;
       reg.x = Math.max(-1, Math.min(1, (reg.x || 0) + (p.clientX - _inart.lx) / w));
       reg.y = Math.max(-1, Math.min(1, (reg.y || 0) + (p.clientY - _inart.ly) / h));
@@ -18918,7 +19157,7 @@ function _loadAdmin(){
       if (_inart.dragging && _inart._moved && _inart._preDrag) _inartCommitUndo(_inart._preDrag); // one undo step per drag
       _inart._preDrag = null; _inart.dragging = false;
     }
-    function _inartWheel(e) { var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
+    function _inartWheel(e) { if (_inart.clean) return; var reg = _inartActiveReg(); if (!reg || !reg.url || reg.locked) return; _inartCoalescedPush('zoom'); reg.scale = Math.max(1, Math.min(4, (reg.scale || 1) + (e.deltaY < 0 ? 0.1 : -0.1))); _inartRenderStage(); _inartRenderBar(); if (e.cancelable) e.preventDefault(); }
     async function _inartSave() {
       // Confirm (tear down) only after the save actually completes; on failure
       // savePageArt keeps its own error toast up and we leave the draft open so
@@ -18938,6 +19177,7 @@ function _loadAdmin(){
     }
     function _inartTeardown() {
       _inart.active = false;
+      _inart.dragging = false;
       var ov = document.getElementById('pbInartOverlay'); if (ov) ov.remove();
       window.removeEventListener('resize', _inartSyncRect);
       window.removeEventListener('scroll', _inartSyncRect, true);
@@ -19521,6 +19761,11 @@ function _loadAdmin(){
         }
 
         binders.push(data);
+        if (_newFromPhoneShelf && !_binderDropdownSourceId && !_pendingMoveItemId) {
+          _newFromPhoneShelf = false;
+          phoneBinders.rememberPage();
+          selectBinder(data.id);
+        }
 
         // If triggered from a dropdown (e.g. add-card modal), auto-select the new binder
         if (_binderDropdownSourceId) {
@@ -20034,13 +20279,170 @@ function _loadAdmin(){
       }
     }
 
+    // The picker reads the exact pages rendered by renderBinder, including
+    // Michi openings, pinned pockets, and trailing artwork-only pages.
+    function binderPageInfo(model, page) {
+      const {items, layout, size, binder, view} = model;
+      const cards = layout ? (layout[page] || []) : items.slice(page * size, (page + 1) * size);
+      const art = _artEntry(binder, view, page + 1);
+      const reserved = _pageOpenPockets(art).filter(i => i >= 0 && i < size);
+      const filled = cards.filter(Boolean).length;
+      return {cards, art, reserved, filled, free: Math.max(0, size - filled - reserved.length)};
+    }
+
+    function binderCardMatches(card, query) {
+      if (!card) return false;
+      const text = [card.card_name, card.set_name, card.card_number].join(' ').toLowerCase();
+      return query.toLowerCase().replace(/#/g,'').trim().split(/\s+/).every(word => text.includes(word));
+    }
+
+    const binderPicker = (() => {
+      let model = null;
+      const dialog = () => document.getElementById('binderPicker');
+      function update(next) {
+        if (dialog()?.open) dialog().close();
+        model = next;
+        const tools = document.getElementById('binderTools');
+        if (!tools) return;
+        tools.hidden = currentBinderId === null || !currentUser || binderView === 'list';
+        tools.querySelectorAll('button').forEach(button => {
+          button.disabled = !next && button.dataset.mode !== 'organize';
+        });
+      }
+
+      function open(mode) {
+        if (_flipping || (!model && mode !== 'organize')) return;
+        closeBinderPops();
+        const box = dialog();
+        const body = box.querySelector('.bp-body');
+        const search = mode === 'search';
+        box.querySelector('h2').textContent = search ? 'Find a card' : mode === 'pages' ? 'Binder pages' : 'Organize';
+        body.replaceChildren();
+        if (mode === 'organize') {
+          for (const [view,label] of [['3x3','3 × 3 grid'],['2x2','2 × 2 grid'],['1x1','Single card'],['list','Organize cards in a list']]) {
+            const btn = document.createElement('button');
+            btn.textContent = label;
+            btn.setAttribute('aria-pressed', String(view === binderView));
+            btn.onclick = () => { box.close(); setBinderView(view); };
+            body.append(btn);
+          }
+          box.showModal();
+          return;
+        }
+        const {count, size, view} = model;
+        const cols = _viewCols(view);
+        const batchSize = 12;
+        let start = search ? 0 : Math.floor(binderPage / batchSize) * batchSize;
+        let matches = Array.from({length:count}, (_,i) => i);
+        body.innerHTML = '<form><input required><button>Go</button></form>' +
+          '<div class="bp-status" role="status"></div><div class="bp-results"></div>' +
+          '<div class="bp-nav"><button>Earlier</button><button>Later</button></div>';
+        const form = body.querySelector('form'), input = form.querySelector('input');
+        const results = body.querySelector('.bp-results'), nav = body.querySelector('.bp-nav');
+        input.type = search ? 'search' : 'number';
+        input.placeholder = search ? 'Name, set or number' : 'Page 1–' + count;
+        input.setAttribute('aria-label', input.placeholder);
+        if (!search) { input.min = 1; input.max = count; input.inputMode = 'numeric'; }
+        function jump(page) {
+          if (!Number.isInteger(page) || page < 0 || page >= count) return;
+          box.close();
+          binderPage = page;
+          renderBinder();
+          document.getElementById('binderControls').scrollIntoView({block:'nearest'});
+        }
+        function draw() {
+          const query = search ? input.value.trim() : '';
+          results.replaceChildren();
+          const end = Math.min(matches.length,start+batchSize);
+          const range = matches.length > batchSize ? (start+1) + '–' + end + ' of ' : '';
+          body.querySelector('.bp-status').textContent = matches.length
+            ? range + matches.length + (query ? ' matching' : '') +
+              (matches.length === 1 ? ' page' : ' pages') : 'No matching cards in this binder.';
+          for (const page of matches.slice(start,end)) {
+            const {cards, art, reserved, filled, free} = binderPageInfo(model,page);
+            const tile = document.createElement('button');
+            tile.className = 'bp-tile';
+            tile.setAttribute('aria-current',String(page === binderPage));
+            tile.onclick = () => jump(page);
+            const grid = document.createElement('span');
+            grid.className = 'bp-mini';
+            grid.style.setProperty('--cols',cols);
+            if (art?.bg) grid.style.backgroundColor = art.bg;
+            if (art?.bgUrl) grid.style.backgroundImage = 'url(' + JSON.stringify(art.bgUrl) + ')';
+            const regions = _pageRegions(art);
+            grid.innerHTML = _pbRegionBg(regions,cols);
+            for (let i=0; i<size; i++) {
+              const cell = document.createElement('span');
+              cell.style.gridArea = (1+Math.floor(i/cols)) + ' / ' + (1+i%cols);
+              const card = cards[i];
+              const region = regions.find(r => r.pockets?.includes(i));
+              if (reserved.includes(i)) cell.className = 'reserved';
+              if (region?.url) cell.innerHTML = _pbRegionCell(regions,i,cols,4,false);
+              if (card) {
+                const url = card.card_image_url || card.image_url;
+                if (url) {
+                  const img = new Image();
+                  img.loading = 'lazy';
+                  img.alt = '';
+                  img.onerror = () => {
+                    if (img.getAttribute('src') !== url) img.src = url;
+                    else img.remove();
+                  };
+                  img.src = _pickThumbVariant(url, 200);
+                  cell.append(img);
+                } else cell.textContent = _binderMonogram(card.card_name);
+                if (card?.is_ghost) cell.classList.add('ghost');
+                if (query && binderCardMatches(card,query)) cell.classList.add('hit');
+              }
+              grid.append(cell);
+            }
+            const label = document.createElement('strong'), detail = document.createElement('small');
+            label.textContent = 'Page ' + (page+1);
+            detail.textContent = filled + ' filled · ' + free + ' free';
+            if (reserved.length) detail.textContent += ' · ' + reserved.length + ' reserved';
+            tile.append(grid,label,detail);
+            if (query) {
+              const names = document.createElement('span');
+              names.textContent = cards.filter(c => binderCardMatches(c,query)).map(c => c.card_name).join(', ');
+              tile.append(names);
+            }
+            results.append(tile);
+          }
+          nav.hidden = matches.length <= batchSize;
+          nav.firstChild.disabled = !start;
+          nav.lastChild.disabled = end >= matches.length;
+          results.scrollTop = 0;
+        }
+        nav.firstChild.onclick = () => { start -= batchSize; draw(); };
+        nav.lastChild.onclick = () => { start += batchSize; draw(); };
+        if (search) input.oninput = () => {
+          matches = [];
+          const query = input.value.trim();
+          for (let i=0; i<count; i++) {
+            const cards = model.layout ? model.layout[i] : model.items.slice(i*size,(i+1)*size);
+            if (!query || cards?.some(c => binderCardMatches(c,query))) matches.push(i);
+          }
+          start = 0;
+          draw();
+        };
+        form.onsubmit = e => { e.preventDefault(); jump(search ? matches[0] : input.valueAsNumber - 1); };
+        draw();
+        box.showModal();
+        if (search) input.focus();
+        else results.querySelector('[aria-current=true]')?.focus();
+      }
+      return {open,update};
+    })();
+
     function renderBinder() {
       const content = document.getElementById('collectionContent');
       const summary = document.getElementById('collectionSummary');
       const pagination = document.getElementById('binderPagination');
       if (!content) return;
+      binderPicker.update(null);
 
       if (!currentUser) {
+        phoneBinders.refresh();
         if (summary) summary.innerHTML = '';
         if (pagination) pagination.style.display = 'none';
         content.innerHTML = '<div class="coll-empty">Sign in to view your binder.</div>';
@@ -20114,6 +20516,7 @@ function _loadAdmin(){
         if (currentBinderId !== null) return String(c.binder_id) === String(currentBinderId);
         return true;
       });
+      phoneBinders.totals(activeItems);
 
       // Card-kind filter from a dashboard count / Ghost-Fund shortcut. Uses the
       // SAME is_ghost rule as the dashboard counts so a count and its binder
@@ -20161,7 +20564,8 @@ function _loadAdmin(){
           ? `<div class="coll-empty">No owned cards here.<br>${_clearBtn}</div>`
           : _binderCardFilter.indexOf('cat:') === 0
           ? `<div class="coll-empty">No cards in this category.<br>${_clearBtn}</div>`
-          : `<div class="coll-empty">No cards yet.<br><button onclick="showPage('addCard');setMobileNav('addCard')" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">+ Add Your First Card</button></div>`;
+          : _isSearching ? '<div class="coll-empty">No cards match this search.</div>'
+          : `<div class="coll-empty"><img src="/sprites/duffalo-wave.webp" class="bp-duffalo" alt="">No cards yet.<br><button onclick="showPage('addCard');setMobileNav('addCard')" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">+ Add Your First Card</button></div>`;
         return;
       }
 
@@ -20209,6 +20613,8 @@ function _loadAdmin(){
       const totalPages = Math.max(_cardPages, _maxArtPageForView(_binderForArt, effectiveView));
       binderPage = Math.max(0, Math.min(binderPage, Math.max(0, totalPages - 1)));
       const pageStart = binderPage * perPage;
+      if (_binderForArt) binderPicker.update({items:activeItems,layout:_artLayout,size:perPage,
+        view:effectiveView,binder:_binderForArt,count:totalPages});
       const pageItems = _artLayout ? (_artLayout[binderPage] || []) : activeItems.slice(pageStart, pageStart + perPage);
 
       if (isAllCards && effectiveView === 'acgrid') {
@@ -20427,7 +20833,7 @@ function _loadAdmin(){
             <button class="binder-page-btn" data-dir="-1" onclick="flipBinderPage(-1)"
               ondragover="binderDragOverPage(event,-1)" ondragleave="binderDragLeavePage()"
               ${binderPage === 0 ? 'disabled' : ''}>← Prev</button>
-            <span style="color:var(--muted);font-size:.78rem;align-self:center">${binderPage + 1} / ${totalPages}</span>
+            ${_binderForArt ? `<button class="bp-jump" onclick="binderPicker.open('pages')" aria-label="Page ${binderPage+1} of ${totalPages}, choose page">${binderPage+1} / ${totalPages} ⌄</button>` : `<span>${binderPage+1} / ${totalPages}</span>` }
             <button class="binder-page-btn" data-dir="1" onclick="flipBinderPage(1)"
               ondragover="binderDragOverPage(event,1)" ondragleave="binderDragLeavePage()"
               ${binderPage >= totalPages - 1 ? 'disabled' : ''}>Next →</button>
@@ -20461,13 +20867,16 @@ function _loadAdmin(){
       // is on All Cards.
       if (currentBinderId === null) return;
       if (_flipping) return;
+      const step = document.querySelector('#binderPagination [data-dir="' + dir + '"]');
+      if (!step || step.disabled || step.parentElement.style.display === 'none') return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { binderChangePage(dir); return; }
       const content = document.getElementById('collectionContent');
       if (!content || !content.firstChild) { binderChangePage(dir); return; }
 
       _flipping = true;
       const rect      = content.getBoundingClientRect();
       const pivot     = dir > 0 ? 'left' : 'right';
-      const DURATION  = 520; // ms
+      const DURATION = 350;
 
       // ── 1. Lift a snapshot of the current page as a fixed overlay ─────────
       const flipEl = document.createElement('div');
