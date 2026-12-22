@@ -7304,6 +7304,10 @@ function _loadAdmin(){
       if (currentUser.trial_claimed_at) return '';            // already used it
       if (currentUser.stripe_subscription_id) return '';      // paying subscriber
       if (typeof tierAtLeast === 'function' && tierAtLeast('enthusiast')) return ''; // already Enthusiast+
+      // Beta members already carry a paid-tier entitlement (founding → Vendor,
+      // etc.) even if their subscription_tier mirror has drifted to 'free'.
+      // Never nudge them toward a trial that the server RPC would refuse anyway.
+      if (typeof getBetaTier === 'function' && currentUser.id && getBetaTier(currentUser.id)) return '';
       var owned = 0;
       try { owned = (collectionItems || []).filter(function(c){ return !c.is_ghost && !c.sold_offline; }).length; } catch(_) {}
       if (owned < 10) return '';                              // don't nag brand-new users
