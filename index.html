@@ -2511,6 +2511,32 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   </div>
 
   <!-- MULTI-SCAN MODAL (vendor+) -->
+  <dialog id="pbBatch" aria-label="Add cards session">
+    <section id="aqPanel" aria-label="Review queued cards">
+      <div class="sr-bar"><button type="button" id="aqBack">← More</button><strong>Session review</strong></div>
+      <div id="aqList"></div>
+      <div class="sr-footer">
+        <div id="aqSummary" role="status"></div>
+        <div id="aqActions"></div>
+      </div>
+    </section>
+  </dialog>
+  <details id="pbManualWrap" hidden>
+    <summary>＋ Manual card</summary>
+    <form id="pbBatchManual" class="sr-fields">
+      <label>Card name<input name="name" required maxlength="180"></label>
+      <label>Game<select name="game"><option value="pokemon">Pokémon</option>
+            <option value="magic">Magic: The Gathering</option>
+            <option value="yugioh">Yu-Gi-Oh!</option>
+            <option value="onepiece">One Piece</option>
+            <option value="gundam">Gundam</option>
+            <option value="lorcana">Lorcana</option>
+            <option value="dbz">Dragon Ball Z</option></select></label>
+      <label>Set<input name="set" maxlength="120"></label>
+      <label>Number<input name="number" maxlength="40"></label>
+      <button type="submit">Queue card</button>
+    </form>
+  </details>
   <div class="modal-overlay" id="multiScanModal">
     <div class="modal" style="max-width:620px;padding:0;overflow:hidden;display:flex;flex-direction:column;max-height:88vh;position:relative">
       <!-- Header -->
@@ -3497,7 +3523,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         <div id="binderTools" hidden>
           <button data-mode="search" onclick="binderPicker.open('search')">Search</button>
           <button data-mode="pages" onclick="binderPicker.open('pages')">Pages</button>
-          <button data-mode="organize" onclick="binderPicker.open('organize')">Organize</button>
+          <button data-mode="organize" aria-haspopup="dialog" aria-controls="binderPicker" onclick="binderPicker.open('organize')"><span>Layout</span><b>3×3 ▾</b></button>
           <button data-mode="design" onclick="enterInlineArtEdit()">Design</button>
         </div>
         <div class="pb-panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -3761,12 +3787,17 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         <div class="ac-scanlines" style="z-index:50;border-radius:inherit"></div>
 
         <!-- Hologram header — matches the desktop CRT title -->
-        <div class="ac-mob-title">ADD CARD</div>
+        <div class="ac-mob-title">ADD CARD<button id="pbSession" type="button">Start session</button></div>
+        <div id="pbBatchBar" hidden>
+          <label><input id="pbBatchQuick" type="checkbox"> Quick queue</label>
+          <button id="pbBatchEnd" type="button">End session</button>
+          <small id="pbBatchTotal" role="status"></small>
+        </div>
         <div class="pb-line pb-shortcuts">
           <button type="button" onclick="document.getElementById('acMobScanInput').click()">Scan</button>
           <input id="acMobScanInput" type="file" accept="image/*" capture="environment" hidden onchange="scanFromAddCard(this)">
           <button type="button" onclick="openMultiScan()">Multi Scan</button>
-          <button type="button" onclick="openManualAddModal()">Manual</button>
+          <button id="pbBatchManualButton" type="button" onclick="openManualAddModal()">Manual</button>
         </div>
         <form id="pbSearchForm" role="search" aria-label="Search all cards">
           <div class="pb-line">
