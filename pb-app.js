@@ -38224,3 +38224,327 @@ async function _editFirstCopy(itemId){
     else showToast('No individual copies to edit');
   }catch(e){ showToast('Could not open copies'); }
 }
+
+// Multi Scan session review. Only consume completed results. The scanner owns
+// capture, quotas, recognition, candidate ordering and manual corrections.
+function pbReviewDraft(result, previous) {
+  const match = result.selectedMatch;
+  if (previous && previous.match === match) return previous;
+  return {
+    match, included:result.included, binder:previous?.binder ?? null,
+    qty:previous?.qty ?? 1, ghost:previous?.ghost ?? false,
+    variant:match?.variant || 'normal', condition:'raw', grade:''
+  };
+}
+
+function pbReviewVariants(match) {
+  const variants = new Set([match.variant || 'normal', 'normal']);
+  if (match.has_reverse_holo && match.game_type === 'pokemon') variants.add('reverse_holo');
+  if (['magic','mtg'].includes(match.game_type)) variants.add('foil');
+  return [...variants];
+}
+
+function pbReviewSummary(drafts, collection) {
+  // No catalog or pricing request. Unknown prices are deliberately unpriced.
+  const key = (id,game,variant) => JSON.stringify([String(id),game || 'pokemon',variant || 'normal']);
+  const owned = new Map(), prices = new Map(), queued = new Map();
+  for (const card of collection) {
+    if (card.sold_offline || card.is_ghost || !card.api_card_id) continue;
+    const k = key(card.api_card_id,card.game_type,card.variant);
+    owned.set(k,(owned.get(k)||0) + (Number(card.quantity)||1));
+    if ((!card.condition || card.condition==='raw') && Number(card.current_value)>0)
+      prices.set(k,Number(card.current_value));
+  }
+  let count=0, ghosts=0, missing=0, value=0, unmatched=0;
+  const lines = drafts.map(d => {
+    const m=d.match;
+    if (!m) { unmatched++; return null; }
+    const k=key(m.id,m.game_type,d.variant);
+    const existing=m.id ? owned.get(k)||0 : 0;
+    const copies=m.id ? queued.get(k)||0 : 0;
+    const quoted=d.variant===(m.variant||'normal') ? Number(m.current_value) : 0;
+    const unit = d.condition==='raw' ? (quoted>0 ? quoted : prices.get(k)) : null;
+    if (d.included) {
+      if (d.ghost) ghosts++;
+      else {
+        count+=d.qty;
+        queued.set(k,copies+d.qty);
+        if (unit) value+=unit*d.qty;
+        else missing+=d.qty;
+      }
+    }
+    return {existing,copies,unit};
+  });
+  return {lines,count,ghosts,missing,value,unmatched};
+}
+
+function pbReviewRows(drafts, uid, destination, available) {
+  return drafts.filter(d=>d.included && d.match).map(d=>{
+    const m=d.match, binder=d.binder ?? destination;
+    if (binder && !available.some(b=>String(b.id)===binder)) throw Error('Choose an available binder.');
+    if (!d.ghost && (!Number.isSafeInteger(d.qty) || d.qty<1 || d.qty>999)) throw Error('Choose 1–999 copies.');
+    if (!pbReviewVariants(m).includes(d.variant)) throw Error('Check the selected finish.');
+    const condition=d.ghost ? 'raw' : d.condition;
+    if (condition!=='raw' && !d.grade) throw Error('Choose a grade for each graded card.');
+    const row={
+      user_id:uid, api_card_id:m.id || null, card_name:m.name, set_name:m.set_name || null,
+      set_code:m.set_code || null, card_number:m.card_number || null,
+      card_image_url:m.image_url || null, game_type:m.game_type || 'pokemon',
+      binder_id:binder || null, quantity:d.ghost ? 1 : d.qty, is_ghost:d.ghost,
+      variant:d.variant, condition, grade_value:condition==='raw' ? null : Number(d.grade)
+    };
+    applyOverrideToInsertRow(row);
+    return row;
+  });
+}
+
+(function mountScanReview() {
+  const el=id=>document.getElementById(id);
+  const modal=el('multiScanModal'), panel=el('srPanel'), open=el('srOpen');
+  if (!modal || !panel || !open) return;
+  const list=el('srList'), summary=el('srSummary'), actions=el('srActions');
+  const classic=el('msReviewView'), destination=el('msBinder'), back=el('srBack');
+  const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  const node=(tag,text,cls)=>{
+    const n=document.createElement(tag);
+    if (text!=null) n.textContent=text;
+    if (cls) n.className=cls;
+    return n;
+  };
+  function button(title,fn) {
+    const b=node('button',title);
+    b.type='button';
+    b.onclick=fn;
+    return b;
+  }
+  function field(label,options,value,change) {
+    const wrap=node('label',label), select=node('select');
+    for (const [id,title] of options) select.add(new Option(title,id));
+    select.value=value;
+    select.onchange=()=>change(select.value);
+    wrap.append(select);
+    return wrap;
+  }
+  const choices=id=>Array.from(el(id).options,o=>[o.value,o.textContent]);
+  const books=()=>[['','Unsorted'],...binders.map(b=>[String(b.id),b.name])];
+  let owner=null, batch=null, drafts=[], base='', pending=null, busy=false;
+  function visible(on) {
+    modal.classList.toggle('sr-active',on);
+    panel.hidden=!on;
+  }
+  function clear() {
+    if (pending) pending.cancel();
+    pending=null;
+    busy=false;
+    owner=null;
+    batch=null;
+    drafts=[];
+    list.inert=false;
+    back.disabled=false;
+    visible(false);
+    list.replaceChildren();
+    actions.replaceChildren();
+    summary.textContent='';
+  }
+  new MutationObserver(()=>{
+    if (!modal.classList.contains('open')) clear();
+    else if (!owner) owner=currentUser?.id;
+  }).observe(modal,{attributes:true,attributeFilter:['class']});
+
+  // Native candidate selection rebuilds the classic review. Reuse its chosen
+  // object, retaining quantities and destinations without touching matches.
+  new MutationObserver(()=>{
+    if (panel.hidden || busy) return;
+    if (batch!==_multiScanResults || owner!==currentUser?.id) { clear(); return; }
+    destination.value=base;
+    drafts=batch.map((r,i)=>pbReviewDraft(r,drafts[i]));
+    draw();
+  }).observe(classic,{childList:true});
+
+  function update() {
+    const s=pbReviewSummary(drafts,collectionItems);
+    const count=s.count+s.ghosts;
+    const totals=node('div',null,'sr-bar');
+    totals.append(node('b',s.count+' owned · '+s.ghosts+' ghosts'),
+      node('strong',s.count===s.missing ? '—' : money.format(s.value)));
+    summary.replaceChildren(totals);
+    const notes=[];
+    if (s.count>s.missing) notes.push('Estimated value');
+    if (s.missing) notes.push(s.missing+' unpriced');
+    if (s.unmatched) notes.push(s.unmatched+' unmatched, skipped');
+    if (notes.length) summary.append(node('small',notes.join(' · ')));
+    list.querySelectorAll('.sr-note').forEach((n,i)=>{
+      const line=s.lines[i], d=drafts[i];
+      if (!line) return;
+      const info=[];
+      if (line.existing) info.push(line.existing+' owned');
+      if (line.copies) info.push(line.copies+' earlier in batch');
+      if (line.unit && !d.ghost) info.push(money.format(line.unit*d.qty));
+      n.textContent=info.join(' · ');
+    });
+    const save=button('Save selected ('+count+')',stage);
+    save.disabled=!count;
+    actions.replaceChildren(save);
+  }
+
+  function draw(expanded=-1) {
+    const top=list.scrollTop;
+    list.replaceChildren(field('Default binder',books(),base,id=>{ base=id; }));
+    drafts.forEach((d,i)=>{
+      const m=d.match, row=node('article'), head=node('div',null,'sr-head');
+      const pick=button('',()=>openMsCandidateSheet(i));
+      pick.className='sr-pick';
+      for (const url of [batch[i].thumb,m?.image_url]) {
+        if (!url) continue;
+        const img=node('img');
+        img.alt='';
+        img.loading='lazy';
+        img.src=url;
+        img.onerror=()=>img.hidden=true;
+        pick.append(img);
+      }
+      const label=node('span');
+      label.append(node('b',m ? m.name : 'No match'));
+      if (m) {
+        const confidence=m._exact?'Exact':m._ocr?'OCR':Math.round((m.similarity||0)*100)+'% visual';
+        label.append(node('small',[m.set_name||m.set_code,m.card_number && '#'+m.card_number].filter(Boolean).join(' · ')),
+          node('small',confidence+' · Change match'));
+      } else label.append(node('small','Tap to search'));
+      pick.append(label);
+      head.append(pick);
+      if (m) {
+        const check=node('input');
+        check.type='checkbox';
+        check.checked=d.included;
+        check.setAttribute('aria-label','Include '+m.name);
+        check.onchange=()=>{d.included=check.checked;update();};
+        head.append(check);
+      }
+      row.append(head,node('div','','sr-note'));
+      if (m) {
+        const details=node('details'), fields=node('div',null,'sr-fields');
+        details.open=i===expanded;
+        const title=node('summary');
+        function caption() {
+          const target=d.binder===null?'Default binder':books().find(b=>b[0]===d.binder)?.[1]||'Check binder';
+          title.textContent=(d.ghost?'Ghost':'Owned ×'+d.qty)+' · '+target+' · Edit';
+        }
+        caption();
+        fields.append(field('Type',[['owned','Owned'],['ghost','Ghost']],d.ghost?'ghost':'owned',v=>{
+          d.ghost=v==='ghost';draw(i);
+        }));
+        if (!d.ghost) {
+          const qty=node('label','Copies'), input=node('input');
+          Object.assign(input,{type:'number',min:'1',max:'999',step:'1',inputMode:'numeric',value:d.qty});
+          input.oninput=()=>{ d.qty=Number(input.value);caption();update(); };
+          qty.append(input);
+          fields.append(qty);
+          fields.append(field('Condition',choices('atcCondition'),d.condition,v=>{d.condition=v;draw(i);}));
+          if (d.condition!=='raw') fields.append(field('Grade',[['','Choose grade'],...choices('atcGrade')],d.grade,v=>{d.grade=v;}));
+        }
+        const finishes=pbReviewVariants(m);
+        fields.append(field('Finish',finishes.map(v=>[v,v.replaceAll('_',' ')]),d.variant,v=>{d.variant=v;update();}));
+        fields.append(field('Binder',[['default','Default binder'],...books()],d.binder??'default',v=>{
+          d.binder=v==='default'?null:v;caption();
+        }));
+        details.append(title,fields);
+        row.append(details);
+      }
+      list.append(row);
+    });
+    list.scrollTop=top;
+    update();
+  }
+
+  function validate() {
+    if (!owner || currentUser?.id!==owner || batch!==_multiScanResults ||
+        !modal.classList.contains('open') || batch.some((r,i)=>r.selectedMatch!==drafts[i]?.match))
+      throw Error('Session changed. Reopen review.');
+    if (!navigator.onLine) throw Error('Reconnect to save this session.');
+    const rows=pbReviewRows(drafts,owner,base,binders);
+    if (!rows.length) throw Error('Select at least one match.');
+    const ghosts=rows.filter(r=>r.is_ghost).length;
+    if (ghosts && (!canAddGhostCard() || (!tierAtLeast('enthusiast') &&
+        collectionItems.filter(c=>c.is_ghost && !c.sold_offline).length+ghosts>5)))
+      throw Error('Too many wishlist goals. Reduce ghost cards to continue.');
+    return rows;
+  }
+
+  function stage() {
+    if (busy) return;
+    try { validate(); } catch(e) { showToast(e.message); return; }
+    busy=true;
+    list.inert=true;
+    back.disabled=true;
+    const uid=owner, source=batch, defaultBinder=base;
+    let message='';
+    const job=pbStageAdd(async()=>{
+      let rows;
+      try { rows=validate(); }
+      catch(e) { message=e.message;throw Object.assign(e,{retryable:true}); }
+      actions.replaceChildren(node('small','Saving session…'));
+      // One atomic write. No silent retries on an ambiguous network response.
+      const {error}=await sb.from('collection_items').insert(rows);
+      if (error) throw Object.assign(new Error('Insert failed'),{retryable:!!error.code && /^\d{2}[A-Z0-9]{3}$/.test(error.code)});
+    },async state=>{
+      if (state==='saved' && currentUser?.id===uid) {
+        try { localStorage.setItem('pb-review-binder-'+uid,defaultBinder); } catch(_) {}
+        try { await loadCollection(); } catch(_) { showToast('Saved. Refresh to see the new cards.'); }
+        if (currentUser?.id!==uid) return;
+        try { checkBadge_stacked(); checkBadge_phantom_p2(); renderCollection(); } catch(_) {}
+      }
+      if (source!==batch || currentUser?.id!==uid) return;
+      pending=null;
+      if (state==='failed' || state==='cancelled') {
+        busy=false;
+        list.inert=false;
+        back.disabled=false;
+        update();
+        if (state==='failed') showToast(message || 'Nothing saved. Check your entries and try again.');
+        return;
+      }
+      list.replaceChildren(node('h3',state==='saved'?'Session saved':'Save not confirmed'),
+        node('p',state==='saved'?'Your selected cards are in your collection.':'Check your binder before trying again to avoid duplicates.'));
+      actions.replaceChildren(button('View binder',()=>{
+        closeModal('multiScanModal');
+        showPage('collection');
+        setMobileNav('collection');
+      }));
+    });
+    pending=job;
+    actions.replaceChildren(button('Undo · 7s',()=>job.cancel()),button('Save now',()=>job.commit()));
+  }
+
+  back.onclick=()=>{
+    if (busy) return;
+    drafts.forEach((d,i)=>{ d.classicIncluded=batch[i].included; });
+    visible(false);
+    destination.value=base;
+    showToast('Classic saves one copy per checked card. Return to Review session to use your edits.');
+    open.focus();
+  };
+  open.onclick=()=>{
+    if (busy || !owner || owner!==currentUser?.id || el('msAddBtn').disabled) return;
+    if (batch!==_multiScanResults) {
+      batch=_multiScanResults;
+      drafts=[];
+      base=destination.value;
+      if (!base) {
+        try {
+          const id=localStorage.getItem('pb-review-binder-'+owner);
+          if (binders.some(b=>String(b.id)===id)) base=id;
+        } catch(_) {}
+      }
+    } else {
+      base=destination.value;
+      drafts.forEach((d,i)=>{
+        if (d.classicIncluded!==batch[i].included) d.included=batch[i].included;
+      });
+    }
+    drafts=batch.map((r,i)=>pbReviewDraft(r,drafts[i]));
+    draw();
+    visible(true);
+    back.focus();
+  };
+  open.hidden=false;
+})();

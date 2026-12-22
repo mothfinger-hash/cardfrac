@@ -2517,7 +2517,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       <div style="padding:16px 20px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
         <div style="display:flex;align-items:center;gap:10px">
           <span style="font-family:'Space Mono','Share Tech Mono',monospace;font-size:.82rem;font-weight:700;letter-spacing:.08em;color:var(--gold)">&#9638; MULTI-SCAN</span>
-          <span style="font-size:.6rem;padding:2px 6px;background:var(--gold);color:var(--surface);font-family:'Space Mono','Share Tech Mono',monospace;font-weight:700;letter-spacing:.06em">VENDOR</span>
+          <span class="sr-label">BATCH</span>
         </div>
         <button aria-label="Close" onclick="closeModal('multiScanModal')" style="background:none;border:none;color:var(--muted);font-size:1.4rem;cursor:pointer;line-height:1;padding:0 4px">×</button>
       </div>
@@ -2568,13 +2568,22 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
       <!-- Footer (binder + add button) -->
       <div id="msFooter" style="display:none;padding:14px 20px;border-top:1px solid var(--border);flex-direction:column;gap:10px;flex-shrink:0">
-        <select class="atc-input" id="msBinder" style="width:100%"></select>
+        <button type="button" id="srOpen" hidden>Review session · quantities, copies &amp; binders</button>
+        <select class="atc-input" id="msBinder" aria-label="Binder for selected cards" onchange="handleBinderDropdownChange(this)" style="width:100%"></select>
         <div style="display:flex;gap:10px">
           <button onclick="closeModal('multiScanModal')" style="flex:1;padding:10px 0;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.75rem;cursor:pointer">Cancel</button>
           <button id="msAddBtn" onclick="bulkAddMultiScan()" style="flex:2;padding:10px 0;background:var(--accent2);color:var(--surface);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.75rem;font-weight:700;cursor:pointer;letter-spacing:.05em">ADD 0 CARDS →</button>
         </div>
       </div>
 
+      <section id="srPanel" aria-label="Session review" hidden>
+        <div class="sr-bar"><button type="button" id="srBack">← Classic</button><strong>Session review</strong></div>
+        <div id="srList"></div>
+        <div class="sr-footer">
+          <div id="srSummary" role="status"></div>
+          <div id="srActions"></div>
+        </div>
+      </section>
       <!-- Candidate sheet — slides over review list when user taps a card row -->
       <div id="msCandidateSheet" style="display:none;position:absolute;inset:0;z-index:20;background:var(--surface);flex-direction:column;border-radius:inherit">
         <!-- Compact header — thumb lives here so it takes zero extra vertical space -->
@@ -3753,6 +3762,12 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
         <!-- Hologram header — matches the desktop CRT title -->
         <div class="ac-mob-title">ADD CARD</div>
+        <div class="pb-line pb-shortcuts">
+          <button type="button" onclick="document.getElementById('acMobScanInput').click()">Scan</button>
+          <input id="acMobScanInput" type="file" accept="image/*" capture="environment" hidden onchange="scanFromAddCard(this)">
+          <button type="button" onclick="openMultiScan()">Multi Scan</button>
+          <button type="button" onclick="openManualAddModal()">Manual</button>
+        </div>
         <form id="pbSearchForm" role="search" aria-label="Search all cards">
           <div class="pb-line">
             <input id="acMobInput" autocomplete="off" aria-label="Search all cards" placeholder="Name or card number" enterkeyhint="search">
@@ -3783,12 +3798,6 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         <div class="pb-line pb-caption"><span id="pbMatches" role="status"></span><button type="button" id="pbRetry" hidden>Retry</button></div>
         <div class="ac-crt" id="acCrtMob">
           <div class="ac-mob-grid" id="acMobGrid" aria-label="Catalog results"></div>
-        </div>
-        <div class="pb-line pb-shortcuts">
-          <button type="button" onclick="document.getElementById('acMobScanInput').click()">Scan</button>
-          <input id="acMobScanInput" type="file" accept="image/*" capture="environment" hidden onchange="scanFromAddCard(this)">
-          <button type="button" onclick="openMultiScan()">Multi Scan</button>
-          <button type="button" onclick="openManualAddModal()">Custom</button>
         </div>
       </div>
     </div>
