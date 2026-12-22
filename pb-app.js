@@ -2326,6 +2326,8 @@ function _loadAdmin(){
       listings = [];
       slots = [];
       collectionItems = [];
+      pbGhostUndo.clear();
+      document.getElementById('pbGhostCards')?.close();
       // Reset the syncUserDataFromCloud cache key so the NEXT user
       // signing in on this tab triggers a fresh sync (otherwise we'd
       // skip the cloud-data hydration for the new account).
@@ -7917,10 +7919,10 @@ function _loadAdmin(){
             <div class="ndash-stat-lbl" title="Every copy you own across all games (duplicates counted)">Total Cards</div>
             <div class="ndash-stat-val">${totalCards.toLocaleString()}</div>
           </div>
-          <div class="ndash-stat">
-            <div class="ndash-stat-lbl" title="Wishlist cards you are tracking to buy — not yet in your collection">Ghost Cards</div>
-            <div class="ndash-stat-val">${ghostCards.length}</div>
-          </div>
+          <button type="button" class="ndash-stat gc-shortcut" onclick="openGhostCards()">
+            <span class="ndash-stat-lbl">Ghost Cards ↗</span>
+            <span class="ndash-stat-val">${ghostCards.length}</span>
+          </button>
           <div class="ndash-stat">
             <div class="ndash-stat-lbl">Listings</div>
             <div class="ndash-stat-val">${activeSales}</div>
@@ -8185,7 +8187,7 @@ function _loadAdmin(){
               <div class="ndash-panel-h">
                 <div class="ndash-panel-title">Ghost Card Fund</div>
                 <div style="display:flex;align-items:center;gap:6px">
-                  ${ghostCards.length>=1?`<button class="ndash-panel-link" onclick="openBinderFiltered('ghost')">${ghostCards.length} CARD${ghostCards.length===1?'':'S'}</button>`:''}
+                  <button type="button" class="ndash-panel-link" onclick="openGhostCards()">WISHLIST · ${ghostCards.length}</button>
                   ${_dh}
                 </div>
               </div>
@@ -9074,8 +9076,8 @@ function _loadAdmin(){
         return (Number(b.savings_goal)||0) - (Number(a.savings_goal)||0);
       });
       var show = sorted.slice(0, Math.min(rows, sorted.length));
-      if (show.length === list.children.length && show.length > 0) return; // no change
-      list.innerHTML = show.map(_renderGhostFundRow).join('');
+      const markup = show.map(_renderGhostFundRow).join('');
+      if (list._fundMarkup !== markup) { list.innerHTML = markup; list._fundMarkup = markup; }
     }
 
     // ── YTD Portfolio Chart ──────────────────────────────────────────────────
@@ -10901,6 +10903,8 @@ function _loadAdmin(){
       if (!currentUser) { showToast('Sign in to add to wishlist'); return; }
       const c = (window._publicBinderItems || [])[idx];
       if (!c) return;
+      if (pbDuplicateGhost(c)) return showToast('This finish is already on your wishlist.');
+      if (!canAddGhostCard()) return showToast('Wishlist limit reached.');
       const btn = document.querySelector('#pubCardDetail button[onclick*="addPublicCardToWishlist"]');
       if (btn) { btn.textContent = 'Adding…'; btn.disabled = true; }
       const { error } = await sb.from('collection_items').insert({
@@ -10911,7 +10915,9 @@ function _loadAdmin(){
         card_image_url:c.card_image_url||null,
         api_card_id:   c.api_card_id  || null,
         rarity:        c.rarity       || null,
-        game_type:     'pokemon',
+        game_type:     c.game_type || 'pokemon',
+        variant:       c.variant || 'normal',
+        language:      c.language || 'EN',
         condition:     'raw',
         quantity:      1,
         is_ghost:      true,
@@ -22945,10 +22951,11 @@ function _loadAdmin(){
     }
 
     function openAddToWishlistModal(cardData) {
+      const existing = currentUser && cardData.apiCardId && pbDuplicateGhost(cardData);
+      if (existing) return openGhostCards(existing,'edit');
       if (!currentUser) { showToast('Sign in to add cards to your wishlist'); return; }
       if (!canAddGhostCard()) {
         showToast('Free plan: 5 Wishlist goals. Upgrade to Enthusiast for unlimited.');
-        setTimeout(() => openPricingModalWithPromo('enthusiast'), 800);
         openPricingModal('enthusiast');
         return;
       }
@@ -22999,11 +23006,13 @@ function _loadAdmin(){
               .select('price_source_url')
               .eq('api_card_id', cardData.apiCardId)
               .maybeSingle();
+            if (pendingCollectionCard !== cardData) return;
             if (legacy && legacy.data && legacy.data.price_source_url && !urlField.value) {
               urlField.value = legacy.data.price_source_url;
             }
             // Tier 2 — catalog has both URL and current_value
             var cat = await _lookupCatalogPriceInfo(cardData.apiCardId);
+            if (pendingCollectionCard !== cardData) return;
             if (cat) {
               if (cat.price_source_url && !urlField.value) urlField.value = cat.price_source_url;
               var cv = Number(cat.current_value) || 0;
@@ -23022,6 +23031,8 @@ function _loadAdmin(){
     }
 
     function openManualWishlistModal() {
+      if (currentUser && !canAddGhostCard()) return showToast('Wishlist limit reached.');
+      document.getElementById('wishlistMarketPrice').style.display='none';
       if (!currentUser) { showToast('Sign in to add cards to your wishlist'); return; }
       pendingCollectionCard = { apiCardId: null, cardName: '', setName: '', setCode: '', cardNumber: '', cardImageUrl: '', gameType: 'pokemon' };
       const nameEl = document.getElementById('wishlistCardName');
@@ -23041,7 +23052,7 @@ function _loadAdmin(){
       if (!currentUser || !pendingCollectionCard) return;
       const savingsGoal  = parseFloat(document.getElementById('wishlistGoal').value)  || 0;
       const amountSaved  = parseFloat(document.getElementById('wishlistSaved').value)  || 0;
-      console.log('[saveToWishlist] inputs → goal:', savingsGoal, '| saved:', amountSaved);
+      if (![savingsGoal,amountSaved].every(v=>Number.isFinite(v) && v>=0)) return showToast('Enter valid savings amounts.');
       const priceUrl     = document.getElementById('wishlistPriceUrl').value.trim() || null;
       const binderId     = _sanBinder(document.getElementById('wishlistBinderId')?.value);
 
@@ -23061,7 +23072,14 @@ function _loadAdmin(){
         return;
       }
 
+      const existing = pbDuplicateGhost({...pendingCollectionCard,cardName});
+      if (existing) {
+        closeModal('addToWishlistModal');
+        return openGhostCards(existing,'edit');
+      }
+      if (!canAddGhostCard()) return showToast('Wishlist limit reached.');
       const btn = document.querySelector('#addToWishlistModal button[onclick="saveToWishlist()"]');
+      if (btn?.disabled) return;
       if (btn) { btn.textContent = 'Saving...'; btn.disabled = true; }
 
       // Prefetched live market price from the catalog row, captured at
@@ -23090,7 +23108,7 @@ function _loadAdmin(){
         condition:        'raw',
         quantity:         1,
         is_ghost:         true,
-        ...(pendingCollectionCard.pocketQuote ? {language:pendingCollectionCard.language} : {}),
+        language: pendingCollectionCard.language || 'EN',
         savings_goal:     savingsGoal,
         amount_saved:     amountSaved,
         price_source_url: priceUrl,
@@ -23142,20 +23160,21 @@ function _loadAdmin(){
 
     async function updateSavingsAmount(itemId, newAmount) {
       const amount = parseFloat(newAmount);
-      if (isNaN(amount) || amount < 0) { showToast('Enter a valid amount'); return; }
+      if (!Number.isFinite(amount) || amount < 0) { showToast('Enter a valid amount'); return; }
       console.log('[updateSavingsAmount] item:', itemId, '| new amount_saved:', amount);
       const btn = document.getElementById('savingsUpdateBtn_' + itemId);
       if (btn) { btn.textContent = 'Saving...'; btn.disabled = true; }
-      const { error } = await sb.from('collection_items')
-        .update({ amount_saved: amount })
-        .eq('id', itemId);
-      if (btn) { btn.textContent = 'Update'; btn.disabled = false; }
-      if (error) { showToast('Error: ' + error.message); console.warn('[updateSavingsAmount] DB error:', error); return; }
-      const local = collectionItems.find(c => String(c.id) === String(itemId));
-      if (local) local.amount_saved = amount;
+      const item=collectionItems.find(c=>String(c.id)===String(itemId) && c.is_ghost);
+      try {
+        if (!item || !await pbGhostWrite({...item},{amount_saved:amount})) return;
+      } catch (_) {
+        showToast('Could not confirm. Refresh your binder and try again.');
+        return;
+      } finally {
+        if (btn) { btn.textContent = 'Update'; btn.disabled = false; }
+      }
       showToast('Savings updated!');
-      renderDashboard();
-      setTimeout(() => openBinderCardDetail(itemId), 200);
+      openBinderCardDetail(itemId,true);
     }
 
     // Save a wishlist card's Target Price (savings_goal). Drives savings
@@ -23165,16 +23184,17 @@ function _loadAdmin(){
       const amount = Math.max(0, parseFloat(value) || 0);
       const btn = document.querySelector(`button[onclick*="setTargetPrice('${itemId}'"]`);
       if (btn) { btn.textContent = '…'; btn.disabled = true; }
-      const { error } = await sb.from('collection_items')
-        .update({ savings_goal: amount })
-        .eq('id', itemId);
-      if (btn) { btn.textContent = 'Set'; btn.disabled = false; }
-      if (error) { showToast('Error: ' + error.message); return; }
-      const local = collectionItems.find(c => String(c.id) === String(itemId));
-      if (local) local.savings_goal = amount;
+      const item=collectionItems.find(c=>String(c.id)===String(itemId) && c.is_ghost);
+      try {
+        if (!item || !await pbGhostWrite({...item},{savings_goal:amount})) return;
+      } catch (_) {
+        showToast('Could not confirm. Refresh your binder and try again.');
+        return;
+      } finally {
+        if (btn) { btn.textContent = 'Set'; btn.disabled = false; }
+      }
       showToast(amount > 0 ? 'Target price set!' : 'Target cleared');
-      renderDashboard();
-      setTimeout(() => openBinderCardDetail(itemId), 200);
+      openBinderCardDetail(itemId,true);
     }
     window.setTargetPrice = setTargetPrice;
 
@@ -23189,30 +23209,223 @@ function _loadAdmin(){
              msg.indexOf('became_owned_at') !== -1;
     }
 
-    async function convertGhostToOwned(itemId) {
-      const item = collectionItems.find(c => String(c.id) === String(itemId));
-      if (!item) return;
-      // Stamp became_owned_at so the Set Mastered recap can show the longest
-      // chase (duration from the ghost row's created_at to now). The column
-      // ships with migration_card_history.sql — if it is not installed yet,
-      // retry without it so conversion still works.
-      const _nowIso = new Date().toISOString();
-      let { error } = await sb.from('collection_items')
-        .update({ is_ghost: false, savings_goal: 0, amount_saved: 0, became_owned_at: _nowIso })
-        .eq('id', itemId);
-      if (error && _cardMemoryColumnMissing(error)) {
-        const retry = await sb.from('collection_items')
-          .update({ is_ghost: false, savings_goal: 0, amount_saved: 0 })
-          .eq('id', itemId);
-        error = retry.error;
+    // Ghost Cards. Only active goals participate in wishlist identity.
+    function pbGhostKey(c) {
+      const normalize = v => String(v || '').trim().toLowerCase();
+      const id = c.api_card_id || c.apiCardId;
+      const manual = [c.card_name || c.cardName, c.set_name || c.setName, c.card_number || c.cardNumber].map(normalize);
+      return JSON.stringify([c.game_type || c.gameType || 'pokemon', c.language || 'EN',
+        c.variant || 'normal', id ? String(id) : manual]);
+    }
+    function pbDuplicateGhost(candidate, rows = collectionItems) {
+      const key = pbGhostKey(candidate);
+      return rows.find(c => c.user_id === currentUser?.id && c.is_ghost && !c.sold_offline && pbGhostKey(c) === key);
+    }
+    function pbGhostAmounts(c) {
+      const cents = v => Math.max(0, Math.round((Number(v) || 0) * 100));
+      const saved = cents(c.amount_saved), market = cents(c.current_value);
+      const target = market || cents(c.savings_goal);
+      return {saved, market, target, left:Math.max(0,target-saved),
+        percent:target ? Math.min(100, Math.floor(saved*100/target)) : 0};
+    }
+
+    // Keep one short-lived, account-scoped snapshot per completed chase.
+    const pbGhostUndo = new Map();
+    async function pbGhostWrite(before, changes) {
+      const columns = ['is_ghost','sold_offline','amount_saved','savings_goal','quantity','binder_id','variant','api_card_id','condition','language','game_type'];
+      if (before.became_owned_at != null) columns.push('became_owned_at');
+      if ('is_ghost' in changes && changes.is_ghost && (!canAddGhostCard() || pbDuplicateGhost(before)))
+        throw Error('Wishlist is full or already contains this card.');
+      try {
+        await pbPatchCopy(before.user_id,before,changes,columns);
+      } catch (e) {
+        if (changes.is_ghost !== false || !_cardMemoryColumnMissing(e.cause)) throw e;
+        delete changes.became_owned_at;
+        await pbPatchCopy(before.user_id,before,changes,columns.filter(k=>k!=='became_owned_at'));
       }
-      if (error) { showToast('Error: ' + error.message); return; }
-      if (item) { item.is_ghost = false; item.savings_goal = 0; item.amount_saved = 0; item.became_owned_at = _nowIso; }
-      showToast('Card moved to your binder!');
-      try { checkBadge_phantom_p2(); } catch(_) {}
+      if (currentUser?.id !== before.user_id) return false;
+      if (changes.is_ghost === false) {
+        pbGhostUndo.set(before.id,{before,after:{...before,...changes}});
+        try { checkBadge_phantom_p2(); } catch (_) {}
+      } else if (changes.is_ghost) pbGhostUndo.delete(before.id);
+      return true;
+    }
+
+    function convertGhostToOwned(itemId) {
+      const item = collectionItems.find(c => String(c.id) === String(itemId) && c.is_ghost);
+      if (!item) return;
       closeModal('binderDetailModal');
-      renderBinder();
-      renderDashboard();
+      openGhostCards(item,'confirm');
+    }
+
+    function openGhostCards(initial, screen = 'list') {
+      const uid = currentUser?.id;
+      if (!uid) return showToast('Sign in to view your wishlist');
+      if (initial && initial.user_id !== uid) return;
+      const dlg = document.getElementById('pbGhostCards');
+      if (dlg.open) return;
+      const money = n => '$'+(n/100).toFixed(2);
+      const esc = v => _escHtml(String(v ?? ''));
+      const rows = () => collectionItems.filter(c=>c.user_id===uid && !c.sold_offline);
+      const ghosts = () => rows().filter(c=>c.is_ghost);
+      let tab='Chasing', busy=false, counts=new Map(), feedback='Recent listings · Open Ghost Hunter for a live check.';
+      function countMatches(source) {
+        counts = new Map();
+        for (const l of source) {
+          if (!_ghIsBuyable(l) || String(l.seller_id)===String(uid) || !l.apiCardId) continue;
+          const key=JSON.stringify([String(l.apiCardId),l.variant||'normal']);
+          counts.set(key,(counts.get(key)||0)+1);
+        }
+      }
+      countMatches(listings);
+      // The initial marketplace feed can be capped. Refresh only on request,
+      // in bounded groups, without changing Ghost Hunter's live detail lookup.
+      let request=0;
+      async function refreshMatches() {
+        const ticket=++request;
+        const ids=[...new Set(ghosts().map(c=>c.api_card_id).filter(Boolean))];
+        if (!ids.length) return;
+        dlg.querySelector('section>p').textContent='Checking marketplace listings…';
+        const found=[];
+        try {
+          for(let i=0;i<ids.length;i+=40) {
+            if(ticket!==request || !dlg.open || uid!==currentUser?.id) return;
+            const {data,error}=await sb.from('listings').select('api_card_id,variant,status,seller_id')
+              .in('api_card_id',ids.slice(i,i+40)).in('status',['active','available']);
+            if(error || !data) throw Error('No results received');
+            for(const l of data) found.push({...l,apiCardId:l.api_card_id});
+          }
+          if(ticket!==request) return;
+          countMatches(found);
+          feedback='Matches by printing and finish. Open Ghost Hunter to see offers.';
+        } catch (_) {
+          if(ticket!==request) return;
+          feedback='Could not refresh. Showing previously loaded listings.';
+        }
+        if (dlg.open && ticket===request && uid===currentUser?.id) list();
+      }
+      const hits = c => c.api_card_id ? counts.get(JSON.stringify([String(c.api_card_id),c.variant||'normal']))||0 : 0;
+      const close = () => { if (!busy) dlg.close(); };
+      dlg.oncancel = e => { if (busy) e.preventDefault(); };
+      dlg.onclose = () => { request++; if (!dlg.open) { dlg.replaceChildren(); dlg.onclick=null; } };
+      function panel(title,html,extra='') {
+        if (uid!==currentUser?.id) return dlg.close();
+        dlg.innerHTML='<header>'+extra+'<h2 id="pbGhostTitle" tabindex="-1">'+title+'</h2><button data-do="close" aria-label="Close wishlist">×</button></header>'+
+          '<section>'+html+'<p role="status"></p></section>';
+        if (!dlg.open) dlg.showModal();
+        dlg.querySelector('h2').focus({preventScroll:true});
+        dlg.querySelector('section').scrollTop=0;
+      }
+      function card(c,owned=false) {
+        const art=c.card_image_url ? '<img loading="lazy" alt="" src="'+esc(c.card_image_url)+'">' : '♡';
+        return '<div class="gc-art '+(owned?'solid':'')+'">'+art+'</div>';
+      }
+      function info(c) {
+        return '<h3>'+esc(c.card_name)+'</h3><small>'+esc([c.set_name,c.card_number,c.language,
+          (c.variant||'normal').replace(/_/g,' ')].filter(Boolean).join(' · '))+'</small>';
+      }
+      function meter(c) {
+        const {saved,target,market,left,percent}=pbGhostAmounts(c);
+        return '<div class="gc-line"><b>'+money(saved)+' saved</b><em>'+(target?percent+'%':'')+'</em></div>'+
+          (target ? '<progress aria-label="Savings" value="'+percent+'" max="100"></progress><div class="gc-line"><span>'+
+            (left?money(left)+' left':'Fully funded')+'</span><span>'+money(target)+(market?' market':' goal')+'</span></div>'
+            : '<small>No market price or goal yet</small>');
+      }
+      const back='<button data-do="back" aria-label="Back to ghosts">‹</button>';
+      let selected, visible=[];
+      function list() {
+        const all=ghosts(), matched=all.filter(hits), owned=rows().filter(c=>!c.is_ghost && (c.became_owned_at || pbGhostUndo.has(c.id)));
+        const groups={Chasing:all,Matches:matched,Owned:owned};
+        visible=groups[tab];
+        let saved=0,left=0;
+        for (const c of all) { const a=pbGhostAmounts(c); saved+=a.saved; left+=a.left; }
+        panel('Ghost Cards','<div class="gc-hero"><img src="/sprites/moth-inspect.webp" alt=""><b>Ghost Fund</b><strong>'+
+          money(saved)+'</strong>Saved across '+all.length+' '+(all.length===1?'card':'cards')+'<br>'+money(left)+' left on priced goals</div>'+
+          '<div class="gc-tabs" role="group" aria-label="Wishlist views">'+Object.entries(groups).map(([k,v])=>
+            '<button data-do="'+k+'" aria-pressed="'+(tab===k)+'">'+k+' · '+v.length+'</button>').join('')+'</div>'+
+          (tab==='Matches'?'<p>'+feedback+'</p>':tab==='Owned'?'<p>Completed chases</p>':'')+
+          visible.map((c,i)=>'<article data-index="'+i+'"><button class="gc-row" data-do="detail">'+card(c,!c.is_ghost)+
+            '<div>'+info(c)+(c.is_ghost?meter(c):'<em>Owned</em>')+'</div></button>'+
+            (c.is_ghost?'<div class="gc-actions"><button data-do="edit">Track savings</button><button class="hunter" data-do="hunter">Ghost Hunter'+
+              (hits(c)?' · '+hits(c):'')+'</button></div>':pbGhostUndo.has(c.id)?'<button data-do="undo">Undo move</button>':'')+'</article>').join('')+
+          (!visible.length?'<p>'+({Chasing:'Add your first ghost to start saving.',Matches:'No confirmed matches. Check individual cards in Ghost Hunter.',Owned:'Completed chases will appear here.'})[tab]+'</p>':''),
+          '<button class="gc-add" data-do="add">＋ Add ghost</button>');
+      }
+      function show(c,mode) {
+        selected={...c};
+        const age=_ghGhostAgeDays(c);
+        const duration=age==null?'':age===0?'Started today':age+(age===1?' day':' days')+' in the making';
+        if (mode==='done') return panel('Chase complete','<div class="gc-win">'+card(c,true)+
+          '<img src="/sprites/duffalo-celebrate.webp" alt=""></div><center><em>'+duration+'</em>'+info(c)+
+          '<p>Now in your binder.</p></center><button class="primary" data-do="owned">View owned cards</button><button data-do="undo">Undo move</button>');
+        const intro='<div class="gc-row">'+card(c)+'<div>'+info(c)+'<small>'+duration+'</small><div id="gcMeter">'+meter(c)+'</div></div></div>';
+        if(mode==='confirm') return panel('Move to your binder?',intro+
+          '<p>Confirm only if you have this card. Its target and '+money(pbGhostAmounts(c).saved)+' in tracked savings will leave the Ghost Fund. No money moves.</p>'+
+          '<button class="primary" data-do="confirm">Confirm ownership</button><button data-do="edit">Keep chasing</button>',back);
+        panel('Track savings',intro+'<form><label>Total saved ($)<input name="saved" type="number" inputmode="decimal" min="0" step=".01" required value="'+
+          (pbGhostAmounts(c).saved/100).toFixed(2)+'"></label><div class="gc-actions">'+[5,10,25].map(n=>
+          '<button type="button" data-do="plus" data-n="'+n+'">+$'+n+'</button>').join('')+'</div>'+
+          '<label>Target price ($)<input name="goal" type="number" inputmode="decimal" min="0" step=".01" required value="'+(Number(c.savings_goal)||0)+'"></label>'+
+          '<p>Progress uses market price when available. Your target also powers price alerts.</p>'+
+          '<button class="primary">Update savings</button></form><button data-do="ask">Mark as owned →</button>',back);
+        const form=dlg.querySelector('form');
+        form.oninput=()=>dlg.querySelector('#gcMeter').innerHTML=meter({...c,amount_saved:form.saved.value,savings_goal:form.goal.value});
+        form.onsubmit=e=>{e.preventDefault();save('edit',{amount_saved:form.saved.valueAsNumber,savings_goal:form.goal.valueAsNumber});};
+      }
+      async function save(mode,changes) {
+        if (busy) return;
+        const snapshot=pbGhostUndo.get(selected.id);
+        let before=selected;
+        if (mode==='undo') {
+          if (!snapshot) return;
+          before=snapshot.after;
+          changes={is_ghost:true,amount_saved:snapshot.before.amount_saved,savings_goal:snapshot.before.savings_goal};
+          if (before.became_owned_at) changes.became_owned_at=snapshot.before.became_owned_at??null;
+        }
+        busy=true;
+        dlg.querySelectorAll('button,input').forEach(el=>el.disabled=true);
+        dlg.querySelector('[role=status]').textContent='Saving…';
+        try {
+          if (!await pbGhostWrite(before,changes)) return dlg.close();
+          if(mode==='confirm') show({...before,...changes},'done');
+          else { if(mode==='undo') tab='Chasing'; list(); dlg.querySelector('[role=status]').textContent=mode==='undo'?'Goal restored':'Savings updated'; }
+        } catch(e) {
+          dlg.querySelectorAll('button,input').forEach(el=>el.disabled=false);
+          const msg=dlg.querySelector('[role=status]');
+          if (msg) msg.textContent=e.message.startsWith('Wishlist')?e.message:'Could not confirm this change. Refresh your binder and try again.';
+        } finally {busy=false;}
+      }
+      dlg.onclick=e=>{
+        const btn=e.target.closest('button[data-do]');
+        if (!btn || busy) return;
+        if(uid!==currentUser?.id) return close();
+        const row=btn.closest('article');
+        if(row) selected=visible[Number(row.dataset.index)];
+        const action=btn.dataset.do;
+        request++;
+        switch(action) {
+          case 'close': return close();
+          case 'add': return panel('Add a ghost','<p>Search for a card, choose its finish and select Wishlist. Or enter a goal without a catalog link.</p><button class="primary" data-do="search">Find a card</button><button data-do="manual">Enter manually</button>',back);
+          case 'manual': close(); return openManualWishlistModal();
+          case 'search': close(); showPage('addCard'); return setMobileNav('addCard');
+          case 'back': return list();
+          case 'detail': close(); return openBinderCardDetail(selected.id);
+          case 'hunter': close(); return openGhostHunter(selected.id);
+          case 'edit': return show(selected,'edit');
+          case 'plus': {
+            const f=dlg.querySelector('form');
+            f.saved.value=((Number(f.saved.value)||0)+Number(btn.dataset.n)).toFixed(2);
+            return f.oninput();
+          }
+          case 'ask': return show(selected,'confirm');
+          case 'confirm': return save(action,{is_ghost:false,amount_saved:0,savings_goal:0,became_owned_at:new Date().toISOString()});
+          case 'undo': return save(action);
+          case 'owned': tab='Owned'; return list();
+          case 'Matches': tab=action; list(); return refreshMatches();
+          default: tab=action; list();
+        }
+      };
+      if (initial) show(initial,screen); else list();
     }
 
     // ══ GHOST HUNTER ════════════════════════════════════════════════════════
@@ -23304,6 +23517,7 @@ function _loadAdmin(){
     function _ghMatchRowHtml(l, item) {
       const price = _ghPrice(l);
       const goal = Number(item.savings_goal || 0);
+      const gap = Math.max(0,price-(Number(item.amount_saved)||0));
       const atTarget = goal > 0 && price <= goal;
       const cond = _escHtml(String(l.condition || 'NM'));
       const seller = l.sellerName ? _escHtml(String(l.sellerName)) : 'A seller';
@@ -23316,6 +23530,7 @@ function _loadAdmin(){
         <div style="flex:1;min-width:0">
           <div style="font-size:.9rem;color:var(--accent);font-weight:700">$${priceStr}${atTarget ? `<span class="gh-target">AT YOUR TARGET</span>` : ''}</div>
           <div style="font-size:.68rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cond} &middot; ${seller}</div>
+          <small style="color:var(--muted)">${gap ? '$'+gap.toFixed(2)+' more needed' : 'Within savings'} before shipping and tax</small>
         </div>
         <button class="gh-view-btn" onclick="closeModal('ghostHunterModal');closeModal('binderDetailModal');viewDetail('${l.id}')">View listing</button>
       </div>`;
@@ -23855,7 +24070,7 @@ function _loadAdmin(){
       let request=sb.from('collection_items').update(changes).eq('user_id',uid).eq('id',old.id);
       for(const col of columns)request=old[col]==null ? request.is(col,null) : request.eq(col,old[col]);
       const {data,error}=await request.select('id').maybeSingle();
-      if(error)throw new Error('Save unconfirmed');
+      if(error)throw new Error('Save unconfirmed',{cause:error});
       if(!data || data.id!==old.id)reject();
       if(currentUser?.id!==uid)return;
       const local=collectionItems.find(c=>c.id===old.id);
@@ -23987,12 +24202,12 @@ function _loadAdmin(){
         const b=document.createElement('button');b.textContent=label;b.onclick=fn;host.append(b);return b;
       }
       if(c.is_ghost){
-        const target=Number(c.savings_goal)||Number(c.current_value)||0,saved=Number(c.amount_saved)||0;
+        const target=pbGhostAmounts(c).target/100,saved=Number(c.amount_saved)||0;
         const meter=document.createElement('progress');
         meter.max=target||1;meter.value=Math.min(saved,target);meter.hidden=!target;
         meter.setAttribute('aria-label','Savings progress');
         const line=document.createElement('p');
-        line.textContent='$'+saved.toFixed(2)+' saved'+(target?' of $'+target.toFixed(2)+' · $'+Math.max(0,target-saved).toFixed(2)+' left'+(Number(c.savings_goal)?'':' · Market target'):' · No target yet');
+        line.textContent='$'+saved.toFixed(2)+' saved'+(target?' of $'+target.toFixed(2)+' · $'+Math.max(0,target-saved).toFixed(2)+' left'+(Number(c.current_value)>0?' · Market target':''):' · No target yet');
         host.append(line,meter);
         const fields=['Target ($)','Saved ($)'].map((name,i)=>{
           const label=document.createElement('label'),input=document.createElement('input');
@@ -24000,32 +24215,25 @@ function _loadAdmin(){
           input.value=i?saved:Number(c.savings_goal)||0;label.append(input);host.append(label);return input;
         });
         const message=document.createElement('p');message.setAttribute('role','status');
-        async function write(convert){
+        const old={...c};
+        action('Update savings',async ()=>{
           if(overlay.dataset.writing || !fields.every(f=>f.reportValidity()))return;
-          const changes=convert?{is_ghost:false,amount_saved:0,savings_goal:0,became_owned_at:new Date().toISOString()}:
-            {savings_goal:fields[0].valueAsNumber,amount_saved:fields[1].valueAsNumber};
-          const old={...c};
+          const changes={savings_goal:fields[0].valueAsNumber,amount_saved:fields[1].valueAsNumber};
           overlay.querySelectorAll('input,select,button').forEach(b=>{if(!b.disabled){b.disabled=true;b.dataset.saving='1';}});
           overlay.dataset.writing='1';
           message.textContent='Saving…';
           try{
-            await pbPatchCopy(uid,old,changes,['is_ghost','amount_saved','savings_goal']);
-            if(uid!==currentUser?.id)return overlay.remove();
-            if(convert)try {checkBadge_phantom_p2();}catch(_){}
+            if(!await pbGhostWrite(old,changes))return overlay.remove();
             refresh();
-            pbCelebrate(convert?'Moved to your binder':'Savings updated');
+            pbCelebrate('Savings updated');
           } catch(_){message.textContent='Could not confirm. Reload your binder before retrying.';}
           finally{
             delete overlay.dataset.writing;
             overlay.querySelectorAll('[data-saving]').forEach(b=>{b.disabled=false;delete b.dataset.saving;});
           }
-        }
-        action('Update savings',()=>write(false));
-        const convert=action('Mark as owned',()=>{
-          if(convert.dataset.confirm)return write(true);
-          convert.dataset.confirm='1';convert.textContent='Confirm ownership';
-          message.textContent='This moves the goal into your binder and clears the saved amount and target.';
         });
+        action('Mark as owned',()=>{overlay.remove();openGhostCards(old,'confirm');});
+        action('Ghost Hunter',()=>{overlay.remove();openGhostHunter(c.id);});
         host.append(message);
       }else{
         const info=document.createElement('p');
@@ -38722,7 +38930,10 @@ let pbAddSession;
     if(shared && !canAddMoreCards())throw Error('Unable to add cards to this collection.');
     const rows=pbReviewRows(drafts,owner,base,binders);
     if (!rows.length) throw Error('Select at least one match.');
-    const ghosts=rows.filter(r=>r.is_ghost).length;
+    const wishes=rows.filter(r=>r.is_ghost);
+    const ghosts=wishes.length;
+    if (ghosts && (new Set(wishes.map(pbGhostKey)).size !== ghosts || wishes.some(r=>pbDuplicateGhost(r))))
+      throw Error('Duplicate wishlist finish. Uncheck the extra ghost or choose another finish.');
     if (ghosts && (!canAddGhostCard() || (!tierAtLeast('enthusiast') &&
         collectionItems.filter(c=>c.is_ghost && !c.sold_offline).length+ghosts>5)))
       throw Error('Too many wishlist goals. Reduce ghost cards to continue.');
