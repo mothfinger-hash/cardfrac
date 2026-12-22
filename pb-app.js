@@ -38399,7 +38399,7 @@ let pbAddSession;
     function refresh(){
       const s=pbReviewSummary(drafts,collectionItems);
       bar.hidden=!active();
-      launch.textContent=active()?'Review · '+drafts.length:'Session';
+      launch.textContent=active()?'Review · '+drafts.length:'Start session';
 
       const unchecked=drafts.filter(d=>!d.included).length;
       el('pbBatchTotal').textContent=[s.count+' owned',unchecked && unchecked+' unchecked',s.ghosts && s.ghosts+' ghosts',
@@ -38454,7 +38454,7 @@ let pbAddSession;
       dialog.close();
       refresh();
     }
-    back.textContent='← More';
+    back.textContent='← Add more';
     back.onclick=leave;
     dialog.oncancel=e=>{e.preventDefault();leave();};
     dialog.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
@@ -38552,9 +38552,21 @@ let pbAddSession;
       const info=[];
       if (line.existing) info.push(line.existing+' owned');
       if (line.copies) info.push(line.copies+' earlier in batch');
-      if (line.unit && !d.ghost) info.push(money.format(line.unit*d.qty));
+      if (line.unit && !d.ghost && d.included) info.push(money.format(line.unit*d.qty));
+      if(shared){
+        if(d.binder!==null)info.push(books().find(b=>b[0]===d.binder)?.[1]||'Check binder');
+        if(d.variant!=='normal')info.push(d.variant.replaceAll('_',' '));
+        if(!d.included)info.unshift('Skipped');
+      }
       n.textContent=info.join(' · ');
     });
+    if(shared && !drafts.length){
+      summary.replaceChildren();
+      actions.replaceChildren(button('Search or scan',()=>back.click()));
+      back.textContent='Close';
+      return;
+    }
+    if(shared)summary.append(node('small','Refreshing clears unsaved cards.'));
     const save=button('Save selected ('+count+')',stage);
     save.disabled=!count;
     actions.replaceChildren(save);
@@ -38572,20 +38584,35 @@ let pbAddSession;
 
   function draw(expanded=-1) {
     const top=list.scrollTop;
-    list.replaceChildren(field('Default binder',books(),base,id=>{ base=id; }));
+    const destinationField=field('Default binder',books(),base,id=>{ base=id; });
+    list.replaceChildren(destinationField);
     if(shared){
       const manual=manualWrap;
       manual.hidden=false;
       if(!drafts.length){
         const intro=node('div',null,'pb-batch-intro');
-        intro.append(pbDuffalo(),node('span','Tap More to search or scan. Use + on search results to queue a copy, then Review to save.'));
+        const guide=node('div');
+        guide.append(node('strong','Build your queue'),node('p','Tap + on a search result or queue a scan. Review your cards together before saving.'));
+        intro.append(pbDuffalo(),guide);
         list.prepend(intro);
       }
-      const defaults=field('Condition for new quick entries',choices('atcCondition'),preferred,v=>{
+      const defaults=field('Quick entry condition',choices('atcCondition'),preferred,v=>{
         preferred=v;
         try{localStorage.setItem('pb-queue-condition-'+owner,v);}catch(_){}
       });
-      list.append(defaults,manual,node('small','Refresh clears unsaved cards. Check grades before saving.'));
+      const group=node('details',null,'aq-defaults');
+      const title=node('summary');
+      function showDefaults(){
+        const labels=[destinationField,defaults].map(f=>f.querySelector('select').selectedOptions[0]?.text || 'Check selection');
+        title.textContent='Defaults · '+labels.join(' · ');
+      }
+      group.open=!drafts.length;
+      group.append(title,destinationField,defaults);
+      group.addEventListener('change',showDefaults);
+      showDefaults();
+      list.append(group,manual);
+      if(!drafts.length)list.append(node('small','Refreshing clears unsaved cards.'));
+      back.textContent=drafts.length?'← Add more':'← Search or scan';
     }
     drafts.forEach((d,i)=>{
       const m=d.match, row=node('article'), head=node('div',null,'sr-head');
@@ -38618,12 +38645,37 @@ let pbAddSession;
         head.append(check);
       }
       row.append(head,node('div','','sr-note'));
+      if(shared && !d.ghost){
+        const stepper=node('div',null,'aq-stepper');
+        const amount=node('output');
+        const adjust=by=>{
+          d.qty=Math.min(999,Math.max(1,(Number.isInteger(d.qty)?d.qty:1)+by));
+          const input=row.querySelector('input[type=number]');
+          input.value=d.qty;
+          input.dispatchEvent(new Event('input'));
+        };
+        const less=button('−',()=>adjust(-1)), more=button('+',()=>adjust(1));
+        less.setAttribute('aria-label','Decrease copies of '+m.name);
+        more.setAttribute('aria-label','Increase copies of '+m.name);
+        stepper.append(less,amount,more);
+        row.append(stepper);
+      }
       if (m) {
         const details=node('details'), fields=node('div',null,'sr-fields');
         details.open=i===expanded;
         const title=node('summary');
         function caption() {
           const target=d.binder===null?'Default binder':books().find(b=>b[0]===d.binder)?.[1]||'Check binder';
+          const stepper=row.querySelector('.aq-stepper');
+          if(stepper){
+            stepper.querySelector('output').textContent=d.qty;
+            stepper.firstChild.disabled=d.qty<=1;
+            stepper.lastChild.disabled=d.qty>=999;
+          }
+          if(shared){
+            title.textContent=d.ghost?'Ghost · Edit':d.condition==='raw'?'Edit details':d.condition.toUpperCase()+' '+(d.grade||'· Set grade');
+            return;
+          }
           title.textContent=(d.ghost?'Ghost':'Owned ×'+d.qty)+(d.ghost || d.condition==='raw'?'':' · '+d.condition.toUpperCase()+' '+d.grade)+' · '+target+' · Edit';
         }
         caption();
@@ -38642,7 +38694,7 @@ let pbAddSession;
         const finishes=pbReviewVariants(m);
         fields.append(field('Finish',finishes.map(v=>[v,v.replaceAll('_',' ')]),d.variant,v=>{d.variant=v;update();}));
         fields.append(field('Binder',[['default','Default binder'],...books()],d.binder??'default',v=>{
-          d.binder=v==='default'?null:v;caption();
+          d.binder=v==='default'?null:v;caption();update();
         }));
         if(shared)fields.append(button('Remove',()=>{drafts.splice(i,1);draw();}));
         details.append(title,fields);
@@ -38711,6 +38763,7 @@ let pbAddSession;
       }
       if(shared){
         list.inert=false;
+        summary.querySelector('small:last-child')?.remove();
         const recap=pbReviewSummary(drafts,collectionItems);
         const saved=state==='saved';
         pbAddSession.retireSelected();
