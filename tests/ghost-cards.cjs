@@ -55,3 +55,39 @@ const convert=()=>({is_ghost:false,amount_saved:0,savings_goal:0,became_owned_at
   assert.equal(writes,4);
   console.log('Ghost Cards passed identity, funding, conflict, ownership, undo, limit and legacy schema checks.');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// The dialog redraws on confirmation. Keep draft amounts separate from the saved row.
+{
+  const field=()=>({value:'',get valueAsNumber(){return Number(this.value)}});
+  let form;
+  const meter={};
+  const dialog={
+    showModal(){this.open=true},
+    set innerHTML(html){
+      this.html=html;
+      form=html.includes('<form>') ? {saved:field(),goal:field(),reportValidity:()=>true} : null;
+    },
+    querySelector(selector){
+      if(selector==='form')return form;
+      if(selector==='#gcMeter')return meter;
+      return {focus(){}};
+    }
+  };
+  const review={currentUser:{id:'me'},listings:[],document:{getElementById:()=>dialog},
+    _ghGhostAgeDays:()=>1,_escHtml:String};
+  vm.runInNewContext(section('function pbGhostAmounts','const pbGhostUndo')+
+    section('function openGhostCards','// ══ GHOST HUNTER'),review);
+  review.openGhostCards(item,'edit');
+  const click=action=>dialog.onclick({target:{closest:()=>({dataset:{do:action},closest:()=>null})}});
+  form.saved.value='17.50';
+  form.goal.value='55.25';
+  click('ask');
+  assert.match(dialog.html,/discards unsaved edits/);
+  assert.match(dialog.html,/\$12.50 in tracked savings/);
+  click('edit');
+  assert.equal(form.saved.value,'17.50');
+  assert.equal(form.goal.value,'55.25');
+  assert.match(meter.innerHTML,/\$107.50 left/);
+  assert.equal(item.amount_saved,12.50);
+  assert.equal(item.savings_goal,60);
+}

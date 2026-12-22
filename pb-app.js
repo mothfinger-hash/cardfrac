@@ -9023,18 +9023,10 @@ function _loadAdmin(){
     // the percentage math (e.g., '50' / 250 still works, but '50' >
     // 0 also is "true" for non-empty strings — we want real numbers).
     function _renderGhostFundRow(c) {
-      var saved = Number(c.amount_saved) || 0;
-      // Target = the card's CURRENT market price (refreshed daily), not the
-      // savings_goal the user typed when first adding the card. The
-      // savings_goal is kept as a fallback for cards we don't have a price
-      // for (e.g. no price_source_url set). This way wishlist progress
-      // updates automatically as prices move.
-      var marketPrice = Number(c.current_value) || 0;
-      var goalEntered = Number(c.savings_goal)  || 0;
-      var target      = marketPrice > 0 ? marketPrice : goalEntered;
-      var targetLabel = marketPrice > 0 ? 'market' : 'goal';
-      var pct   = target > 0 ? Math.min(100, (saved / target) * 100) : 0;
-      var pctStr = pct.toFixed(0);
+      const amounts = pbGhostAmounts(c);
+      const saved = amounts.saved / 100, target = amounts.target / 100;
+      const targetLabel = amounts.market ? 'market' : 'goal';
+      const pctStr = String(amounts.percent);
       // Raw image (no _thumbUrl) — see _thumbUrl comment: avoids the
       // Supabase /storage/v1/render endpoint that counts against the
       // Pro tier image-transformation quota. Browser scales the source
@@ -22343,19 +22335,12 @@ function _loadAdmin(){
 
       // ── Ghost / Wishlist card view ─────────────────────────────────────────
       if (item.is_ghost) {
-        // Target the card's CURRENT market price (daily-refreshed) rather
-        // than the user's typed savings_goal. Falls back to savings_goal
-        // when the card has no price source attached yet.
-        // Target = the user's editable Target Price (savings_goal). Market
-        // price is a live reference, used as the implicit target only until
-        // the user sets their own. Progress, Remaining, and every wishlist
-        // alert key off `target`.
-        const goalEntered = Number(item.savings_goal)  || 0;
-        const marketPrice = Number(item.current_value) || 0;
-        const target      = goalEntered > 0 ? goalEntered : marketPrice;
-        const saved       = Number(item.amount_saved) || 0;
-        const pct         = target > 0 ? Math.min(100, (saved / target * 100)).toFixed(1) : 0;
-        const remaining   = Math.max(0, target - saved);
+        // The editable alert threshold doubles as a fallback for unpriced cards.
+        const goalEntered = Number(item.savings_goal) || 0;
+        const amounts = pbGhostAmounts(item);
+        const marketPrice = amounts.market / 100, target = amounts.target / 100;
+        const saved = amounts.saved / 100, remaining = amounts.left / 100;
+        const pct = amounts.percent;
         const goal = target; // progress-block guard below
         // Quick price-check links — PriceCharting (the card's linked source, or
         // a name search) + TCGplayer (affiliate-wrapped, same as elsewhere).
@@ -23226,7 +23211,7 @@ function _loadAdmin(){
       const saved = cents(c.amount_saved), market = cents(c.current_value);
       const target = market || cents(c.savings_goal);
       return {saved, market, target, left:Math.max(0,target-saved),
-        percent:target ? Math.min(100, Math.floor(saved*100/target)) : 0};
+        percent:!target ? 0 : saved >= target ? 100 : Math.min(99, Math.round(saved*100/target))};
     }
 
     // Keep one short-lived, account-scoped snapshot per completed chase.
@@ -23332,7 +23317,7 @@ function _loadAdmin(){
             : '<small>No market price or goal yet</small>');
       }
       const back='<button data-do="back" aria-label="Back to ghosts">‹</button>';
-      let selected, visible=[];
+      let selected, draft, visible=[];
       function list() {
         const all=ghosts(), matched=all.filter(hits), owned=rows().filter(c=>!c.is_ghost && (c.became_owned_at || pbGhostUndo.has(c.id)));
         const groups={Chasing:all,Matches:matched,Owned:owned};
@@ -23360,6 +23345,8 @@ function _loadAdmin(){
           '<p>Now in your binder.</p></center><button class="primary" data-do="owned">View owned cards</button><button data-do="undo">Undo move</button>');
         const intro='<div class="gc-row">'+card(c)+'<div>'+info(c)+'<small>'+duration+'</small><div id="gcMeter">'+meter(c)+'</div></div></div>';
         if(mode==='confirm') return panel('Move to your binder?',intro+
+          (draft && (draft.saved!==Number(c.amount_saved||0) || draft.goal!==Number(c.savings_goal||0))
+            ? '<p>Confirming discards unsaved edits. Choose Keep chasing to continue editing.</p>' : '')+
           '<p>Confirm only if you have this card. Its target and '+money(pbGhostAmounts(c).saved)+' in tracked savings will leave the Ghost Fund. No money moves.</p>'+
           '<button class="primary" data-do="confirm">Confirm ownership</button><button data-do="edit">Keep chasing</button>',back);
         panel('Track savings',intro+'<form><label>Total saved ($)<input name="saved" type="number" inputmode="decimal" min="0" step=".01" required value="'+
@@ -23370,6 +23357,11 @@ function _loadAdmin(){
           '<button class="primary">Update savings</button></form><button data-do="ask">Mark as owned →</button>',back);
         const form=dlg.querySelector('form');
         form.oninput=()=>dlg.querySelector('#gcMeter').innerHTML=meter({...c,amount_saved:form.saved.value,savings_goal:form.goal.value});
+        if (draft) {
+          form.saved.value=draft.saved.toFixed(2);
+          form.goal.value=draft.goal.toFixed(2);
+          form.oninput();
+        }
         form.onsubmit=e=>{e.preventDefault();save('edit',{amount_saved:form.saved.valueAsNumber,savings_goal:form.goal.valueAsNumber});};
       }
       async function save(mode,changes) {
@@ -23400,7 +23392,7 @@ function _loadAdmin(){
         if (!btn || busy) return;
         if(uid!==currentUser?.id) return close();
         const row=btn.closest('article');
-        if(row) selected=visible[Number(row.dataset.index)];
+        if(row) { selected=visible[Number(row.dataset.index)]; draft=null; }
         const action=btn.dataset.do;
         request++;
         switch(action) {
@@ -23417,7 +23409,13 @@ function _loadAdmin(){
             f.saved.value=((Number(f.saved.value)||0)+Number(btn.dataset.n)).toFixed(2);
             return f.oninput();
           }
-          case 'ask': return show(selected,'confirm');
+          case 'ask': {
+            const form=dlg.querySelector('form');
+            if (!form.reportValidity()) return;
+            // Keep the persisted snapshot intact for conflict checks and Undo.
+            draft={saved:form.saved.valueAsNumber,goal:form.goal.valueAsNumber};
+            return show(selected,'confirm');
+          }
           case 'confirm': return save(action,{is_ghost:false,amount_saved:0,savings_goal:0,became_owned_at:new Date().toISOString()});
           case 'undo': return save(action);
           case 'owned': tab='Owned'; return list();

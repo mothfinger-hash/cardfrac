@@ -168,11 +168,9 @@ button.progress:focus-visible,.slot.tappable:focus-visible{outline:2px solid var
     $('owned').textContent=dataReady?totalCards.toLocaleString():'—';
     $('wish').textContent=dataReady?ghostCards.length:'—';
     $('listed').textContent=dataReady?activeSales:'—';
-    // Clickable counts (item 2): active only once data is ready, each opening the
-    // records behind the number. Owned/Ghost reuse the binder's is_ghost filter so
-    // the count and the list it opens always agree; Listings opens My Listings.
+    // Older cached app bundles still have the filtered binder shortcut.
     [['ownedBtn',()=>window.openBinderFiltered&&window.openBinderFiltered('owned')],
-     ['wishBtn', ()=>window.openBinderFiltered&&window.openBinderFiltered('ghost')],
+     ['wishBtn', ()=>window.openGhostCards ? window.openGhostCards() : window.openBinderFiltered?.('ghost')],
      ['listedBtn',()=>window.switchAccountTab&&window.switchAccountTab('myListings')]].forEach(([id,fn])=>{
       const b=$(id); if(!b)return;
       b.disabled=!dataReady; b.setAttribute('aria-disabled',String(!dataReady));
