@@ -257,7 +257,17 @@ def main():
         for p in prods:
             if args.limit and len(rows) >= args.limit:
                 break
-            if tc.is_card_product(p):        # skip the singles
+            # A genuine single carries a card Number in extendedData — exclude it
+            # from the sealed import. Do NOT use is_card_product() here: some
+            # sealed products (notably Dragon Ball Super CCG booster packs/boxes/
+            # cases) carry a Rarity ('Common' / 'None') but NO Number, and
+            # is_card_product() keys on "Number OR Rarity" — so it would wrongly
+            # treat those as singles and this pass would import 0 sealed rows
+            # (the singles pass also skips them for lacking a Number: a clean
+            # miss by both passes). The reliable single-vs-sealed signal is the
+            # card Number, which sealed products never have.
+            if card_number_raw(p):           # skip the singles (they have a Number)
+                skipped_sealed += 1
                 continue
             # Prefer the RAW name for sealed — the bracketed variant ([Gengar
             # Line], [Target Exclusive]) distinguishes otherwise-identical
@@ -267,7 +277,17 @@ def main():
             if not name or name.lower().startswith("code card"):
                 skipped_nonum += 1
                 continue
-            ptype, _is = detect_product_type(name)
+            ptype, is_sealed = detect_product_type(name)
+            # A numberless product that ALSO carries a Rarity but whose name
+            # matches no sealed pattern is a promo/single that merely lacks a
+            # Number — skip it rather than force a card into the sealed view.
+            # Products with NO Rarity keep the historical catch-all below
+            # (imported as sealed_other), so ordinary sealed that carry neither
+            # Number nor Rarity (Pokemon / One Piece booster boxes, ETBs, decks)
+            # are completely unaffected by this guard.
+            if not is_sealed and card_rarity(p):
+                skipped_sealed += 1
+                continue
             # A non-card that still classifies as 'single' is an unrecognized
             # sealed shape — never store it as a single (it would vanish from the
             # sealed view, which filters product_type <> 'single').
@@ -386,8 +406,10 @@ def main():
     for r in rows:
         r.pop("_full", None)
 
+    # In --sealed mode skipped_sealed counts products excluded as singles.
+    skip_label = "singles-skipped" if args.sealed else "sealed-skipped"
     print(f"  {len(rows)} card rows ready "
-          f"({skipped_sealed} sealed-skipped, {skipped_nonum} no-number-skipped"
+          f"({skipped_sealed} {skip_label}, {skipped_nonum} no-number-skipped"
           f"{f', {dup_count} duplicate-id folded' if dup_count else ''}"
           f"{f', {split_count} same-prefix collisions re-keyed with denominator' if split_count else ''})")
     for r in rows[:5]:
