@@ -7251,3 +7251,22 @@ html:has(#pbGhostCards[open]) { overflow:hidden }
   .pb-set-tools input { padding:7px }
   .pb-set-live > .pb-setd-title { white-space:normal; overflow-wrap:anywhere }
 }
+
+/* Ghost Hunter */
+#ghBody {font-size:.8rem;line-height:1.45;overflow-wrap:anywhere}
+#ghBody .gh-head {display:flex;align-items:center;gap:10px;background:linear-gradient(110deg,rgba(var(--accent-rgb),.12),var(--surface2));border:1px solid var(--border);padding:12px;border-radius:8px}
+#ghBody .gh-head img {width:56px;height:56px;object-fit:contain;image-rendering:pixelated}
+#ghBody strong {font-size:1rem;color:var(--accent)}
+#ghBody small {font-size:.72rem;color:var(--copper)}
+#ghBody :is(.gh-note,[role=status]) {font-size:.75rem;color:var(--muted);margin:12px 0}
+#ghBody .gh-switch,#ghBody .gh-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
+#ghBody .gh-controls {grid-template-columns:1fr 1fr auto;align-items:end}
+#ghBody label {min-width:0;font-size:.72rem}
+#ghostHunterModal #ghBody :is(button,input,select) {min-height:44px;min-width:0;padding:6px 8px;font:inherit;border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:6px;width:100%;margin:0}
+#ghostHunterModal #ghBody :is(input,select) {font-size:16px}
+#ghostHunterModal #ghBody button {cursor:pointer;color:var(--accent)}
+#ghostHunterModal #ghBody button[aria-pressed=true] {background:var(--accent);color:var(--bg);font-weight:bold}
+#ghostHunterModal #ghBody [hidden] {display:none}
+#ghostHunterModal #ghBody [data-refresh] {margin-top:8px;border-color:transparent}
+#ghostHunterModal #ghBody .gh-match-row {display:grid;grid-template-columns:40px minmax(0,1fr)}
+#ghostHunterModal #ghBody .gh-match-row > :last-child {grid-column:1/-1;flex-direction:row!important}

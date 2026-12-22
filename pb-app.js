@@ -23463,7 +23463,7 @@ function _loadAdmin(){
     // Exact (api_card_id + variant) when the ghost has a catalog link; a
     // normalized-name fallback otherwise so name-only ghosts do not regress.
     // Excludes the user's own listings.
-    async function _ghFindMatches(item) {
+    async function _ghFindMatches(item, state = {}) {
       var meId = currentUser && currentUser.id;
       var wantVariant = (item.variant || 'normal');
       var out = [];
@@ -23475,9 +23475,9 @@ function _loadAdmin(){
           var r = await sb.from('listings').select('*')
             .eq('api_card_id', item.api_card_id)
             .neq('status', 'inactive');
-          rows = r && r.data;
+          rows = r && !r.error && r.data;
         } catch (_) { rows = null; }
-        if (rows) {
+        if (Array.isArray(rows)) {
           rows.forEach(function (raw) {
             var l = mapListing(raw);
             _ghMergeListing(l);                                    // keep viewDetail resolvable
@@ -23488,6 +23488,7 @@ function _loadAdmin(){
           });
         } else {
           // Query failed — degrade to the in-memory array (still exact by id).
+          state.cached = true;
           (typeof listings !== 'undefined' ? listings : []).forEach(function (l) {
             if (!_ghIsBuyable(l)) return;
             if (String(l.apiCardId || '') !== String(item.api_card_id)) return;
@@ -23499,7 +23500,9 @@ function _loadAdmin(){
       } else {
         // No catalog link — normalized-name fallback over the in-memory array,
         // mirroring the dashboard roll-up so nothing regresses.
+        state.cached = true;
         var key = (item.card_name || '').toLowerCase().trim();
+        if (!key) return [];
         (typeof listings !== 'undefined' ? listings : []).forEach(function (l) {
           if (!_ghIsBuyable(l)) return;
           if ((l.name || '').toLowerCase().trim() !== key) return;
@@ -23508,7 +23511,7 @@ function _loadAdmin(){
           out.push(l);
         });
       }
-      out.sort(function (a, b) { return _ghPrice(a) - _ghPrice(b); });
+      out.sort((a,b)=>(_ghPrice(a)||Infinity)-(_ghPrice(b)||Infinity));
       return out;
     }
 
@@ -23516,8 +23519,8 @@ function _loadAdmin(){
       const price = _ghPrice(l);
       const goal = Number(item.savings_goal || 0);
       const gap = Math.max(0,price-(Number(item.amount_saved)||0));
-      const atTarget = goal > 0 && price <= goal;
-      const cond = _escHtml(String(l.condition || 'NM'));
+      const atTarget = goal > 0 && price > 0 && price <= goal;
+      const cond = _escHtml(String(_ghCondition(l) || 'Condition unknown'));
       const seller = l.sellerName ? _escHtml(String(l.sellerName)) : 'A seller';
       const thumb = (l.photos && l.photos[0]) ? l.photos[0] : (item.card_image_url || '');
       const priceStr = price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -23526,11 +23529,11 @@ function _loadAdmin(){
           ? `<img class="gh-thumb" src="${_escHtml(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`
           : `<div class="gh-thumb"></div>`}
         <div style="flex:1;min-width:0">
-          <div style="font-size:.9rem;color:var(--accent);font-weight:700">$${priceStr}${atTarget ? `<span class="gh-target">AT YOUR TARGET</span>` : ''}</div>
+          <div style="font-size:.9rem;color:var(--accent);font-weight:700">${price>0?'$'+priceStr:'Check price'}${atTarget ? `<span class="gh-target">WITHIN TARGET</span>` : ''}</div>
           <div style="font-size:.68rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cond} &middot; ${seller}</div>
-          <small style="color:var(--muted)">${gap ? '$'+gap.toFixed(2)+' more needed' : 'Within savings'} before shipping and tax</small>
+          <small style="color:var(--muted)">${price>0 ? (gap ? '$'+gap.toFixed(2)+' more needed' : 'Within savings')+' before shipping and tax' : 'Confirm price with seller'}</small>
         </div>
-        <button class="gh-view-btn" onclick="closeModal('ghostHunterModal');closeModal('binderDetailModal');viewDetail('${l.id}')">View listing</button>
+        <button class="gh-view-btn" onclick="closeModal('ghostHunterModal');closeModal('binderDetailModal');viewDetail('${_escJsAttr(String(l.id))}')">View listing</button>
       </div>`;
     }
 
@@ -23561,9 +23564,9 @@ function _loadAdmin(){
         else if (nameKey)      q = q.ilike('card_name', item.card_name);
         else                   return [];
         const r = await q;
-        rows = r && r.data;
+        rows = r && !r.error && r.data;
       } catch (_) { rows = null; }
-      if (!Array.isArray(rows)) return [];
+      if (!Array.isArray(rows)) throw new Error('Cannot check followed binders');
 
       // Aggregate to one row per owner. The two-row variant model keeps a
       // Normal + Reverse Holo of the same card as separate rows, so we hold to
@@ -23596,7 +23599,7 @@ function _loadAdmin(){
     function _ghOwnerRowHtml(owner, item, profile, alsoListed) {
       const p = profile || {};
       const name = _escHtml(p.shop_name || p.username || 'A collector');
-      const cond = _escHtml(String(owner.condition || 'NM'));
+      const cond = _escHtml(String(owner.condition || 'Condition unknown'));
       const qty = Number(owner.qty) || 1;
       const uid = _escJsAttr(String(owner.user_id));
       const mono = _escHtml((p.shop_name || p.username || '?').slice(0, 1).toUpperCase());
@@ -23616,77 +23619,78 @@ function _loadAdmin(){
       </div>`;
     }
 
+    function _ghCondition(l) { return l.conditionUnknown ? '' : (l.condition || ''); }
+
+    function _ghFilterOffers(matches, ceiling, condition) {
+      return matches.filter(l=>(!condition || _ghCondition(l)===condition) &&
+        (ceiling==='' || (_ghPrice(l)>0 && _ghPrice(l)<=Number(ceiling))));
+    }
+
+    let ghRequest=0;
     async function openGhostHunter(itemId) {
-      const item = (collectionItems || []).find(function (c) { return String(c.id) === String(itemId); });
-      if (!item) { showToast('Card not found'); return; }
+      const item=collectionItems.find(c=>String(c.id)===String(itemId));
+      if (!item) return showToast('Card not found');
+      const request=++ghRequest, user=currentUser?.id;
       openModal('ghostHunterModal');
-      var body = document.getElementById('ghBody');
-      if (body) body.innerHTML = `<div style="text-align:center;padding:34px 10px;color:var(--muted);font-size:.8rem">Checking the marketplace&hellip;</div>`;
-
-      let matches = [], owners = [];
-      try {
-        const results = await Promise.all([
-          _ghFindMatches(item).catch(function () { return []; }),
-          _ghFindFollowedOwners(item).catch(function () { return []; }),
-        ]);
-        matches = results[0] || [];
-        owners  = results[1] || [];
-      } catch (_) { matches = []; owners = []; }
-
-      // Names/avatars for the followed owners — same public view the Following
-      // panel + DM header use. Cheap: owners are a subset of people you follow.
-      let ownerProfiles = {};
+      const body=document.getElementById('ghBody');
+      body.innerHTML='<p role="status">Checking listings and followed binders…</p>';
+      const state={};
+      const [market,following]=await Promise.allSettled([_ghFindMatches(item,state),_ghFindFollowedOwners(item)]);
+      const matches=market.value||[], owners=following.value||[];
+      let profiles={};
       if (owners.length && window._fetchPublicProfiles) {
-        try { ownerProfiles = (await window._fetchPublicProfiles(owners.map(function (o) { return o.user_id; }))) || {}; } catch (_) { ownerProfiles = {}; }
+        try { profiles=await window._fetchPublicProfiles(owners.map(o=>o.user_id))||{}; } catch (_) {}
       }
-      // Seller ids in the marketplace matches, so an owner who is ALSO listing
-      // the card reads as "listed" instead of looking like a duplicate.
-      const sellerIds = new Set(matches.map(function (l) { return String(l.seller_id || ''); }));
-
-      body = document.getElementById('ghBody');
-      if (!body) return;
-
-      const ageDays = _ghGhostAgeDays(item);
-      const ageStr = (ageDays == null) ? '' : (ageDays === 0 ? 'today' : (ageDays === 1 ? '1 day' : ageDays + ' days'));
-      const name = _escHtml(item.card_name || 'This card');
-      const foundMkt = matches.length > 0;
-      const foundOwners = owners.length > 0;
-      const moth = (foundMkt || foundOwners) ? 'moth-celebrate' : 'moth-sleep';
-
-      let caption;
-      if (foundMkt) {
-        const n = matches.length;
-        const ownerTail = foundOwners
-          ? ` Plus ${owners.length === 1 ? 'a collector you follow has' : owners.length + ' collectors you follow have'} it.`
-          : '';
-        caption = `${name}${ageStr ? ` has been a ghost for ${ageStr}.` : '.'} ${n === 1 ? 'One is for sale right now.' : `${n} are for sale right now.`}${ownerTail}`;
-      } else if (foundOwners) {
-        const n = owners.length;
-        caption = `${name}${ageStr ? ` has been a ghost for ${ageStr}.` : '.'} Not on the marketplace right now &mdash; but ${n === 1 ? 'a collector you follow has' : n + ' collectors you follow have'} it.`;
-      } else {
-        caption = `${ageStr ? `${name} has been a ghost for ${ageStr}. ` : ''}Still hunting &mdash; nothing on the marketplace right now. We will keep watching.`;
+      if (request!==ghRequest || currentUser?.id!==user || !body.isConnected) return;
+      const sellers=new Set(matches.map(l=>String(l.seller_id)));
+      const exact=!!item.api_card_id;
+      const description=[item.set_name,item.card_number && '#'+item.card_number,item.language,
+        (item.variant||'normal').replace(/_/g,' ')].filter(Boolean).join(' · ');
+      const saved=Number(item.amount_saved)||0, target=Number(item.savings_goal)||0;
+      const age=_ghGhostAgeDays(item);
+      const conditions=[...new Set(matches.map(_ghCondition).filter(Boolean))].sort();
+      const sprite=matches.length||owners.length?'moth-inspect':'moth-sleep';
+      body.innerHTML=`<div class="gh-head">
+        <img src="/sprites/${sprite}.webp" alt="">
+        <div><strong>${_escHtml(item.card_name||'Ghost card')}</strong>
+        <div>${_escHtml(description)}</div>
+        <small>$${saved.toFixed(2)} saved${target>0?' · $'+target.toFixed(2)+' target':''}${age>0?' · '+age+'d chasing':''}</small></div></div>
+        <p class="gh-note">${exact?'Matching printing and finish.':'Name only. Check the set, language and finish before buying or trading.'}
+        ${state.cached?'Using cached listings. Availability may have changed.':''}</p>
+        <div class="gh-switch">
+          <button data-panel="market">Listings ${market.status==='fulfilled'?matches.length:'—'}</button>
+          <button data-panel="following">Following ${following.status==='fulfilled'?owners.length:'—'}</button>
+        </div>
+        <div class="gh-controls">
+          <label>Max ($)<input type="number" step=".01" min="0" inputmode="decimal" placeholder="Any"></label>
+          <label>Condition<select><option value="">Any</option>${conditions.map(c=>'<option>'+_escHtml(c)+'</option>').join('')}</select></label>
+          <button data-clear>Reset</button>
+        </div>
+        <div role="status"></div><div class="gh-results"></div>
+        <button data-more>Show more</button><button data-refresh>Check again</button>`;
+      const el=q=>body.querySelector(q), price=el('input'), condition=el('select');
+      let panel=!matches.length && owners.length?'following':'market', limit=12;
+      function draw() {
+        const shop=panel==='market', failed=(shop?market:following).status==='rejected';
+        for (const b of body.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed',String(panel===b.dataset.panel));
+        el('.gh-controls').hidden=!shop || !matches.length;
+        const rows=shop?_ghFilterOffers(matches,price.value,condition.value):owners;
+        const text=failed?'Unable to check '+(shop?'listings':'followed binders')+'. Try again.':
+          !shop?(owners.length?'These collectors own a copy. Ask if it’s available for trade.':'No matches in followed binders.'):
+          !matches.length?'No matching listings found.':!rows.length?'No matches with these filters.':
+          rows.length+' of '+matches.length+(matches.length===1?' listing':' listings');
+        el('[role=status]').textContent=text;
+        el('.gh-results').innerHTML=rows.slice(0,limit).map(r=>shop?_ghMatchRowHtml(r,item):
+          _ghOwnerRowHtml(r,item,profiles[r.user_id],sellers.has(String(r.user_id)))).join('');
+        el('[data-more]').hidden=rows.length<=limit;
       }
-
-      const why = item.api_card_id
-        ? `Matched on the exact printing${((item.variant || 'normal') !== 'normal') ? ' and finish' : ''}. Checked just now.`
-        : `Matched by card name. Checked just now.`;
-
-      let html = `<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
-        <img class="gh-moth" src="/sprites/${moth}.webp" alt="" onerror="this.style.display='none'">
-        <div style="flex:1;min-width:0;font-size:.82rem;color:var(--text);line-height:1.45">${caption}</div>
-      </div>`;
-
-      if (foundMkt) {
-        html += `<div style="font-size:.62rem;color:var(--muted);letter-spacing:.05em;margin-bottom:8px;text-transform:uppercase">${why}</div>`;
-        html += matches.slice(0, 12).map(function (l) { return _ghMatchRowHtml(l, item); }).join('');
-      }
-
-      if (foundOwners) {
-        html += `<div style="font-size:.62rem;color:var(--muted);letter-spacing:.08em;margin:${foundMkt ? '16px' : '2px'} 0 8px;text-transform:uppercase;${foundMkt ? 'border-top:1px solid var(--border);padding-top:14px' : ''}"><span style="color:var(--accent)">&#9670;</span> People you follow who have this</div>`;
-        html += owners.slice(0, 12).map(function (o) { return _ghOwnerRowHtml(o, item, ownerProfiles[o.user_id], sellerIds.has(String(o.user_id))); }).join('');
-      }
-
-      body.innerHTML = html;
+      const resetPage=()=>{limit=12;draw();};
+      for (const b of body.querySelectorAll('[data-panel]')) b.onclick=()=>{panel=b.dataset.panel;resetPage();};
+      price.oninput=condition.onchange=resetPage;
+      el('[data-clear]').onclick=()=>{price.value=condition.value='';resetPage();};
+      el('[data-more]').onclick=()=>{limit+=12;draw();};
+      el('[data-refresh]').onclick=()=>openGhostHunter(itemId);
+      draw();
     }
     window.openGhostHunter = openGhostHunter;
 
@@ -29164,6 +29168,7 @@ function _loadAdmin(){
         variant: l.variant || 'normal',
         value: l.value,
         list_price: l.list_price || l.value || 0,
+        conditionUnknown: !l.condition, // Ghost Hunter must distinguish the display default from a seller grade.
         condition: l.condition || 'NM',
         grade_value: l.grade_value || null,
         market_price: l.market_price || null,
