@@ -56,3 +56,41 @@ ctx._inartExportImage().then(()=>{
   assert.deepEqual(draws,['cover',...items.slice(0,6).map(card=>card.card_image_url)]);
   console.log('Passed pocket counts, search, art-only pages and mocked canvas export.');
 }).catch(e=>{console.error(e);process.exitCode=1});
+
+// The mobile layout selector must remain usable before page data arrives.
+const options = [];
+const trigger = {
+  dataset:{mode:'organize'},querySelector(){return this;},
+  setAttribute(key,value){this[key]=value;}
+};
+const tools = {querySelectorAll:()=>[trigger]};
+const body = {replaceChildren(){options.length=0;},append(btn){options.push(btn);}};
+const dialog = {
+  querySelector:selector=>selector==='.bp-body'?body:{},
+  showModal(){this.open=true;},close(){this.open=false;}
+};
+const mobile = vm.createContext({
+  currentUser:{id:'owner'},currentBinderId:'abc',binderView:'3x3',_flipping:false,
+  closeBinderPops(){},setBinderView(view){mobile.binderView=view;},
+  document:{
+    getElementById:id=>id==='binderPicker'?dialog:tools,
+    createElement:()=>({setAttribute:trigger.setAttribute})
+  }
+});
+const picker=vm.runInContext(section('const binderPicker =','function renderBinder()')+'binderPicker',mobile);
+for(const [index,view] of [[1,'2x2'],[2,'1x1'],[0,'3x3']]){
+  picker.update(null);
+  assert.equal(tools.hidden,false);
+  assert.equal(trigger.disabled,false);
+  picker.open('organize');
+  assert.equal(options.length,4);
+  assert.equal(options.filter(b=>b['aria-pressed']==='true').length,1);
+  options[index].onclick();
+  picker.update(null);
+  assert.equal(mobile.binderView,view);
+  assert.equal(trigger.textContent,view.replace('x','×')+' ▾');
+}
+mobile.currentBinderId=null;
+picker.update(null);
+assert.equal(tools.hidden,true);
+console.log('Passed mobile layout labels, switching and All Cards visibility.');

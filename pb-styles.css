@@ -7031,6 +7031,8 @@ body.on-binder .binder-frame > .pb-panel .ac-rail{display:none !important}
     color:var(--text);font:600 clamp(11px,3.35vw,14px) system-ui;cursor:pointer
   }
   body.on-binder #binderControls #binderOverflowBtn {min-width:40px;color:var(--text)!important}
+  #binderTools button[data-mode=organize] {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.1;white-space:nowrap;letter-spacing:0}
+  #binderTools button[data-mode=organize] b {font:700 13px/1.1 system-ui;color:var(--accent)}
   #binderTools button[data-mode=design] {color:var(--copper);border-color:#915d39}
   #binderTools button:active {border-color:var(--accent);color:var(--accent)}
   #binderPagination {gap:6px;margin:12px 0 84px}
