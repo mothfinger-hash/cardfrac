@@ -7215,3 +7215,39 @@ html:has(#pbGhostCards[open]) { overflow:hidden }
   #pbGhostCards section { padding-inline:10px }
   #pbGhostCards .gc-actions button { padding:6px; font-size:12px }
 }
+
+/* Signed-in set detail. Keep progress in flow so the Nexus never covers it. */
+.pb-set-live > .pb-setd-prog {
+  position:static !important; flex:1 1 100%; order:3; opacity:1; flex-wrap:wrap;
+  min-width:0; margin:8px 0 0 !important; border-radius:15px !important;
+  background:linear-gradient(100deg,#07171dfc,#0b1c29ce),url(/neo-tokyo.webp) center/cover !important;
+  box-shadow:none;
+}
+.pb-set-live .pb-last-five { min-height:44px; justify-content:center; max-width:100%; white-space:normal !important }
+.pb-set-live > .pb-setd-sort { flex:1 1 100%; min-width:0 }
+.pb-set-live > .pb-setd-sort button { min-height:38px; border-radius:9px }
+.pb-set-tools { order:3; flex:1 1 100%; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; align-items:center; margin:8px 0 }
+.pb-set-summary { display:flex; align-items:center; gap:9px; overflow-wrap:anywhere }
+.pb-set-summary img { width:54px; height:54px; object-fit:contain }
+.pb-set-summary b { display:block; font:750 16px/1.3 system-ui; color:var(--text) }
+.pb-set-tools small { display:block; font:550 12px/1.4 system-ui; color:var(--muted) }
+.pb-set-tools [role=status] { grid-column:1/-1 }
+.pb-set-tools [role=status]:empty { display:none }
+.pb-set-tools input { width:100%; min-width:0; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:10px; font:16px system-ui; padding:10px; min-height:44px }
+.pb-set-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:4px; grid-column:1/-1; grid-row:2; background:var(--surface2); border-radius:13px }
+.pb-set-filters button,.pb-set-goal { background:transparent; color:var(--muted); font:700 13px/1.35 system-ui; cursor:pointer; border:none; min-height:44px; padding:3px; border-radius:10px }
+.pb-set-filters [aria-pressed=true],.pb-set-goal { background:rgba(var(--accent-rgb),.12); color:var(--accent) }
+.pb-set-empty { grid-column:1/-1; text-align:center; padding:24px; color:var(--muted) }
+.pb-set-live .pb-chasing { font:700 12px system-ui; color:var(--accent) }
+.pb-set-live .sets-cardtile:has(.pb-chasing) { border:1px dashed var(--accent) }
+#setsPage .pb-set-live > .pb-setd-list { min-width:0; padding-bottom:calc(96px + env(safe-area-inset-bottom)) !important; max-height:none !important; overflow:visible !important }
+@media(max-width:600px) {
+  .pb-set-live .pb-last-five { flex-basis:100% !important }
+  .pb-set-live > .pb-setd-sort span { display:none }
+  .pb-set-live > .pb-setd-sort button { flex:1; font-size:11px !important; padding:5px !important; min-height:44px }
+  .pb-set-filters button { font-size:12px }
+  .pb-set-summary img { width:44px; height:48px }
+  .pb-set-summary b { font-size:14px }
+  .pb-set-tools input { padding:7px }
+  .pb-set-live > .pb-setd-title { white-space:normal; overflow-wrap:anywhere }
+}

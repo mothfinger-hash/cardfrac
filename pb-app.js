@@ -25153,6 +25153,7 @@ function _loadAdmin(){
         id:     r.id,
         name:   r.name || '',
         number: r.card_number || '',
+        current_value: r.current_value,
         rarity: r.rarity || '',
         set: {
           id:   code,
@@ -33209,6 +33210,158 @@ function _loadAdmin(){
     var _setsObserver  = null;
     var _SETS_PAGE     = () => window.innerWidth < 768 ? 10 : 20;
 
+    // Set progress uses the complete set. Filters only change which tiles the
+    // windowed renderer visits, never the indices used for detail or multi-add.
+    function pbSetPercent(owned,total) {
+      return !total ? 0 : owned===total ? 100 : Math.min(99,Math.round(owned*100/total));
+    }
+
+    function pbSetView(cards, owned, rows, uid) {
+      const wishes = new Map();
+      for (const r of rows) {
+        if (!uid || r.user_id !== uid || !r.api_card_id || !r.is_ghost || r.sold_offline) continue;
+        if (!wishes.has(r.api_card_id)) wishes.set(r.api_card_id, []);
+        wishes.get(r.api_card_id).push(r);
+      }
+      const counts = {Missing:0, Ghosts:0, Owned:0, All:cards.length};
+      let cents=0, priced=0;
+      for (const c of cards) {
+        if (owned[c.id]) { counts.Owned++; continue; }
+        counts.Missing++;
+        if (wishes.has(c.id)) counts.Ghosts++;
+        const price=Number(c.current_value) || _bestTcgMarket(c.tcgplayer?.prices, null)?.value;
+        if (Number.isFinite(price) && price>0) { cents+=Math.round(price*100); priced++; }
+      }
+      function matches(c,filter,query) {
+        if (filter==='Owned' && !owned[c.id]) return false;
+        if ((filter==='Missing' || filter==='Ghosts') && owned[c.id]) return false;
+        if (filter==='Ghosts' && !wishes.has(c.id)) return false;
+        if (!query) return true;
+        const number=String(c.number ?? c.card_number ?? '').toLowerCase();
+        return query.startsWith('#') ? number.startsWith(query.slice(1)) :
+          number.includes(query) || String(c.name || '').toLowerCase().includes(query);
+      }
+      const estimate=!priced ? 'No prices available' : '$'+(cents/100).toFixed(2)+
+        (priced===counts.Missing ? ' estimated' : ' estimated · '+priced+'/'+counts.Missing+' priced');
+      return {counts,wishes,matches,estimate};
+    }
+
+    function pbSetFilter(cards, sorted, gridId) {
+      const s=document.getElementById(gridId)?.setView;
+      if (!s || s.ctx.cards!==cards) return sorted;
+      return sorted.filter(c=>s.view.matches(c,s.filter,s.query));
+    }
+
+    function pbSetMissingLabel(id,gridId) {
+      const s=document.getElementById(gridId)?.setView;
+      return s?.view.wishes.has(id) ? '<div class="sets-cardtile-miss pb-chasing">♡ Ghost</div>'
+        : '<div class="sets-cardtile-miss">Missing</div>';
+    }
+
+    function pbSetGoalButton(card) {
+      const ctx=_setMaCtx();
+      const entries=document.getElementById(ctx.gridId)?.setView?.view.wishes.get(card.id);
+      if (!entries?.length) return '';
+      return entries.map(r=>'<button type="button" class="pb-set-goal" onclick="pbOpenSetGoal(\''+
+        _escJsAttr(String(r.id))+'\')">♡ Track savings · '+_escHtml(String(r.variant||'normal').replace(/_/g,' '))+'</button>').join('');
+    }
+
+    function pbOpenSetGoal(id) {
+      const row=collectionItems.find(r=>String(r.id)===id && r.is_ghost && !r.sold_offline && r.user_id===currentUser?.id);
+      if (!row) return showToast('Reload this set to refresh your wishlist.');
+      document.getElementById('setCardDetailSheet')?.remove();
+      openGhostCards(row,'edit');
+    }
+
+    function pbCatalogWish(idx) {
+      const ctx=_setMaCtx(), card=ctx.cards[idx];
+      if (ctx.kind!=='catalog' || !card) return;
+      document.getElementById('setCardDetailSheet')?.remove();
+      openAddToWishlistModal({apiCardId:card.id,cardName:card.name,setCode:card.set_code,
+        setName:card.set_name,cardNumber:card.card_number,cardImageUrl:card.image_url,
+        rarity:card.rarity,gameType:ctx.gameFields.game_type,language:ctx.gameFields.language});
+    }
+
+    function pbMountSetTools() {
+      const ctx=_setMaCtx(), grid=document.getElementById(ctx.gridId);
+      if (!grid || !ctx.cards.length || !currentUser) return;
+      const root=grid.closest('.pb-setd');
+      if (!root) return;
+      const uid=currentUser.id;
+      const view=pbSetView(ctx.cards,ctx.owned,collectionItems,uid);
+      const s=grid.setView={ctx,uid,view,filter:view.counts.Missing && view.counts.Owned?'Missing':'All',query:''};
+      root.classList.add('pb-set-live');
+      const tools=document.createElement('div');
+      tools.className='pb-set-tools';
+      tools.innerHTML='<div class="pb-set-summary"><img src="/sprites/duffalo-point.webp" alt=""><div><b></b><small></small></div></div>'+
+        '<div class="pb-set-filters" role="group" aria-label="Filter set"></div>'+
+        '<input type="search" placeholder="Name or #" aria-label="Search cards in this set">'+
+        '<small role="status"></small>';
+      grid.before(tools);
+      const filters=tools.querySelector('.pb-set-filters'), field=tools.querySelector('input');
+      for (const key of Object.keys(view.counts)) {
+        const button=document.createElement('button');
+        button.type='button'; button.dataset.filter=key;
+        button.onclick=()=>{s.filter=key;draw();};
+        filters.append(button);
+      }
+      field.oninput=()=>{s.query=field.value.trim().toLowerCase();draw();};
+      function draw() {
+        if (!grid.isConnected || uid!==currentUser?.id) return;
+        const {counts,estimate}=s.view;
+        const n=counts.Missing;
+        tools.querySelector('b').textContent=!n?'Set complete':n+' missing';
+        tools.querySelector('small').textContent=n?estimate:'Every base slot is filled';
+        tools.querySelector('img').src=n?'/sprites/duffalo-point.webp':'/sprites/duffalo-celebrate.webp';
+        for (const b of filters.children) {
+          const key=b.dataset.filter;
+          b.textContent=key+' '+counts[key];
+          b.setAttribute('aria-pressed',String(s.filter===key));
+        }
+        const catalog=ctx.kind==='catalog';
+        grid.innerHTML=catalog ? _buildCatalogSetCardRows(ctx.cards,ctx.owned,window._catalogSetDetailOpenFn)
+          : _buildSetCardRows(ctx.cards,ctx.owned,_setsDetailSort,_setsOwnedFirst);
+        grid.scrollTop=0;
+        const total=catalog?_catSorted.length:_setsSorted.length;
+        tools.querySelector('[role=status]').textContent=s.query ? total+(total===1?' result':' results'):'';
+        if (catalog) _attachCatalogSetObserver(); else _attachSetsObserver();
+      }
+      s.refresh=()=>{
+        if (uid!==currentUser?.id || !grid.isConnected) return;
+        const ids=new Set(ctx.cards.map(c=>c.id));
+        const before=s.view.counts.Owned;
+        for (const id of ids) delete ctx.owned[id];
+        for (const row of collectionItems) {
+          if (row.user_id!==uid || row.is_ghost || row.sold_offline || !ids.has(row.api_card_id)) continue;
+          const entry=ctx.owned[row.api_card_id] ||= {item:row};
+          entry[row.variant||'normal']=row;
+        }
+        s.view=pbSetView(ctx.cards,ctx.owned,collectionItems,uid);
+        if (!s.view.counts.Missing && s.filter!=='All') s.filter='Owned';
+        draw();
+        if (before===s.view.counts.Owned) return;
+        const opts={fromAdd:s.view.counts.Owned>before};
+        if (ctx.kind==='pokemon') _setsDetailRenderProgress(ctx.cards,ctx.owned,opts);
+        else _catalogSetRenderProgress(ctx.cards,ctx.owned,{...opts,progressOnly:['CN','KR'].includes(window._setDetailGameKey)});
+      };
+      draw();
+    }
+
+    function pbRefreshSetTools() {
+      const grid=document.querySelector('#setsPageContent .pb-setd-list');
+      if (grid?.setView && !grid.closest('[hidden]') && grid.closest('.page')?.classList.contains('active')) {
+        grid.setView.refresh();
+      }
+    }
+    document.getElementById('addCardPage')?.addEventListener('pb:ownership',pbRefreshSetTools);
+
+    function pbRestoreTileSelection(grid) {
+      if (!_setMultiAdd) return;
+      for (const tile of grid.querySelectorAll('[data-set-idx]')) {
+        if (_setMaSel.has(tile.dataset.setIdx)) _setMaMark(tile,true);
+      }
+    }
+
     function _rowHtml(card, origIdx, ownedMap) {
       // ownedMap shape (per the two-row variant model):
       //   ownedMap[card_id] = { normal: row?, reverse_holo: row?, item: legacyRow }
@@ -33240,7 +33393,7 @@ function _loadAdmin(){
         ? `<div class="sets-cardtile-val">$${Number(price).toFixed(2)}${qty > 1 ? ` ×${qty}` : ''}</div>`
         : owned
           ? `<div class="sets-cardtile-val">×${qty}</div>`
-          : `<div class="sets-cardtile-miss">Missing</div>`;
+          : pbSetMissingLabel(card.id,'setsCardList');
 
       const imgHtml = img
         ? `<img src="${_pickThumbVariant(img, 400)}" data-fallback="${_escHtml(img)}" alt="${_escHtml(card.name)}" loading="lazy" decoding="async" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{this.onerror=null}" class="sets-cardtile-img">`
@@ -33289,9 +33442,10 @@ function _loadAdmin(){
       else sorted.sort(numCmp);
       if (ownedFirst) sorted.sort((a,b) => (ownedMap[b.id]?1:0) - (ownedMap[a.id]?1:0));
       // Store globally for lazy loading
-      _setsSorted    = sorted;
+      _setsSorted = pbSetFilter(cards,sorted,'setsCardList');
       _setsRenderOff = 0;
       if (_setsObserver) { _setsObserver.disconnect(); _setsObserver = null; }
+      if (!_setsSorted.length) return '<div class="pb-set-empty">No cards match this view.</div>';
       return _renderNextSetBatch(cards);
     }
 
@@ -33310,11 +33464,12 @@ function _loadAdmin(){
     function _attachSetsObserver() {
       const grid = document.getElementById('setsCardList');
       if (!grid) return;
+      pbRestoreTileSelection(grid);
       const sentinel = document.getElementById('setsListSentinel');
       if (!sentinel) return;
       if (_setsObserver) _setsObserver.disconnect();
       _setsObserver = new IntersectionObserver((entries) => {
-        if (!entries[0].isIntersecting) return;
+        if (!sentinel.isConnected || !entries[0].isIntersecting) return;
         if (_setsRenderOff >= _setsSorted.length) { _setsObserver.disconnect(); return; }
         sentinel.remove();
         const page = _SETS_PAGE();
@@ -33336,7 +33491,7 @@ function _loadAdmin(){
         }
         grid.appendChild(fragment);
         _attachSetsObserver(); // re-observe new sentinel
-      }, { root: grid, threshold: 0, rootMargin: '0px 0px 100px 0px' });
+      }, { root: grid.setView ? null : grid, threshold: 0, rootMargin: '0px 0px 100px 0px' });
       _setsObserver.observe(sentinel);
     }
 
@@ -33399,7 +33554,7 @@ function _loadAdmin(){
         ? `<div class="sets-cardtile-val">$${Number(price).toFixed(2)}${qty > 1 ? ` ×${qty}` : ''}</div>`
         : owned
           ? `<div class="sets-cardtile-val">×${qty}</div>`
-          : `<div class="sets-cardtile-miss">Missing</div>`;
+          : pbSetMissingLabel(card.id,'catalogSetCardList');
 
       const imgHtml = card.image_url
         ? `<img src="${_pickThumbVariant(card.image_url, 400)}" data-fallback="${_escHtml(card.image_url)}" data-game="${_escHtml(card.game_type||'')}" alt="${_escHtml(card.name||'')}" loading="lazy" decoding="async" onerror="_cardImgFallback(this)" class="sets-cardtile-img">`
@@ -33453,13 +33608,13 @@ function _loadAdmin(){
       // many DOM tiles in one synchronous pass. Now it renders a page at a
       // time and the IntersectionObserver appends more as the user scrolls,
       // matching the EN path (_buildSetCardRows / _attachSetsObserver).
-      _catSorted     = sorted;
+      _catSorted = pbSetFilter(cards,sorted,'catalogSetCardList');
       _catOrigIdxMap = _origIdxMap;
       _catOwnedMap   = ownedMap;
       _catOpenFn     = openFn;
       _catRenderOff  = 0;
       if (_catObserver) { _catObserver.disconnect(); _catObserver = null; }
-      if (!sorted.length) return '<div style="padding:32px;text-align:center;color:var(--muted)">No cards found</div>';
+      if (!_catSorted.length) return '<div class="pb-set-empty">No cards match this view.</div>';
       return _renderNextCatalogBatch();
     }
 
@@ -33478,11 +33633,12 @@ function _loadAdmin(){
     function _attachCatalogSetObserver() {
       const grid = document.getElementById('catalogSetCardList');
       if (!grid) return;
+      pbRestoreTileSelection(grid);
       let sentinel = document.getElementById('catalogSetSentinel');
       if (!sentinel) return;
       if (_catObserver) _catObserver.disconnect();
       _catObserver = new IntersectionObserver((entries) => {
-        if (!entries[0].isIntersecting) return;
+        if (!sentinel.isConnected || !entries[0].isIntersecting) return;
         if (_catRenderOff >= _catSorted.length) { _catObserver.disconnect(); return; }
         sentinel.remove();
         const page  = _SETS_PAGE();
@@ -33502,7 +33658,7 @@ function _loadAdmin(){
         }
         grid.appendChild(fragment);
         _attachCatalogSetObserver(); // re-observe the new sentinel
-      }, { root: grid, threshold: 0, rootMargin: '0px 0px 100px 0px' });
+      }, { root: grid.setView ? null : grid, threshold: 0, rootMargin: '0px 0px 100px 0px' });
       _catObserver.observe(sentinel);
     }
 
@@ -34986,7 +35142,7 @@ function _loadAdmin(){
           let offset = 0;
           while (true) {
             const { data } = await sb.from('catalog')
-              .select('id, name, set_name, set_code, card_number, rarity, image_url')
+              .select('id, current_value, name, set_name, set_code, card_number, rarity, image_url')
               .eq('set_code', setCode)
               .or('id.like.jp-%,id.like.pd-%')
               // Singles only — keeps sealed booster boxes / packs out
@@ -35036,7 +35192,7 @@ function _loadAdmin(){
         _catalogSetDetailSort = 'number';
         _catalogSetOwnedFirst = false;
 
-        const rows = _buildCatalogSetCardRows(cards, ownedMap, 'openJpSetCardDetail');
+        const rows = currentUser && cards.length ? '' : _buildCatalogSetCardRows(cards, ownedMap, 'openJpSetCardDetail');
 
         el.innerHTML = `<div class="pb-setd" style="padding:12px 0 8px">
           <button onclick="loadSetsPage()" class="pb-setd-back" style="background:none;border:none;color:var(--muted);cursor:pointer;font-family:inherit;font-size:.82rem;margin-bottom:12px;padding:0">← Sets</button>
@@ -35058,7 +35214,8 @@ function _loadAdmin(){
             ${rows}
           </div>
         </div>`;
-        requestAnimationFrame(_attachCatalogSetObserver);
+        if (currentUser && cards.length) pbMountSetTools();
+        else requestAnimationFrame(_attachCatalogSetObserver);
         // Set Mastered (base-completion) for JP sets — no Reverse Holo tier.
         window._catSetKey = 'jp:' + setCode; window._catSetName = setName; window._catSetGame = 'pokemon-jp';
         try { _catalogSetRenderProgress(cards, ownedMap, {fromAdd:false}); } catch (_) {}
@@ -35212,7 +35369,7 @@ function _loadAdmin(){
           var offset = 0;
           while (true) {
             var res = await sb.from('catalog')
-              .select('id, name, set_name, set_code, card_number, rarity, image_url, pricecharting_id, price_source_url')
+              .select('id, current_value, name, set_name, set_code, card_number, rarity, image_url, pricecharting_id, price_source_url')
               .eq('set_code', setCode)
               .like('id', lang + '-pc-%')
               .range(offset, offset + 999);
@@ -35249,7 +35406,7 @@ function _loadAdmin(){
           });
         }
         var ownedCount = cards.filter(function(c){ return ownedMap[c.id]; }).length;
-        var pct = cards.length > 0 ? Math.round(ownedCount / cards.length * 100) : 0;
+        var pct = pbSetPercent(ownedCount,cards.length);
         var barColor = pct >= 100 ? 'var(--green)' : pct > 50 ? 'var(--accent2)' : 'var(--accent)';
 
         // Wire the shared catalog sort + card-detail handlers to this view.
@@ -35264,7 +35421,7 @@ function _loadAdmin(){
         _catalogSetDetailSort = 'number';
         _catalogSetOwnedFirst = false;
 
-        var rows = _buildCatalogSetCardRows(cards, ownedMap, 'openJpSetCardDetail');
+        var rows = currentUser && cards.length ? '' : _buildCatalogSetCardRows(cards, ownedMap, 'openJpSetCardDetail');
 
         el.innerHTML = '<div class="pb-setd" style="padding:12px 0 8px">' +
           '<button onclick="loadSetsPage()" class="pb-setd-back" style="background:none;border:none;color:var(--muted);cursor:pointer;font-family:inherit;font-size:.82rem;margin-bottom:12px;padding:0">← Sets</button>' +
@@ -35286,7 +35443,8 @@ function _loadAdmin(){
             rows +
           '</div>' +
           '</div>';
-        requestAnimationFrame(_attachCatalogSetObserver);
+        if (currentUser && cards.length) pbMountSetTools();
+        else requestAnimationFrame(_attachCatalogSetObserver);
       } catch(e) {
         console.warn('[pc-lang set detail] failed', e);
         el.innerHTML = _setDetailRetryHtml(() => loadPcLangSetDetail(lang, setCode, setName));
@@ -35603,7 +35761,7 @@ function _loadAdmin(){
           let offset = 0;
           while (true) {
             const { data } = await sb.from('catalog')
-              .select('id, name, set_name, set_code, card_number, rarity, image_url')
+              .select('id, current_value, name, set_name, set_code, card_number, rarity, image_url')
               .eq('set_code', setCode)
               .like('id', cfg.prefix + '%')
               // Singles view — explicitly exclude sealed (booster boxes,
@@ -35666,7 +35824,7 @@ function _loadAdmin(){
         _catalogSetDetailSort = 'number';
         _catalogSetOwnedFirst = false;
 
-        const rows = _buildCatalogSetCardRows(cards, ownedMap, 'openTcgSetCardDetail');
+        const rows = currentUser && cards.length ? '' : _buildCatalogSetCardRows(cards, ownedMap, 'openTcgSetCardDetail');
 
         el.innerHTML = `<div class="pb-setd" style="padding:12px 0 8px">
           <button onclick="loadSetsPage()" class="pb-setd-back" style="background:none;border:none;color:var(--muted);cursor:pointer;font-family:inherit;font-size:.82rem;margin-bottom:12px;padding:0">← Sets</button>
@@ -35688,7 +35846,8 @@ function _loadAdmin(){
             ${rows}
           </div>
         </div>`;
-        requestAnimationFrame(_attachCatalogSetObserver);
+        if (currentUser && cards.length) pbMountSetTools();
+        else requestAnimationFrame(_attachCatalogSetObserver);
         // Set Mastered (base-completion) for MTG / YGO / OP / GUN / DBZ / etc.
         window._catSetKey = gameKey + ':' + setCode; window._catSetName = setName; window._catSetGame = gameKey;
         try { _catalogSetRenderProgress(cards, ownedMap, {fromAdd:false}); } catch (_) {}
@@ -35791,7 +35950,8 @@ function _loadAdmin(){
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid var(--copper);background:var(--copper-glow);color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
                 onmouseover="this.style.background='rgba(184,115,51,.32)'" onmouseout="this.style.background='var(--copper-glow)'">ADD CARD</button>
             </div>
-            <button onclick="document.getElementById('setCardDetailSheet').remove();openAddToWishlistModal({cardName:'${_escJsAttr(card.name)}',setName:'${_escJsAttr(card.set_name)}',cardNumber:'${_escJsAttr(card.card_number)}',cardImageUrl:'${_escJsAttr(card.image_url)}',rarity:'${_escJsAttr(card.rarity)}'})"
+            ${pbSetGoalButton(card)}
+            <button onclick="pbCatalogWish(${idx})"
               style="width:100%;padding:7px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
               onmouseover="this.style.borderColor='var(--copper)';this.style.background='var(--copper-glow)'" onmouseout="this.style.borderColor='var(--copper-dim)';this.style.background='transparent'">♡ ADD TO WISHLIST</button>
           </div>` : `<div style="text-align:center;padding:16px;color:var(--muted);font-size:.68rem;letter-spacing:.08em">SIGN IN TO ADD CARDS</div>`}
@@ -35858,6 +36018,7 @@ function _loadAdmin(){
       // load (sort_order ASC nulls-last, created_at ASC) — keeps the
       // cinematic preview aligned with where the card actually lands.
       collectionItems.push(fresh);
+      pbRefreshSetTools();
       try { checkBadge_stacked(); } catch(_) {}
       showToast('' + (card.name || 'Card') + ' added — tap to add details');
 
@@ -36131,7 +36292,7 @@ function _loadAdmin(){
       cards = cards || []; ownedMap = ownedMap || {};
       var progEl = document.querySelector('#setsPageContent .pb-setd-prog');
       var ownedCount = cards.filter(function (c) { return ownedMap[c.id]; }).length;
-      var pct = cards.length > 0 ? Math.round(ownedCount / cards.length * 100) : 0;
+      var pct = pbSetPercent(ownedCount,cards.length);
       if (progEl) {
         var barColor = pct >= 100 ? 'var(--green)' : pct > 50 ? 'var(--accent2)' : 'var(--accent)';
         progEl.innerHTML =
@@ -36143,6 +36304,7 @@ function _loadAdmin(){
           '</div>' +
           '<div style="font-size:1.4rem;font-weight:700;color:' + barColor + ';flex-shrink:0">' + pct + '%</div>';
       }
+      if (opts?.progressOnly) return;
       _fireMastery({
         key: window._catSetKey || '', name: window._catSetName || '', game: window._catSetGame || 'trading cards',
         baseOwned: ownedCount, baseTotal: cards.length, rhOwned: 0, rhTotal: 0,
@@ -36175,7 +36337,7 @@ function _loadAdmin(){
       };
       const rhCards = cards.filter(_hasRH);
       const rhOwned = rhCards.filter(c => ownedMap[c.id] && ownedMap[c.id].reverse_holo).length;
-      const pct = cards.length > 0 ? Math.round((ownedCount / cards.length) * 100) : 0;
+      const pct = pbSetPercent(ownedCount,cards.length);
       const barFill = pct >= 100
         ? 'var(--green)'
         : 'linear-gradient(90deg, var(--sets-teal), var(--ft-pink))';
@@ -36232,7 +36394,7 @@ function _loadAdmin(){
             'padding:8px 12px;cursor:pointer;font-family:inherit;font-size:.7rem;font-weight:700;' +
             'color:var(--copper);letter-spacing:.03em;white-space:nowrap';
           var _setHuntLabel = function (hasHunt) {
-            hb.innerHTML = hasHunt ? '◈ View hunt' : '◈ Start a hunt';
+            hb.innerHTML = hasHunt ? '◈ View hunt' : '◈ The Last Five · Start hunt';
             hb.setAttribute('aria-label', hasHunt
               ? 'View your hunt and offers' : 'Start a hunt for your missing cards');
           };
@@ -36248,6 +36410,7 @@ function _loadAdmin(){
               });
             });
           });
+          hb.className='pb-last-five';
           progEl.appendChild(hb);
           // Warm the cache and upgrade the label if a hunt turns up (cold start).
           _ensureMyHuntScopes().then(function (map) {
@@ -36356,14 +36519,14 @@ function _loadAdmin(){
               // ilike cost on every lookup.
               const setIdLower = (setId || '').toLowerCase();
               let { data: catRows } = await sb.from('catalog')
-                .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
+                .select('id, current_value, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
                 .or(_pokemonENOrFilter())
                 .eq('set_code', setIdLower)
                 .order('card_number', { ascending: true })
                 .limit(500);
               if (!catRows || !catRows.length) {
                 const fallback = await sb.from('catalog')
-                  .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
+                  .select('id, current_value, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
                   .or(_pokemonENOrFilter())
                   .ilike('set_code', setId)
                   .order('card_number', { ascending: true })
@@ -36420,7 +36583,7 @@ function _loadAdmin(){
               // Keep the EN filter: it stops a pd_code that collides with a
               // non-EN set_code (JP/CN/KR reuse short codes) from leaking in.
               const { data: pdRows } = await sb.from('catalog')
-                .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
+                .select('id, current_value, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
                 .or(_pokemonENOrFilter())
                 .eq('set_code', pdCode)
                 .order('card_number', { ascending: true })
@@ -36442,13 +36605,13 @@ function _loadAdmin(){
           if (!allCards.length && setName) {
             try {
               let { data: nameRows } = await sb.from('catalog')
-                .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, product_type, has_reverse_holo')
+                .select('id, current_value, name, card_number, rarity, set_code, set_name, image_url, game_type, product_type, has_reverse_holo')
                 .eq('set_name', setName)
                 .order('card_number', { ascending: true })
                 .limit(800);
               if (!nameRows || !nameRows.length) {
                 const ni = await sb.from('catalog')
-                  .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, product_type, has_reverse_holo')
+                  .select('id, current_value, name, card_number, rarity, set_code, set_name, image_url, game_type, product_type, has_reverse_holo')
                   .ilike('set_name', setName)
                   .order('card_number', { ascending: true })
                   .limit(800);
@@ -36574,12 +36737,14 @@ function _loadAdmin(){
             if (_g) { _g.push(_c); } else { _dupGroups.set(_key, [_c]); }
           }
           const _deduped = [];
+          const wishIds=new Set(collectionItems.filter(r=>currentUser && r.user_id===currentUser.id && r.is_ghost && !r.sold_offline).map(r=>r.api_card_id));
           for (const _g of _dupGroups.values()) {
             if (_g.length === 1) { _deduped.push(_g[0]); continue; }
             const _owned = _g.find(c => ownedMap[c.id] && ownedMap[c.id].item);
             const _withImg = _g.find(c => c.images && c.images.small);
             const _canonical = [..._g].sort((a, b) => String(a.id).localeCompare(String(b.id)))[0];
-            _deduped.push(_owned || _withImg || _canonical);
+            const wanted = _g.find(c=>wishIds.has(c.id));
+            _deduped.push(_owned || wanted || _withImg || _canonical);
           }
           cards = _deduped;
         }
@@ -36598,8 +36763,11 @@ function _loadAdmin(){
         const listEl = document.getElementById('setsCardList');
         if (listEl) {
           if (cards.length) {
-            listEl.innerHTML = _buildSetCardRows(cards, ownedMap, 'number', false);
-            requestAnimationFrame(_attachSetsObserver);
+            if (currentUser) pbMountSetTools();
+            else {
+              listEl.innerHTML = _buildSetCardRows(cards, ownedMap, 'number', false);
+              requestAnimationFrame(_attachSetsObserver);
+            }
           } else {
             listEl.innerHTML = '<div style="padding:32px;text-align:center;color:var(--muted)">No cards found</div>';
           }
@@ -36748,8 +36916,9 @@ function _loadAdmin(){
 
     function _setMaSelectAllMissing() {
       var ctx = _setMaCtx();
+      const s=document.getElementById(ctx.gridId)?.setView;
       ctx.cards.forEach(function(card, i) {
-        if (!card) return;
+        if (!card || (s && !s.view.matches(card,s.filter,s.query))) return;
         var e = ctx.owned[card.id];
         if (e && e.item) return;   // already owned — skip
         _setMaSel.add(String(i));
@@ -36821,7 +36990,8 @@ function _loadAdmin(){
       if (tgl) { tgl.textContent = '+ MULTI-ADD'; tgl.style.background = 'transparent'; tgl.style.color = 'var(--accent)'; }
       try {
         var grid = document.getElementById(ctx.gridId);
-        if (grid) {
+        if (grid?.setView) grid.setView.refresh();
+        else if (grid) {
           if (ctx.kind === 'catalog') {
             grid.innerHTML = _buildCatalogSetCardRows(ctx.cards, ctx.owned, window._catalogSetDetailOpenFn || 'openJpSetCardDetail');
             if (typeof _attachCatalogSetObserver === 'function') requestAnimationFrame(_attachCatalogSetObserver);
@@ -36949,6 +37119,7 @@ function _loadAdmin(){
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.08);color:#1AC7A0;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
                 onmouseover="this.style.background='rgba(var(--accent-rgb),.18)'" onmouseout="this.style.background='rgba(var(--accent-rgb),.08)'">ADD CARD</button>
             </div>
+            ${pbSetGoalButton(card)}
             <button onclick="addSetCardToWishlist(${idx})"
               style="width:100%;padding:7px;border:1px solid rgba(var(--accent-rgb),.22);background:transparent;color:rgba(var(--accent-rgb),.55);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
               onmouseover="this.style.borderColor='rgba(var(--accent-rgb),.55)';this.style.color='rgba(var(--accent-rgb),.9)'"
@@ -37041,6 +37212,7 @@ function _loadAdmin(){
       // Push (not unshift) so the local order tracks the eventual
       // server load order — keeps the cinematic in sync with reality.
       collectionItems.push(fresh);
+      pbRefreshSetTools();
       try { checkBadge_stacked(); } catch(_) {}
       showToast('' + (card.name || 'Card') + ' added — tap to add details');
 
