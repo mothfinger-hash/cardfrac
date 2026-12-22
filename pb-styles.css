@@ -7045,35 +7045,64 @@ body.on-binder .binder-frame > .pb-panel .ac-rail{display:none !important}
 /* Optional batch review, separate from the scanner and its candidate sheet. */
 #multiScanModal .sr-label {font:700 10px monospace;color:var(--accent);letter-spacing:.1em}
 #multiScanModal.sr-active :is(#msReviewView,#msFooter) {display:none!important}
-#srPanel:not([hidden]) {display:flex;flex-direction:column;min-height:0;color:var(--text);font:14px/1.4 system-ui}
-#srPanel .sr-bar,#srPanel .sr-head,#srActions {display:flex;gap:8px;align-items:center;justify-content:space-between}
-#srPanel>.sr-bar,#srPanel .sr-footer {padding:8px 14px;border-block:1px solid var(--border);background:var(--surface2)}
-#srPanel strong,#srPanel summary {color:var(--accent)}
-#srList {overflow-y:auto;overscroll-behavior:contain;padding:12px;min-height:0}
-#srList article {margin-top:10px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:9px}
-#srPanel :is(button,select,input),#srOpen {font:600 14px system-ui;min-height:44px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 9px;cursor:pointer;min-width:0}
+:is(#srPanel,#aqPanel):not([hidden]) {display:flex;flex-direction:column;min-height:0;color:var(--text);font:14px/1.4 system-ui}
+:is(#srPanel,#aqPanel) .sr-bar,:is(#srPanel,#aqPanel) .sr-head,:is(#srActions,#aqActions) {display:flex;gap:8px;align-items:center;justify-content:space-between}
+:is(#srPanel,#aqPanel)>.sr-bar,:is(#srPanel,#aqPanel) .sr-footer {padding:8px 14px;border-block:1px solid var(--border);background:var(--surface2)}
+:is(#srPanel,#aqPanel) strong,:is(#srPanel,#aqPanel) summary {color:var(--accent)}
+:is(#srList,#aqList) {overflow-y:auto;overscroll-behavior:contain;padding:12px;min-height:0}
+:is(#srList,#aqList) article {margin-top:10px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:9px}
+:is(#srPanel,#aqPanel) :is(button,select,input),#srOpen {font:600 14px system-ui;min-height:44px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 9px;cursor:pointer;min-width:0}
 #srOpen {color:var(--accent);border-color:var(--accent)}
-#srPanel .sr-pick {display:flex;align-items:center;gap:7px;flex:1;text-align:left;overflow-wrap:anywhere;background:none;border:none;padding:0}
-#srPanel .sr-pick span {min-width:0}
-#srPanel .sr-pick img {width:clamp(38px,12vw,55px);aspect-ratio:5/7;object-fit:cover;border-radius:5px}
-#srPanel small,#srList label {display:block;font-size:12px;color:var(--muted);font-weight:500}
-#srPanel input[type=checkbox] {width:24px;flex:none;accent-color:var(--accent)}
-#srPanel .sr-note {color:var(--copper);font:600 12px/1.5 system-ui}
-#srPanel summary {cursor:pointer;padding:10px 0 4px;overflow-wrap:anywhere;font-size:13px}
-#srPanel .sr-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
-#srList label :is(input,select) {display:block;width:100%;font-size:16px}
-#srList label:last-child {grid-column:1/-1}
-#srActions {margin-top:8px}
-#srActions button {flex:1}
-#srActions button:last-child {background:var(--accent);color:var(--bg)}
-#srPanel button:disabled {opacity:.5}
+:is(#srPanel,#aqPanel) .sr-pick {display:flex;align-items:center;gap:7px;flex:1;text-align:left;overflow-wrap:anywhere;background:none;border:none;padding:0}
+:is(#srPanel,#aqPanel) .sr-pick span {min-width:0}
+:is(#srPanel,#aqPanel) .sr-pick img {width:clamp(38px,12vw,55px);aspect-ratio:5/7;object-fit:cover;border-radius:5px}
+:is(#srPanel,#aqPanel) small,:is(#srList,#aqList) label {display:block;font-size:12px;color:var(--muted);font-weight:500}
+:is(#srPanel,#aqPanel) input[type=checkbox] {width:24px;flex:none;accent-color:var(--accent)}
+:is(#srPanel,#aqPanel) .sr-note {color:var(--copper);font:600 12px/1.5 system-ui}
+:is(#srPanel,#aqPanel) summary {cursor:pointer;padding:10px 0 4px;overflow-wrap:anywhere;font-size:13px}
+:is(#srPanel,#aqPanel) .sr-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
+:is(#srList,#aqList) label :is(input,select) {display:block;width:100%;font-size:16px}
+:is(#srList,#aqList) label:last-child {grid-column:1/-1}
+:is(#srActions,#aqActions) {margin-top:8px}
+:is(#srActions,#aqActions) button {flex:1}
+:is(#srActions,#aqActions) button:last-child {background:var(--accent);color:var(--bg)}
+:is(#srPanel,#aqPanel) button:disabled {opacity:.5}
 @media(max-width:768px) {
   #addCardPage .pb-shortcuts {padding:4px;border:1px solid var(--border);background:var(--surface2);border-radius:12px}
   #addCardPage .pb-shortcuts button:first-child {background:rgba(var(--accent-rgb),.1);border-color:var(--accent)}
   #multiScanModal {padding: max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));align-items:center}
   #multiScanModal .modal {max-height:100%!important}
   #multiScanModal.sr-active .modal {overflow:hidden!important}
-  #srList label:nth-child(3) {grid-column:1/-1}
-  #srPanel .sr-pick img {width:clamp(33px,10vw,50px)}
+  :is(#srList,#aqList) label:nth-child(3) {grid-column:1/-1}
+  :is(#srPanel,#aqPanel) .sr-pick img {width:clamp(33px,10vw,50px)}
   #multiScanModal #msFooter {padding:10px 12px!important}
 }
+
+/* Add Card session. The review stays in the top layer above the mobile overlay. */
+#pbBatch {margin:auto;padding:0;width:min(500px,95vw);max-width:95vw;max-height:92dvh;background:var(--surface);border:1px solid var(--border);border-radius:16px;color:var(--text)}
+#pbBatch::backdrop {background:#02070dd9}
+#aqPanel {max-height:90vh;max-height:90dvh}
+#aqList {min-height:0;overflow-wrap:anywhere}
+#aqList .sr-pick {cursor:default}
+#aqList h3 {color:var(--accent)}
+#pbManualWrap {margin:10px 0;padding:0 10px 8px;border:1px solid var(--border);border-radius:10px}
+#pbManualWrap summary {color:var(--copper);min-height:36px}
+#pbManualWrap button {grid-column:1/-1}
+#pbSession,#pbBatchEnd,.pb-scan-queue {background:var(--surface2);border:1px solid var(--accent);color:var(--accent);border-radius:10px;font:600 13px system-ui;min-height:44px;padding:6px 10px;cursor:pointer}
+#pbSession {margin-left:auto;margin-right:44px}
+#addCardPage .ac-mob-title:has(#pbSession) {display:flex;align-items:center;font-size:clamp(12px,3.8vw,17px);letter-spacing:.04em;white-space:nowrap}
+#pbBatchBar:not([hidden]) {display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;background:var(--surface2);border-left:3px solid var(--accent);padding:5px 10px;border-radius:9px}
+#pbBatchBar label {display:flex;align-items:center;gap:8px;font:600 14px system-ui}
+#pbBatchQuick {width:21px;height:21px;accent-color:var(--accent)}
+#pbBatchTotal {grid-column:1/-1;color:var(--copper);font:600 12px/1.4 system-ui}
+#pbBatchEnd {color:var(--muted);background:transparent;border-color:var(--border)}
+.pb-scan-queue {margin-top:6px;white-space:normal}
+#addCardPage:has(#pbBatchQuick:checked) .pb-quick {background:var(--accent);color:var(--bg)}
+@media(max-width:359px){
+  #addCardPage .ac-mob-title:has(#pbSession) .pb-duffalo {width:28px;height:28px}
+  #pbSession {font-size:12px;padding:5px 7px}
+}
+.pb-batch-intro {display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--text);font:14px/1.45 system-ui}
+#aqList>label+label {margin-top:8px}
+#aqList .sr-fields label:has(select):nth-last-child(2) {grid-column:1/-1}
+#aqList .sr-fields button {grid-column:1/-1}
