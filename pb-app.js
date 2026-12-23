@@ -22535,6 +22535,7 @@ function _loadAdmin(){
                subtle "+ Add how you got it" affordance (editable-only; no
                prompt interrupts the add flow). -->
           <div id="cardMemory_${item.id}" style="margin-top:6px;min-height:1.1em"></div>
+          ${item.user_id===currentUser?.id && !item.is_ghost && !item.sold_offline?'<button type="button" class="ar-link" onclick="pbOpenArchive()">The Archivist ↗</button>':''}
         </div>
 
         <!-- Stats 2×2 -->
@@ -23346,7 +23347,7 @@ function _loadAdmin(){
         const duration=age==null?'':age===0?'Started today':age+(age===1?' day':' days')+' in the making';
         if (mode==='done') return panel('Chase complete','<div class="gc-win">'+card(c,true)+
           '<img src="/sprites/duffalo-celebrate.webp" alt=""></div><center><em>'+duration+'</em>'+info(c)+
-          '<p>Now in your binder.</p></center><button class="primary" data-do="owned">View owned cards</button><button data-do="undo">Undo move</button>');
+          '<p>Now in your binder.</p></center><button data-do="story">＋ Remember this moment</button><button class="primary" data-do="owned">View owned cards</button><button data-do="undo">Undo move</button>');
         const intro='<div class="gc-row">'+card(c)+'<div>'+info(c)+'<small>'+duration+'</small><div id="gcMeter">'+meter(c)+'</div></div></div>';
         if(mode==='confirm') return panel('Move to your binder?',intro+
           (draft && (draft.saved!==Number(c.amount_saved||0) || draft.goal!==Number(c.savings_goal||0))
@@ -23422,6 +23423,7 @@ function _loadAdmin(){
           }
           case 'confirm': return save(action,{is_ghost:false,amount_saved:0,savings_goal:0,became_owned_at:new Date().toISOString()});
           case 'undo': return save(action);
+          case 'story': close(); return pbOpenArchive(selected.id);
           case 'owned': tab='Owned'; return list();
           case 'Matches': tab=action; list(); return refreshMatches();
           default: tab=action; list();
@@ -23982,7 +23984,120 @@ function _loadAdmin(){
         acquired_date:date||null,updated_at:new Date().toISOString()};
     }
 
-    async function pbMemory(host,row,uid){
+    // The Archivist uses one entry per owned collection row. A recorded
+    // acquisition date takes precedence over the date the card was logged.
+    function pbArchiveRows(cards,memories,uid) {
+      if(!uid)return [];
+      const notes=new Map(memories.filter(m=>m.user_id===uid).map(m=>[m.collection_item_id,m]));
+      return cards.filter(c=>c.id && c.user_id===uid && !c.is_ghost && !c.sold_offline).map(c=>{
+        const m=notes.get(c.id);
+        const day=String(m?.acquired_date||c.purchase_date||c.became_owned_at||c.created_at||'').slice(0,10);
+        const source=m?_cardMemorySourceLabel(m.source):c.purchase_date?'Purchased':c.became_owned_at?'Wishlist fulfilled':'Added to binder';
+        return {c,m,day,source};
+      }).sort((a,b)=>b.day.localeCompare(a.day));
+    }
+
+    async function pbOpenArchive(focusId) {
+      const uid=currentUser?.id;
+      if(!uid || document.querySelector('.pb-archive'))return;
+      const dlg=document.createElement('dialog');
+      dlg.className='pb-archive';
+      dlg.setAttribute('aria-label','The Archivist');
+      dlg.innerHTML=`<header><div><small>PRIVATE · CARD HISTORY</small><h2>The Archivist</h2></div><button aria-label="Close archive">×</button></header>
+        <section><img alt="" src="/sprites/moth-inspect.webp"><div><strong>Opening your archive…</strong><p></p></div></section>
+        <div class="ar-tools" hidden><input type="search" aria-label="Search your archive" placeholder="Search cards, sets or notes">
+        <select aria-label="Filter memories"><option>All cards</option><option>Stories</option><option>Ghosts fulfilled</option><option>Pulls</option><option>Trades</option><option>Gifts</option><option>Purchases</option></select></div>
+        <div role="status"></div><div class="ar-list"></div><button hidden class="ar-more">Show more</button>`;
+      const q=s=>dlg.querySelector(s);
+      document.body.append(dlg);
+      const close=()=>{dlg.close();dlg.remove();};
+      dlg.onclose=()=>dlg.remove();
+      dlg.onkeydown=e=>e.stopPropagation();
+      q('header button').onclick=close;
+      dlg.showModal();
+      const live=()=>dlg.open && currentUser?.id===uid;
+      const notes=[];
+      try {
+        for(let start=0;;start+=500){
+          const {data,error}=await sb.from('card_memories').select('user_id,collection_item_id,source,note,acquired_date,updated_at')
+            .eq('user_id',uid).order('collection_item_id').range(start,start+499);
+          if(!live())return close();
+          if(error || !data)throw new Error();
+          notes.push(...data);
+          if(data.length<500)break;
+        }
+      }catch(_){
+        if(!live())return close();
+        q('strong').textContent='Memories unavailable';
+        q('[role=status]').textContent='Check your connection and reopen the archive.';
+        return;
+      }
+      let limit=20;
+      const field=q('input'),filter=q('select');
+      q('.ar-tools').hidden=false;
+      function draw(){
+        if(!live())return close();
+        const all=pbArchiveRows(collectionItems,notes,uid);
+        const term=field.value.trim().toLowerCase();
+        const rows=all.filter(({c,m,source})=>{
+          const kinds=[true,!!m,!!c.became_owned_at,m?.source==='pulled',m?.source==='traded',m?.source==='gift',
+            m?['bought','marketplace'].includes(m.source):!!c.purchase_date];
+          return kinds[filter.selectedIndex] && (!term || [c.card_name,c.set_name,c.card_number,m?.note,source].join(' ').toLowerCase().includes(term));
+        });
+        const n=all.filter(r=>r.m).length, wins=all.filter(r=>r.c.became_owned_at).length;
+        q('strong').textContent=n+(n===1?' memory':' memories')+' · '+wins+' fulfilled';
+        q('section p').textContent=filter.selectedIndex===2?'From wishlist to binder.':'How did you get your favorite card?';
+        q('section img').src=filter.selectedIndex===2 && wins?'/sprites/duffalo-celebrate.webp':'/sprites/moth-inspect.webp';
+        q('[role=status]').textContent=rows.length?rows.length+(rows.length===1?' entry':' entries'):all.length?'No matching cards.':'Add a card to your binder to start your archive.';
+        const list=q('.ar-list');
+        list.replaceChildren();
+        let month=null;
+        for(const r of rows.slice(0,limit)){
+          const {c,m,day,source}=r;
+          const date=day?new Date(day+'T12:00:00'):null;
+          const key=day.slice(0,7);
+          if(month!==key){
+            month=key;
+            const h=document.createElement('h3');
+            h.textContent=date?date.toLocaleDateString('en-US',{month:'long',year:'numeric'}):'Undated';
+            list.append(h);
+          }
+          const entry=document.createElement('button');
+          entry.innerHTML='<span></span><div><small></small><b></b><div></div><p></p><em></em></div>';
+          entry.querySelector('span').textContent=date?date.getDate():'–';
+          entry.querySelector('small').textContent=source+(c.became_owned_at && source!=='Wishlist fulfilled'?' · Ghost fulfilled':'');
+          entry.querySelector('b').textContent=c.card_name||'Untitled card';
+          entry.querySelector('div div').textContent=[c.set_name,c.card_number && '#'+c.card_number,c.variant?.replace(/_/g,' ')].filter(Boolean).join(' · ');
+          entry.querySelector('p').textContent=m?.note||'';
+          entry.querySelector('em').textContent=m?'Edit memory ↗':'＋ Add memory';
+          entry.onclick=()=>edit(c);
+          list.append(entry);
+        }
+        q('.ar-more').hidden=rows.length<=limit;
+      }
+      function edit(c){
+        if(!live())return close();
+        const host=document.createElement('div');
+        host.hidden=true;
+        dlg.append(host);
+        pbMemory(host,c,uid,{onSave:memory=>{
+          const idx=notes.findIndex(m=>m.collection_item_id===c.id);
+          if(idx<0)notes.push(memory);else notes[idx]=memory;
+          draw();
+          if(document.getElementById('cardMemory_'+c.id))_loadCardMemory(c);
+          for(const box of document.querySelectorAll('.pb-keepsake'))box.refreshMemory?.(memory);
+        },onClose:()=>host.remove()});
+      }
+      field.oninput=filter.onchange=()=>{limit=20;draw();};
+      q('.ar-more').onclick=()=>{limit+=20;draw();};
+      draw();
+      if(focusId){
+        const row=collectionItems.find(c=>c.user_id===uid && c.id===focusId && !c.is_ghost && !c.sold_offline);
+        if(row)edit(row);
+      }
+    }
+
+    async function pbMemory(host,row,uid,archive){
       if(!row || row.user_id!==uid || !uid || row.is_ghost)return;
       const box=document.createElement('div');
       box.className='pb-keepsake';
@@ -23999,7 +24114,8 @@ function _loadAdmin(){
         if(response.error)throw response.error;
         old=response.data;
       }catch(_){
-        if(live())box.textContent=dates.concat('Card memory unavailable').join(' • ');
+        if(live() && archive){host.closest('dialog').querySelector('[role=status]').textContent='Could not load that memory. Try again.';archive.onClose();}
+        else if(live())box.textContent=dates.concat('Card memory unavailable').join(' • ');
         return;
       }
       if(!live())return;
@@ -24011,6 +24127,9 @@ function _loadAdmin(){
         const edit=box.querySelector('button');
         edit.textContent=old?'Edit memory':'+ Add how you got it';
         edit.onclick=editor;
+        const link=document.createElement('button');
+        link.type='button';link.textContent='The Archivist ↗';link.onclick=()=>pbOpenArchive();
+        box.append(link);
       }
       function editor(){
         if(!live())return;
@@ -24029,7 +24148,7 @@ function _loadAdmin(){
         let saving=false;
         form.querySelector('button').onclick=()=>dialog.close();
         dialog.oncancel=e=>{if(saving)e.preventDefault();};
-        dialog.onclose=()=>dialog.remove();
+        dialog.onclose=()=>{dialog.remove();archive?.onClose();};
         dialog.onkeydown=e=>e.stopPropagation();
         dialog.showModal();
         form.onsubmit=async e=>{
@@ -24050,7 +24169,7 @@ function _loadAdmin(){
             dialog.close();
             if(!live())return;
             old={...payload,updated_at:data.updated_at};
-            show();
+            if(archive)archive.onSave(old);else show();
             pbCelebrate('Memory saved · '+row.card_name);
           }catch(_){
             msg.textContent='Save unconfirmed. Copy your note and reopen the card to check.';
@@ -24059,7 +24178,13 @@ function _loadAdmin(){
           }
         };
       }
-      show();
+      if(archive)editor();
+      else {
+        box.refreshMemory=m=>{
+          if(live() && m.user_id===uid && m.collection_item_id===row.id){old=m;show();}
+        };
+        show();
+      }
     }
 
     function pbEligibleStack(c,d,uid,binder,variant) {
