@@ -36321,14 +36321,11 @@ function _loadAdmin(){
     // (e.g. an instant cache-hit render), queue it and flush on script load —
     // re-resolving progEl from progSel so a later render still gets the button.
     var _pbMasteryQ = [];
-    // Set context stashed per mastery key so the lazy recap (Set Mastered
-    // flip-side) can compute without extra work on the hot render path.
-    // key -> { cardIds, setName, game, scopeKey }. scopeKey is the hunt
-    // scope_key (the set id) used to find this set's hunt for the helpers stat.
+    // The lazy recap needs the exact catalog slots, scoped to this collector.
     var _pbMasteryCtx = {};
     function _pbStashMasteryCtx(p) {
       if (p && p.key && Array.isArray(p.cardIds)) {
-        _pbMasteryCtx[p.key] = { cardIds: p.cardIds, setName: p.name || '', game: p.game || '', scopeKey: p.scopeKey || '' };
+        _pbMasteryCtx[p.key] = { uid:currentUser?.id, cardIds:p.cardIds, reverseIds:p.reverseIds || [] };
       }
     }
     function _fireMastery(p) {
@@ -36346,74 +36343,36 @@ function _loadAdmin(){
       });
     }
 
-    // Accepted-offer helper names for this set's hunt (if the owner ran one).
-    // Owner RLS on hunt_offers lets the hunt owner read their own offers.
-    async function _pbRecapHelpers(scopeKey) {
-      if (!scopeKey) return [];
-      try {
-        var map = await _ensureMyHuntScopes();
-        var h = map && map.get(scopeKey);
-        if (!h || !h.id) return [];
-        var res = await sb.from('hunt_offers')
-          .select('offerer_name')
-          .eq('hunt_id', h.id)
-          .eq('status', 'accepted');
-        if (res.error || !Array.isArray(res.data)) return [];
-        var names = [];
-        res.data.forEach(function (o) {
-          var n = String(o.offerer_name || '').trim();
-          if (n && names.indexOf(n) === -1) names.push(n);
-        });
-        return names;
-      } catch (_) { return []; }
-    }
-
-    // Lazy Set Mastered recap — pb-mastery calls this on first flip. Computes
-    // the journey stats from the in-memory set context (_pbMasteryCtx, stashed
-    // at completion) plus scoped queries. cb(null) when the context is not in
-    // memory (e.g. a cold re-open from the showcase after reload) so pb-mastery
-    // falls back to its cached snapshot.
+    window._pbMasteryUser = () => currentUser?.id || '';
+    // Only send the fields needed to render the public recap. Legacy imports
+    // have no import flag, so a creation timestamp only proves tracking.
     async function _pbComputeSetRecap(info, cb) {
-      function done(r) { try { cb(r); } catch (_) {} }
+      const uid=currentUser?.id, ctx=_pbMasteryCtx[info.key];
+      if(!uid || !ctx || ctx.uid!==uid || !ctx.cardIds.length)return cb(null);
+      const ids=new Set(ctx.cardIds), reverse=new Set(ctx.reverseIds);
+      const cards=collectionItems.filter(c=>c.user_id===uid && !c.sold_offline &&
+        !c.is_ghost && ids.has(c.api_card_id));
+      if(new Set(cards.map(c=>c.api_card_id)).size!==ids.size)return cb(null);
+      const notes=new Map();
       try {
-        var key = info && info.key;
-        var ctx = key && _pbMasteryCtx[key];
-        if (!ctx) return done(null);
-        var recap = { first: null, final: null, days: null, longest: null, helpers: [] };
-        if (Array.isArray(ctx.cardIds) && ctx.cardIds.length && typeof currentUser !== 'undefined' && currentUser) {
-          var rows = [];
-          var ids = ctx.cardIds.slice();
-          for (var i = 0; i < ids.length; i += 300) {       // chunk — a set can be 350+ ids
-            var res = await sb.from('collection_items')
-              .select('card_name, created_at, became_owned_at')
-              .eq('user_id', currentUser.id)
-              .eq('is_ghost', false)
-              .in('api_card_id', ids.slice(i, i + 300));
-            if (!res.error && Array.isArray(res.data)) rows = rows.concat(res.data);
-          }
-          var withCreated = rows.filter(function (r) { return r.created_at; });
-          if (withCreated.length) {
-            withCreated.sort(function (a, b) { return new Date(a.created_at) - new Date(b.created_at); });
-            var f = withCreated[0], l = withCreated[withCreated.length - 1];
-            recap.first = { name: f.card_name || '', at: f.created_at };
-            recap.final = { name: l.card_name || '', at: l.created_at };
-            recap.days  = Math.max(0, Math.round((new Date(l.created_at) - new Date(f.created_at)) / 86400000));
-          }
-          var best = null;
-          rows.forEach(function (r) {
-            if (r.became_owned_at && r.created_at) {
-              var d = (new Date(r.became_owned_at) - new Date(r.created_at)) / 86400000;
-              if (d >= 0 && (best === null || d > best.days)) best = { name: r.card_name || '', days: Math.round(d) };
-            }
-          });
-          recap.longest = best;
+        for(let i=0;i<cards.length;i+=100){
+          const {data,error}=await sb.from('card_memories')
+            .select('collection_item_id,source,acquired_date')
+            .eq('user_id',uid).in('collection_item_id',cards.slice(i,i+100).map(c=>c.id));
+          if(error || currentUser?.id!==uid)return cb(null);
+          for(const m of data)notes.set(m.collection_item_id,m);
         }
-        recap.helpers = await _pbRecapHelpers(ctx.scopeKey);
-        done(recap);
-      } catch (e) {
-        console.warn('[recap] compute failed:', e);
-        done(null);
-      }
+      } catch (_) {return cb(null);}
+      // An RH copy may satisfy both progress checks. Count that acquisition
+      // once, while preserving a separate regular copy when both are owned.
+      cb(cards.map(c=>{
+        const m=notes.get(c.id);
+        const rh=reverse.has(c.api_card_id) && c.variant==='reverse_holo';
+        return {slot:(rh?'rh:':'base:')+c.api_card_id,card_name:c.card_name,
+          created_at:c.created_at,became_owned_at:c.became_owned_at,
+          purchase_date:c.purchase_date,acquired_date:m?.acquired_date,
+          source:m?.source || (c.purchase_date?'bought':null),trackingOnly:true};
+      }));
     }
     window._pbComputeSetRecap = _pbComputeSetRecap;
 
@@ -36500,7 +36459,7 @@ function _loadAdmin(){
           name: window._setsDetailSetName || '',
           game: 'pokemon-en',
           baseOwned: ownedCount, baseTotal: cards.length,
-          rhOwned: rhOwned, rhTotal: rhCards.length,
+          rhOwned: rhOwned, rhTotal: rhCards.length, reverseIds: rhCards.map(c=>c.id),
           handle: (typeof currentUser !== 'undefined' && currentUser && currentUser.username) || '',
           cardIds: cards.map(function (c) { return c.id; }),
           scopeKey: window._setsDetailSetId || '',
