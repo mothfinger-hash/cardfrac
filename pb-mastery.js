@@ -3,8 +3,8 @@
  * Lazy-loaded by pb-app.js (_ensureMastery) the first time a set detail
  * opens, so it never touches initial load. Fully self-contained: injects
  * its own CSS, owns its overlay DOM, builds the flex card on a 2D <canvas>
- * (mirrors pb-app's _renderCollectionShareCanvas), and reuses the native
- * share -> preview-overlay fallback pattern. No pb-app internals are called.
+ * with a preview before native share or download. Recaps use owner-scoped
+ * collection data supplied by pb-app.
  *
  * Contract (the ONLY surface pb-app depends on):
  *   window.PBMastery.onSetProgress({ key, name, game, baseOwned, baseTotal,
@@ -15,46 +15,18 @@
  * Auto-fires once per set (localStorage seen-guard) and only on the add that
  * completes it (fromAdd). The Flex button is shown whenever a mastered set is
  * viewed, so pre-existing completions can still flex. No emoji — only the
- * project's geometric palette (◈ ◆ ✓). Theme-driven via CSS vars.
+ * project's geometric palette (◈ ◆ ✓).
  */
 (function () {
   "use strict";
   if (window.PBMastery) return; // idempotent against double-injection races
 
-  var SPRITES  = "/sprites/";
+
   var SEEN_KEY = "pb_mastered_celebrated"; // [key,...] already auto-celebrated
   var SHOW_KEY = "pb_showcase_sets";       // [{key,name,game,ts},...] pinned
   var MASCOT_KEY = "pb_mastery_mascot";    // "duffalo" | "moth"
   var RECAP_KEY  = "pb_set_recaps";        // { key: recapSnapshot } cached for cold opens
 
-  // Current overlay state (the overlay is rebuilt fresh per celebrate()).
-  var _curInfo = null, _curMascot = "duffalo", _flipped = false, _curRecap = null;
-
-  var LINES = {
-    duffalo: [
-      "Full set. Not one card short. Respect earned.",
-      "Every slot filled. That is how it is done.",
-      "No gaps, no excuses. That is a mastered set."
-    ],
-    moth: [
-      "Every last slot filled — hunted and framed. Art.",
-      "Complete. Each one placed with intention.",
-      "Start to finish, the whole set. Immaculate."
-    ]
-  };
-  function line(m) { var a = LINES[m] || LINES.duffalo; return a[Math.floor(Math.random() * a.length)]; }
-
-  // ---- tiny helpers -------------------------------------------------------
-  function cv(name, fb) {
-    try { var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; }
-    catch (_) { return fb; }
-  }
-  function rgba(hex, a) {
-    hex = String(hex || "").replace("#", "");
-    if (hex.length === 3) hex = hex.split("").map(function (c) { return c + c; }).join("");
-    var n = parseInt(hex || "54ebd0", 16);
-    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
-  }
   function readArr(key) { try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch (_) { return []; } }
   function writeArr(key, arr) { try { localStorage.setItem(key, JSON.stringify(arr)); } catch (_) {} }
   function readObj(key) { try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (_) { return {}; } }
@@ -70,10 +42,9 @@
     if (keys.length > 60) delete m[keys[0]]; // cap — cannot grow without bound
     writeObj(RECAP_KEY, m);
   }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function toast(msg) { if (typeof window.showToast === "function") { try { window.showToast(msg); return; } catch (_) {} } }
 
-  function mascot() { var m = localStorage.getItem(MASCOT_KEY); return (m === "moth" || m === "duffalo") ? m : "duffalo"; }
+  function mascot() { var m; try { m=localStorage.getItem(MASCOT_KEY); }catch(_){} return (m === "moth" || m === "duffalo") ? m : "duffalo"; }
   function setMascot(m) { try { localStorage.setItem(MASCOT_KEY, m); } catch (_) {} }
 
   function isMastered(p) {
@@ -81,209 +52,9 @@
            (!p.rhTotal || p.rhOwned >= p.rhTotal);
   }
 
-  // ---- CSS (injected once) ------------------------------------------------
-  function injectCss() {
-    if (document.getElementById("pbm-css")) return;
-    var s = document.createElement("style");
-    s.id = "pbm-css";
-    s.textContent = [
-      "#pbmOverlay{position:fixed;inset:0;z-index:100050;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;",
-      "overflow-y:auto;padding:max(24px,5vh) 18px 32px;background:radial-gradient(120% 70% at 50% -10%,rgba(10,38,48,.96),rgba(4,8,10,.97) 62%);",
-      "backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);animation:pbmFade .3s ease}",
-      "#pbmOverlay *{box-sizing:border-box}",
-      ".pbm-eyebrow{font-family:'Space Mono',monospace;font-size:.62rem;letter-spacing:.34em;color:var(--copper,#efa467);text-transform:uppercase;margin-top:6px}",
-      ".pbm-title{font-family:'Orbitron',monospace;font-weight:900;font-size:clamp(34px,11vw,58px);line-height:.9;margin:8px 0 2px;color:#eafffb;text-align:center;",
-      "letter-spacing:.02em;text-shadow:0 0 22px var(--accent,#54ebd0),0 3px 0 rgba(10,59,55,.6),0 6px 16px #000}",
-      ".pbm-setname{font-family:'Orbitron',monospace;font-weight:700;font-size:clamp(17px,5.2vw,24px);color:var(--accent,#54ebd0);text-align:center;margin:2px 0 14px}",
-      ".pbm-card{width:min(330px,88vw);border:1px solid var(--accent,#54ebd0);border-radius:16px;padding:16px 16px 12px;position:relative;overflow:hidden;",
-      "background:linear-gradient(160deg,rgba(14,52,59,.85),rgba(8,24,30,.9));box-shadow:0 20px 50px #000a,inset 0 0 0 1px rgba(84,235,208,.16);animation:pbmPop .5s cubic-bezier(.2,.9,.25,1.35)}",
-      ".pbm-card .pbm-hdr{font-family:'Orbitron',monospace;font-weight:700;font-size:.56rem;letter-spacing:.2em;color:var(--copper,#efa467);text-transform:uppercase;text-align:center}",
-      ".pbm-card .pbm-nm{font-family:'Orbitron',monospace;font-weight:800;font-size:1.15rem;color:#eafffb;text-align:center;margin:3px 0 1px;line-height:1.05}",
-      ".pbm-card .pbm-sub{font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.1em;color:var(--muted,#6f9b97);text-transform:uppercase;text-align:center;margin-bottom:12px}",
-      ".pbm-ring{width:130px;height:130px;margin:6px auto 14px;border-radius:50%;position:relative;display:grid;place-items:center;",
-      "background:conic-gradient(var(--accent,#54ebd0) 0 100%);padding:5px;box-shadow:0 0 22px rgba(84,235,208,.4);animation:pbmSpin 14s linear infinite}",
-      ".pbm-ring:before{content:'';position:absolute;inset:5px;border-radius:50%;background:#071a20}",
-      ".pbm-ring .chk{position:relative;font-size:58px;font-weight:700;color:var(--accent,#54ebd0);line-height:1;text-shadow:0 0 18px var(--accent,#54ebd0)}",
-      ".pbm-ring .lab{position:relative;font-family:'Space Mono',monospace;font-size:.5rem;letter-spacing:.22em;color:var(--muted,#6f9b97);margin-top:3px;text-transform:uppercase}",
-      ".pbm-rows{font-family:'Space Mono',monospace;font-size:.72rem;color:var(--text,#dcefe9)}",
-      ".pbm-row{display:flex;justify-content:space-between;padding:4px 2px;border-top:1px solid rgba(84,235,208,.12)}",
-      ".pbm-row b{color:var(--accent,#54ebd0);font-weight:700;font-variant-numeric:tabular-nums}",
-      ".pbm-row.tot b{color:var(--green,#49e39b)}",
-      ".pbm-foot{display:flex;justify-content:space-between;align-items:center;margin-top:9px;font-family:'Space Mono',monospace;font-size:.56rem;letter-spacing:.06em;color:var(--muted,#6f9b97)}",
-      ".pbm-foot .pb{font-family:'Orbitron',monospace;font-weight:900;color:var(--accent,#54ebd0);letter-spacing:.04em}",
-      ".pbm-mascotrow{display:flex;align-items:center;gap:10px;width:min(330px,88vw);margin:16px 0 4px}",
-      ".pbm-mascot{position:relative;flex:0 0 92px;width:92px;height:108px}",
-      ".pbm-mascot img{width:100%;height:100%;object-fit:contain;object-position:bottom;filter:drop-shadow(0 6px 8px #000b) drop-shadow(0 0 14px rgba(84,235,208,.22));animation:pbmPop .55s cubic-bezier(.2,.9,.25,1.35) .15s backwards}",
-      ".pbm-mascot:after{content:'';position:absolute;left:50%;bottom:2px;width:60px;height:11px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,rgba(84,235,208,.3),transparent);filter:blur(2px);z-index:-1}",
-      ".pbm-bubble{flex:1;background:rgba(6,24,28,.9);border:1px solid rgba(84,235,208,.3);border-radius:12px;padding:9px 11px;font-family:'Space Mono',monospace;font-size:.76rem;line-height:1.35;color:#d7efe9;animation:pbmFade .5s ease .35s backwards}",
-      ".pbm-bubble b{display:block;font-family:'Orbitron',monospace;font-weight:700;font-size:.52rem;letter-spacing:.16em;color:var(--copper,#efa467);text-transform:uppercase;margin-bottom:3px}",
-      ".pbm-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;width:min(330px,88vw);margin-top:16px}",
-      ".pbm-btn{flex:1 1 140px;border:0;cursor:pointer;font-family:'Space Mono',monospace;font-weight:700;font-size:.76rem;letter-spacing:.06em;padding:12px 14px;border-radius:11px;text-transform:uppercase}",
-      ".pbm-btn.pri{background:linear-gradient(#5affd8,#2bbfa7);color:#06231f;box-shadow:0 0 16px rgba(84,235,208,.3)}",
-      ".pbm-btn.sec{background:rgba(10,34,40,.9);color:var(--accent,#54ebd0);box-shadow:inset 0 0 0 1px rgba(84,235,208,.4)}",
-      ".pbm-mini{display:flex;gap:10px;justify-content:center;align-items:center;margin-top:14px}",
-      ".pbm-mini button{background:none;border:0;cursor:pointer;font-family:'Space Mono',monospace;font-size:.72rem;color:var(--muted,#6f9b97);padding:6px 8px}",
-      ".pbm-toggle{display:inline-flex;border:1px solid rgba(84,235,208,.28);border-radius:999px;padding:3px;gap:3px}",
-      ".pbm-toggle button{border:0;background:none;cursor:pointer;font-family:'Space Mono',monospace;font-weight:700;font-size:.68rem;color:#8fb6b2;padding:5px 12px;border-radius:999px;text-transform:uppercase}",
-      ".pbm-toggle button[aria-pressed=true]{color:#06231f;background:linear-gradient(#5affd8,#2bbfa7)}",
-      ".pbm-close{position:fixed;top:14px;right:16px;z-index:2;background:rgba(10,34,40,.85);border:1px solid rgba(84,235,208,.3);color:var(--accent,#54ebd0);width:38px;height:38px;border-radius:50%;cursor:pointer;font-size:18px;line-height:1}",
-      "#pbmFlexBtn{flex:0 0 auto;border:0;cursor:pointer;font-family:'Orbitron',monospace;font-weight:700;font-size:.58rem;letter-spacing:.1em;padding:8px 12px;border-radius:9px;text-transform:uppercase;",
-      "background:linear-gradient(#5affd8,#2bbfa7);color:#06231f;box-shadow:0 0 14px rgba(84,235,208,.3);white-space:nowrap}",
-      ".pbm-card{transition:transform .16s ease}",
-      ".pbm-row .rc-val{max-width:62%;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-      ".pbm-recap-cap{font-family:'Space Mono',monospace;font-size:.58rem;color:var(--muted,#6f9b97);text-align:center;margin-top:10px;font-style:italic;line-height:1.45}",
-      ".pbm-confetti{position:fixed;z-index:100051;pointer-events:none}",
-      ".pbm-confetti i{position:absolute;width:8px;height:8px;opacity:0;animation:pbmShard 1s ease-out forwards}",
-      "@keyframes pbmFade{from{opacity:0}to{opacity:1}}",
-      "@keyframes pbmPop{0%{opacity:0;transform:translateY(16px) scale(.9)}60%{opacity:1;transform:translateY(-3px) scale(1.03)}100%{opacity:1;transform:none}}",
-      "@keyframes pbmSpin{to{transform:rotate(360deg)}}",
-      "@keyframes pbmShard{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--r))}}",
-      "@media(prefers-reduced-motion:reduce){#pbmOverlay,.pbm-card,.pbm-mascot img,.pbm-bubble{animation:none!important}.pbm-ring{animation:none!important}.pbm-confetti{display:none!important}}"
-    ].join("");
-    document.head.appendChild(s);
-  }
-
-  // ---- reaction overlay (live DOM) ---------------------------------------
-  function closeOverlay() {
-    var o = document.getElementById("pbmOverlay"); if (o) o.remove();
-    var c = document.getElementById("pbmConfetti"); if (c) c.remove();
-  }
-
-  function cardInnerHtml(info, m) {
-    var rhRow = info.rhTotal > 0
-      ? '<div class="pbm-row"><span>Reverse Holo</span><b>' + info.rhOwned + " / " + info.rhTotal + "</b></div>"
-      : "";
-    var handle = info.handle ? "@" + esc(info.handle) : "pathbinder.gg";
-    return '' +
-      '<div class="pbm-hdr">◈ Set Mastered</div>' +
-      '<div class="pbm-nm">' + esc(info.name || "This set") + "</div>" +
-      '<div class="pbm-sub">' + esc(info.sub || gameLabel(info.game)) + "</div>" +
-      '<div class="pbm-ring"><span class="chk">✓</span></div>' +
-      '<div class="pbm-rows">' +
-        '<div class="pbm-row"><span>Base set</span><b>' + info.baseOwned + " / " + info.baseTotal + "</b></div>" +
-        rhRow +
-        '<div class="pbm-row tot"><span>Master set</span><b>Complete</b></div>' +
-      "</div>" +
-      '<div class="pbm-foot"><span>' + handle + '</span><span class="pb">PB</span></div>';
-  }
-
-  // Recap (flip-side) inner HTML. Reuses the card classes so it sits on the
-  // same styled face. recap may be null/partial — every field degrades to a
-  // dash so the layout stays stable while the real numbers load.
-  function recapInnerHtml(info, recap) {
-    var handle = info.handle ? "@" + esc(info.handle) : "pathbinder.gg";
-    function fmtDate(at) {
-      if (!at) return "";
-      try { var d = new Date(at); if (isNaN(d.getTime())) return ""; return d.toLocaleDateString(undefined, { year: "numeric", month: "short" }); }
-      catch (_) { return ""; }
-    }
-    function row(lab, val) {
-      return '<div class="pbm-row"><span>' + esc(lab) + '</span><b class="rc-val">' + esc(val) + "</b></div>";
-    }
-    var r = recap || {};
-    var firstVal = (r.first && r.first.name) ? (r.first.name + (fmtDate(r.first.at) ? "  ·  " + fmtDate(r.first.at) : "")) : "—";
-    var finalVal = (r.final && r.final.name) ? (r.final.name + (fmtDate(r.final.at) ? "  ·  " + fmtDate(r.final.at) : "")) : "—";
-    var daysVal  = (r.days != null) ? (r.days === 0 ? "Same day" : r.days + (r.days === 1 ? " day" : " days")) : "—";
-    var chaseVal = r.longest ? (r.longest.days + (r.longest.days === 1 ? " day" : " days") + (r.longest.name ? "  ·  " + r.longest.name : "")) : "—";
-    var helpers  = (r.helpers && r.helpers.length)
-      ? r.helpers.map(function (h) { return h.charAt(0) === "@" ? h : "@" + h; }).join(", ")
-      : "";
-    return '' +
-      '<div class="pbm-hdr">◈ Your Journey</div>' +
-      '<div class="pbm-nm">' + esc(info.name || "This set") + "</div>" +
-      '<div class="pbm-sub">Set recap</div>' +
-      '<div class="pbm-rows">' +
-        row("First card", firstVal) +
-        row("Completed", finalVal) +
-        row("Days to master", daysVal) +
-        row("Longest chase", chaseVal) +
-        (helpers ? row("Helped by", helpers) : "") +
-      "</div>" +
-      '<div class="pbm-recap-cap">The story of one finished set.</div>' +
-      '<div class="pbm-foot"><span>' + handle + '</span><span class="pb">PB</span></div>';
-  }
-
   function gameLabel(g) {
     var map = { "pokemon-en": "Pokémon", "pokemon-jp": "Pokémon · JP", mtg: "Magic", ygo: "Yu-Gi-Oh!", op: "One Piece" };
     return map[g] || "Trading cards";
-  }
-
-  function celebrate(info) {
-    if (!info) return;
-    injectCss();
-    closeOverlay();
-    var m = mascot();
-    // Reset flip state for this showing. Seed the recap from the snapshot cache
-    // so a cold re-open from the showcase can flip instantly; a live context
-    // (fresh completion this session) recomputes on first flip.
-    _curInfo = info; _curMascot = m; _flipped = false;
-    _curRecap = _loadCachedRecap(info.key) || null;
-
-    var ov = document.createElement("div");
-    ov.id = "pbmOverlay";
-    ov.innerHTML =
-      '<button class="pbm-close" aria-label="Close">×</button>' +
-      '<div class="pbm-eyebrow">◈ Achievement unlocked</div>' +
-      '<div class="pbm-title">SET<br>MASTERED</div>' +
-      '<div class="pbm-setname">' + esc(info.name || "") + "</div>" +
-      '<div class="pbm-card" id="pbmCard">' + cardInnerHtml(info, m) + "</div>" +
-      '<div class="pbm-mascotrow">' +
-        '<div class="pbm-mascot"><img id="pbmMascotImg" alt="PathBinder mascot" src="' + SPRITES + m + '-celebrate.webp"></div>' +
-        '<div class="pbm-bubble"><b id="pbmWho">' + (m === "moth" ? "Moth" : "Duffalo") + '</b><span id="pbmLine">' + esc(line(m)) + "</span></div>" +
-      "</div>" +
-      '<div class="pbm-actions">' +
-        '<button class="pbm-btn pri" id="pbmShare">Share flex</button>' +
-        '<button class="pbm-btn sec" id="pbmShow">Add to showcase</button>' +
-      "</div>" +
-      '<div class="pbm-mini">' +
-        '<button id="pbmFlip">◆ Your journey</button>' +
-        '<button id="pbmReplay">▶ Replay</button>' +
-        '<span class="pbm-toggle"><button data-m="duffalo" aria-pressed="' + (m === "duffalo") + '">Duffalo</button>' +
-        '<button data-m="moth" aria-pressed="' + (m === "moth") + '">Moth</button></span>' +
-      "</div>";
-    document.body.appendChild(ov);
-
-    ov.querySelector(".pbm-close").onclick = closeOverlay;
-    ov.onclick = function (e) { if (e.target === ov) closeOverlay(); };
-    ov.querySelector("#pbmShare").onclick = function () { shareFlex(info); };
-    ov.querySelector("#pbmShow").onclick = function (e) { addToShowcase(info, e.currentTarget); };
-    ov.querySelector("#pbmReplay").onclick = function () { confettiBurst(); var im = document.getElementById("pbmMascotImg"); if (im) { im.style.animation = "none"; void im.offsetWidth; im.style.animation = ""; } };
-    var _flipBtn = ov.querySelector("#pbmFlip"); if (_flipBtn) _flipBtn.onclick = toggleFlip;
-    ov.querySelectorAll(".pbm-toggle button").forEach(function (b) {
-      b.onclick = function () {
-        var nm = b.dataset.m; setMascot(nm);
-        ov.querySelectorAll(".pbm-toggle button").forEach(function (x) { x.setAttribute("aria-pressed", x === b); });
-        var im = document.getElementById("pbmMascotImg"); if (im) { im.src = SPRITES + nm + "-celebrate.webp"; im.style.animation = "none"; void im.offsetWidth; im.style.animation = ""; }
-        var who = document.getElementById("pbmWho"); if (who) who.textContent = nm === "moth" ? "Moth" : "Duffalo";
-        var ln = document.getElementById("pbmLine"); if (ln) ln.textContent = line(nm);
-      };
-    });
-
-    try { if (typeof window._pbHaptic === "function") window._pbHaptic(); } catch (_) {}
-    confettiBurst();
-    setTimeout(confettiBurst, 260); // second pop for a fuller moment
-    try { if (typeof window.logEvent === "function") window.logEvent("set_mastered_view", { game: info.game || "", base: info.baseTotal || 0 }); } catch (_) {}
-  }
-
-  function confettiBurst() {
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion:reduce)").matches) return;
-    var old = document.getElementById("pbmConfetti"); if (old) old.remove();
-    var c = document.createElement("div"); c.id = "pbmConfetti"; c.className = "pbm-confetti";
-    c.style.left = "50%"; c.style.top = "28%";
-    var cols = [cv("--accent", "#54ebd0"), cv("--copper", "#efa467"), "#5affd8", cv("--gold", "#f4d26a"), "#49e39b"];
-    for (var k = 0; k < 26; k++) {
-      var i = document.createElement("i");
-      var a = Math.PI * 2 * k / 26 + Math.random() * 0.4, dist = 70 + Math.random() * 150;
-      i.style.setProperty("--dx", (Math.cos(a) * dist).toFixed(0) + "px");
-      i.style.setProperty("--dy", (Math.sin(a) * dist - 20).toFixed(0) + "px");
-      i.style.setProperty("--r", (Math.random() * 540 - 270) + "deg");
-      i.style.background = cols[k % cols.length];
-      if (k % 3 === 0) i.style.borderRadius = "50%";
-      i.style.animationDelay = (Math.random() * 0.12).toFixed(2) + "s";
-      c.appendChild(i);
-    }
-    document.body.appendChild(c);
-    setTimeout(function () { if (c.parentNode) c.remove(); }, 1400);
   }
 
   function addToShowcase(info, btn) {
@@ -296,286 +67,305 @@
     toast("Added to your showcase");
   }
 
-  // ---- flip to the recap (journey) face ----------------------------------
-  // A rotateY swap rather than a true two-face flip — the card is auto-height,
-  // so swapping innerHTML at the edge-on midpoint reads as a flip without the
-  // equal-height absolute-face layout a 3D flip would force.
-  function toggleFlip() {
-    var card = document.getElementById("pbmCard");
-    var btn = document.getElementById("pbmFlip");
-    if (!card) return;
-    _flipped = !_flipped;
-    if (btn) btn.textContent = _flipped ? "◆ Front" : "◆ Your journey";
-    card.style.transform = "rotateY(90deg)";
-    setTimeout(function () {
-      if (_flipped) {
-        card.innerHTML = recapInnerHtml(_curInfo, _curRecap); // dashes if not loaded yet
-        if (!_curRecap) _loadRecapInto(card);
-      } else {
-        card.innerHTML = cardInnerHtml(_curInfo, _curMascot);
-      }
-      card.style.transform = "rotateY(0deg)";
-    }, 160);
+  // Set journey model. Never return note text, locations, prices or helper IDs.
+  function setJourney(rows, completed) {
+    const slots=new Map(), counts={pulled:0,traded:0,bought:0,gift:0,unknown:0};
+    let longest=null, tracked=null;
+    const day=value=> {
+      const d=String(value||'').slice(0,10);
+      if(!/^\d{4}-\d\d-\d\d$/.test(d)||!Number.isFinite(Date.parse(d)))return null;
+      return new Date(d).toISOString().slice(0,10)===d?d:null;
+    };
+    for(const r of rows){
+      if(r.is_ghost||r.sold_offline||!r.slot)continue;
+      const start=day(r.created_at),won=day(r.became_owned_at);
+      if(start && (!tracked||start<tracked))tracked=start;
+      const at=day(r.acquired_date)||day(r.purchase_date)||won||(!r.imported&&!r.trackingOnly&&!r.became_owned_at?start:null);
+      if(at && completed && at>completed)continue;
+      const prev=slots.get(r.slot);
+      if(prev && (!at||prev.at && prev.at<=at))continue;
+      slots.set(r.slot,{name:r.card_name,at,source:r.source==='marketplace'?'bought':r.source,
+        chase:won && start && won>=start&&!r.imported?(Date.parse(won)-Date.parse(start))/86400000:null});
+    }
+    const cards=[...slots.values()].sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+    for(const r of cards){
+      counts[Object.hasOwn(counts,r.source)?r.source:'unknown']++;
+      if(r.chase!=null&&(!longest||r.chase>longest.days))longest={name:r.name,days:r.chase};
+    }
+    const known=cards.length>0&&cards.every(c=>c.at);
+    const end=i=>known&&cards.filter(c=>c.at===cards.at(i).at).length===1?{name:cards.at(i).name,at:cards.at(i).at}:null;
+    return {tracked,completed:known?cards.at(-1).at:null,first:end(0),final:end(-1),longest,counts,days:known?(Date.parse(cards.at(-1).at)-Date.parse(cards[0].at))/86400000:null};
+  }
+  function injectCss() {
+    if(document.getElementById('pbm-css'))return;
+    const css=document.createElement('style');
+    css.id='pbm-css';
+    css.textContent=`
+      #pbmFlexBtn{flex:0 0 auto;border:0;cursor:pointer;font:bold 11px monospace;padding:12px;border-radius:9px;text-transform:uppercase;background:linear-gradient(#5affd8,#2bbfa7);color:#06231f}
+      #pbmOverlay{margin:auto;box-sizing:border-box;width:min(96vw,450px);max-height:95dvh;overscroll-behavior:contain;overflow:auto;background:#06111b;color:#eafafa;padding:12px;border:1px solid #205453;border-radius:18px;font:14px system-ui}
+      #pbmOverlay::backdrop{background:#020912ed;backdrop-filter:blur(7px)}
+      #pbmOverlay .pbm-row{display:flex;align-items:center;gap:7px;margin-top:9px;justify-content:space-between}
+      #pbmOverlay :is(button,select,a){box-sizing:border-box;flex:1;min-width:0;min-height:44px;padding:6px;border-radius:9px;font:600 14px system-ui;letter-spacing:normal;color:#eafafa;background:#0b202c;border:1px solid #265057;text-transform:none;cursor:pointer;text-align:center}
+      #pbmOverlay :is(button,select,a):focus-visible{outline:2px solid #ffbc84}
+      #pbmOverlay :disabled{opacity:.65;cursor:default}
+      #pbmOverlay #pbmCard{display:block;width:100%;padding:0;border:none;background:none;min-height:0}
+      #pbmOverlay .pbm-row select{font:600 14px system-ui;padding:4px}
+      #pbmOverlay canvas{display:block;width:100%;border-radius:4.5%}
+      #pbmOverlay .pbm-top{margin:0 0 6px;color:#66f8d9;font:bold 13px monospace}
+      #pbmOverlay .pbm-top button{flex:0 0 44px;font-size:20px}
+      #pbmOverlay #pbmShare,#pbmOverlay a{background:#54e7cd;color:#03221e}
+      #pbmOverlay a{line-height:30px;text-decoration:none}
+      #pbmOverlay [hidden]{display:none!important}
+      #pbmOverlay p{font-size:13px;color:#bad1da;line-height:1.4;margin:10px 0}
+    `;
+    document.head.appendChild(css);
   }
 
-  // Pull the recap from pb-app's lazy hook (or the snapshot cache), then fill
-  // the already-flipped back face. No-ops cleanly if the user flipped back or
-  // celebrated a different set before it resolves.
-  function _loadRecapInto(card) {
-    var want = _curInfo;
-    function apply(recap) {
-      if (_curInfo !== want || !recap) return;
-      _curRecap = recap;
-      _cacheRecap(want.key, recap);
-      if (_flipped && card && document.body.contains(card)) card.innerHTML = recapInnerHtml(want, recap);
+  // The card itself is the export surface. Its state belongs to one dialog.
+  async function celebrate(info){
+    if(!info)return;
+    injectCss();
+    const previous=document.getElementById('pbmOverlay');
+    if(previous){previous.close();previous.remove();}
+    const uid=window._pbMasteryUser?.()||'';
+    const key=uid && info.key ? JSON.stringify([uid,info.key]) : null;
+    const dlg=document.createElement('dialog');
+    dlg.id='pbmOverlay';
+    dlg.setAttribute('aria-label','Set mastered');
+    dlg.innerHTML=`<div class="pbm-row pbm-top">◈ PATHBINDER <button aria-label="Close" id="pbmClose">×</button></div>
+      <button id="pbmCard" aria-label="Flip achievement card"><canvas width="1080" height="1350"></canvas></button>
+      <div id="pbmMain">
+        <div class="pbm-row"><button id="pbmFlip">View recap</button><button id="pbmShare">Share card ↗</button></div>
+        <div class="pbm-row"><select aria-label="Card finish" id="pbmFinish"><option>Aurora foil</option><option>Copper foil</option></select>
+        <select aria-label="Lead companion" id="pbmLead"><option value="duffalo">Duffalo</option><option value="moth">Moth</option></select></div>
+        <div class="pbm-row"><button id="pbmShow">Add to showcase</button><button id="pbmReplay">↺ Replay</button></div>
+      </div>
+      <div id="pbmExport" hidden><p>Only the card above will be shared. Your notes, prices and other collectors’ names stay private.</p>
+        <div class="pbm-row"><button id="pbmBack">Back</button><a download>Save PNG</a><button id="pbmSend" hidden>Share…</button></div>
+      </div><div role="status"></div>`;
+    const $=s=>dlg.querySelector(s),card=$('#pbmCard'),canvas=$('canvas'),g=canvas.getContext('2d');
+    const active=()=>dlg.open && uid===(window._pbMasteryUser?.()||'');
+    let back=false,copper=false,turning=false,frame,imgs=[],ready=false,journey=_loadCachedRecap(key),loading=true;
+    const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+    const base=Number(info.baseTotal),rh=Number(info.rhTotal)||0,total=base+rh;
+    const title=info.name||'Master set',game=gameLabel(info.game);
+    const date=d=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+    const sources=['pulled','traded','bought','gift','unknown'];
+    const mint='#68f8db',gold='#ffb276',white='#f2fcf9',gray='#a7bfcb',ink='#07131e';
+    const handle=info.handle?'@'+String(info.handle).replace(/^@/,''):'Collector';
+    const show=$('#pbmShow');
+    if(readArr(SHOW_KEY).some(s=>s.key===info.key)){
+      show.textContent='✓ In showcase';show.disabled=true;
     }
-    if (typeof window._pbComputeSetRecap !== "function") {
-      apply(_loadCachedRecap(want && want.key));
-      return;
+    show.onclick=()=>addToShowcase(info,show);
+    $('#pbmClose').onclick=()=>dlg.close();
+    dlg.onkeydown=e=>e.stopPropagation();
+    dlg.onclose=()=>{cancelAnimationFrame(frame);dlg.remove();};
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    $('#pbmLead').value=mascot();
+    const status=$('[role=status]');
+    const lead=()=>$('#pbmLead').value==='moth';
+    const pinned=()=>!$('#pbmExport').hidden;
+    const muted=()=>reduce.matches||window._pbReactionsMuted?.();
+    function box(x,y,w,h,r,fill,stroke,l=1){
+      g.beginPath();g.roundRect(x,y,w,h,r);
+      if(fill){g.fillStyle=fill;g.fill()}if(stroke){g.lineWidth=l;g.strokeStyle=stroke;g.stroke()}
     }
-    try {
-      window._pbComputeSetRecap(want, function (recap) {
-        apply(recap || _loadCachedRecap(want && want.key));
+    function label(str,x,y,size,color=white,weight=700,align='center',mono=false,max=328){
+      g.fillStyle=color;g.font=weight+' '+size+'px '+(mono?'monospace':'system-ui, sans-serif');g.textAlign=align;g.textBaseline='middle';g.fillText(str,x,y,max)
+    }
+    function poly(pts,color,stroke,width=1){
+      g.beginPath();pts.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=color;g.fill();
+      if(stroke){g.strokeStyle=stroke;g.lineWidth=width;g.stroke()}
+    }
+    function grad(stops,x=0,y=0,X=0,Y=500){
+     const f=g.createLinearGradient(x,y,X,Y);stops.forEach((v,i)=>f.addColorStop(i/(stops.length-1),v));return f
+    }
+    function badge(accent,p){
+     g.save();g.translate(200,161-12*(1-p));g.scale(.72+.28*p,.72+.28*p);
+     for(const sign of [-1,1]){
+     g.save();g.scale(sign,1);
+     for(let k=0;k<3;k++){
+     const y=-24+k*14;poly([[34,y+6],[82-k*10,y-6],[72-k*10,y+7],[34,y+15]],k===1?white:accent,ink,2);
+     }g.restore()}
+     for(const [radius,fill] of [[51,white],[48,accent],[44,ink],[39,accent],[37,'#0e2932']]){
+     poly(Array.from({length:8},(_,i)=>[radius*Math.cos((i+.5)*Math.PI/4),radius*Math.sin((i+.5)*Math.PI/4)]),fill)}
+     g.shadowColor=accent;g.shadowBlur=12;
+     poly([[3,-28],[-19,4],[-3,4],[-11,29],[20,-6],[4,-6],[14,-28]],grad([white,accent],0,-20,0,22));g.restore()
+    }
+    function cover(img,x,y,w,h){
+     if(!img)return;
+     const scale=Math.max(w/img.width,h/img.height);
+     g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.drawImage(img,x+(w-img.width*scale)/2,y+(h-img.height*scale)/2,img.width*scale,img.height*scale);g.restore()
+    }
+    function sprite(img,x,y,size){
+     if(!img)return;
+     const scale=size/Math.max(img.width,img.height);g.drawImage(img,x-img.width*scale/2,y-img.height*scale,img.width*scale,img.height*scale)
+    }
+    function paint(t=1){
+     const a=copper?gold:mint,b=copper?mint:gold;
+     g.setTransform(2.7,0,0,2.7,0,0);g.clearRect(0,0,400,500);
+     const foil=grad([a,white,'#346577',b,'#274954',a],0,0,400,500);
+     box(0,0,400,500,19,foil);box(3,3,394,494,17,ink);
+     g.save();g.beginPath();g.roundRect(8,8,384,484,13);g.clip();
+     cover(imgs[0],8,8,384,back?150:300);
+     box(8,8,384,back?154:305,0,grad(back?['#05101aab',ink]:['#041422e8','#03141c33','#02111b11',ink],0,0,0,back?153:306));
+     label('◈ PATHBINDER',24,30,12,a,800,'left',true);
+     label(game.toUpperCase(),376,30,11,white,700,'right',true,175);
+     if(!back){
+      label('SET MASTERED',200,73,37,white,950);
+      box(131,90,138,20,6,'#05101be6');
+      label('✦   '+(copper?'COPPER':'AURORA')+'  FOIL   ✦',200,100,10,a,800,'center',true);
+      badge(a,Math.min(1,t*3));
+      const jump=t<.7?Math.abs(Math.sin(t/.7*Math.PI*2))*(1-t/.7)*31:0;
+      sprite(imgs[lead()?2:1],80,274-jump,123);sprite(imgs[lead()?1:2],320,274-jump*.8,128);
+      for(let i=0;i<42;i++){
+       const x=200+Math.cos(i*2.399)*(42+i*4)*t,y=159+Math.sin(i*2.399)*(30+i*2)*t+25*t*t;
+       if(y<110||y>245||Math.hypot(x-200,y-157)<49)continue;
+       g.globalAlpha=.9-.5*t;box(x,y,i%3+1,i%3+2,0,[a,b,white][i%3]);g.globalAlpha=1;
+      }
+      const words=title.split(/\s+/);
+      let split=1;
+      for(let i=2;i<words.length;i++){
+       const width=j=>Math.max(words.slice(0,j).join(' ').length,words.slice(j).join(' ').length);
+       if(width(i)<width(split))split=i;
+      }
+      const two=title.length>11 && words.length>1;
+      box(110,222,180,60,12,'#041222bd');
+      label(two?words.slice(0,split).join(' '):title,200,two?239:252,22,white,850,'center',false,168);
+      if(two)label(words.slice(split).join(' '),200,264,21,b,800,'center',false,168);
+      label(total+' / '+total,200,321,35,a,850);label('ALL SLOTS FILLED',200,348,11,gray,700,'center',true);
+      const bars=rh?[[26,'Base set',base,165],[209,'Reverse holo',rh,165]]:[[26,'Base set',base,348]];
+      for(const [x,name,num,w] of bars){
+       label(name,x,383,13,white,600,'left');label(num+'/'+num,x+w,383,12,a,800,'right',true);
+       for(let i=0;i<12;i++)box(x+i*w/12,400,w/12-2,6,1,a);
+      }
+     }else{
+      label('Your set story',24,73,29,white,850,'left');
+      label(title,25,104,14,a,800,'left',false,265);
+      sprite(imgs[lead()?3:4],336,112,73);
+      if(!journey){
+       label(loading?'Loading history…':'History unavailable',200,194,22,a);
+       label('Open this set in Sets to refresh your recap.',200,235,14,gray);
+       sprite(imgs[4],200,390,98);
+      }else if(journey.days==null && !journey.longest &&
+          !sources.some(k=>k!=='unknown' && journey.counts[k])){
+       label(journey.tracked?'Tracked since':'Set complete',200,174,14,gray);
+       label(journey.tracked?date(journey.tracked):title,200,209,26,a);
+       label(total+' slots filled',200,249,16,white);
+       label('Acquisition history is incomplete.',200,284,14,gray);
+       label('Add memories in The Archivist to fill in the story.',200,307,13,gray);
+       sprite(imgs[lead()?4:3],200,412,87);
+      }else{
+       const r=journey;
+       label(r.days!=null?r.days+(r.days===1?' day':' days')+' to complete':
+         r.tracked?'Tracked since '+date(r.tracked):'Collection history',25,142,19,b,800,'left');
+       [[r.first,'FIRST CARD'],[r.final,'FINAL CARD'],[r.longest,'LONGEST GHOST HUNT']].forEach(([entry,k],i)=>{
+        const y=181+54*i;
+        box(25,y,6,6,1,a);label(k,42,y+3,10,gray,700,'left',true);
+        label(entry?.name||'—',42,y+23,16,white,700,'left',false,205);
+        if(entry)label(i===2?entry.days+(entry.days===1?' day':' days'):date(entry.at),374,y+23,13,a,700,'right',true,119);
+       });
+       label('HOW YOU GOT THEM',25,348,11,gray,700,'left',true);
+       const keys=sources.filter(k=>r.counts[k]>0);
+       const count=Object.values(r.counts).reduce((sum,n)=>sum+n,0);
+       let x=25;
+       keys.forEach((k,i)=>{
+        const n=r.counts[k],w=n/count*350,color=[a,b,'#a2c6ee','#ececce',gray][i],col=25+i*350/keys.length;
+        box(x,365,Math.max(.5,w-2),8,1,color);x+=w;
+        label(n,col,393,16,color,800,'left');label(({pulled:'Pulled',traded:'Traded',bought:'Bought',gift:'Gifted',unknown:'Unknown'})[k],col,411,12,white,500,'left');
+       });
+      }
+     }
+     box(24,433,352,1,0,'#2a464e');
+     label(handle,25,455,14,white,750,'left',false,163);
+     const earned=journey?.completed;
+     label(earned?'Earned '+date(earned):journey?.tracked?'Tracked since '+date(journey.tracked):'Set complete',375,455,12,white,600,'right',false,181);
+     label('PATHBINDER.GG',25,476,10,a,700,'left',true);label(back?'SET RECAP':'SET MASTERED',375,476,10,gray,700,'right',true);
+     if(t<1){const x=-180+760*t;box(8,8,384,484,0,grad(['#ffffff00','#ffffff32','#ffffff00'],x-80,0,x+80,60))}
+     g.restore();box(8,8,384,484,13,null,foil,.8);
+    }
+    function render(){
+      cancelAnimationFrame(frame);frame=null;
+      if(!active())return;
+      paint();
+      $('#pbmFlip').textContent=back?'↻ View front':'↻ View recap';
+      $('#pbmShare').textContent=back?'Share recap ↗':'Share card ↗';
+      $('#pbmShare').disabled=!ready || (back && (!journey||loading));
+      card.setAttribute('aria-label',(back?'Recap for ':'Set mastered · ')+title+'. '+total+' slots. Flip card.');
+      status.textContent=back&&loading?'Loading history…':'';
+    }
+    function replay(){
+      back=false;render();
+      if(muted())return;
+      const start=performance.now();
+      function draw(now){
+        if(!active())return;
+        const t=Math.max(0,Math.min(1,(now-start)/1550));
+        paint(t);
+        if(t<1)frame=requestAnimationFrame(draw);else frame=null;
+      }
+      frame=requestAnimationFrame(draw);
+    }
+    $('#pbmReplay').onclick=replay;
+    $('#pbmFinish').onchange=e=>{copper=!!e.target.selectedIndex;render();};
+    $('#pbmLead').onchange=e=>{setMascot(e.target.value);render();};
+    card.onclick=$('#pbmFlip').onclick=async()=>{
+      if(turning||pinned())return;
+      turning=true;
+      const rotate=(from,to)=>card.animate([from,to].map(n=>({transform:'perspective(850px) rotateY('+n+'deg)'})),145).finished;
+      try {
+        if(!muted() && card.animate)await rotate(0,90);
+        if(!active()||pinned())return;
+        back=!back;render();
+        if(!muted() && card.animate)await rotate(-90,0);
+      }finally{turning=false;}
+    };
+    $('#pbmBack').onclick=()=>{
+      $('#pbmExport').hidden=true;$('#pbmMain').hidden=false;
+      render();$('#pbmShare').focus();
+    };
+    $('#pbmShare').onclick=()=>{
+      if(!active()||turning||!ready)return;
+      render();
+      const link=$('a'),send=$('#pbmSend');
+      link.download='pathbinder-'+(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,56))+(back?'-recap':'-mastered')+'.png';
+      link.href=canvas.toDataURL('image/png');
+      $('#pbmExport').hidden=false;$('#pbmMain').hidden=true;send.hidden=true;
+      $('#pbmBack').focus();
+      if(navigator.canShare && navigator.share)canvas.toBlob(blob=>{
+        if(!blob||!active()||!pinned())return;
+        const files=[new File([blob],link.download,{type:'image/png'})];
+        if(!navigator.canShare({files}))return;
+        send.hidden=false;
+        send.onclick=async()=>{
+          try { await navigator.share({files}); }
+          catch(e){ if(e.name!=='AbortError')status.textContent='Use Save PNG to download the card.'; }
+        };
       });
-    } catch (_) {
-      apply(_loadCachedRecap(want && want.key));
-    }
-  }
-
-  // ---- flex card on canvas (share) ---------------------------------------
-  function renderCard(info, cb) {
-    var W = 1080, H = 1350;
-    var canvas = document.createElement("canvas");
-    canvas.width = W; canvas.height = H;
-    var ctx = canvas.getContext("2d");
-
-    var accent = cv("--accent", "#54ebd0"), copper = cv("--copper", "#efa467");
-    var text = cv("--text", "#dcefe9"), muted = cv("--muted", "#6f9b97");
-    var surf = cv("--surface", "#0a2027"), bgCol = cv("--bg", "#040f15"), green = cv("--green", "#49e39b");
-
-    var bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, surf); bg.addColorStop(1, bgCol);
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = rgba(accent, 0.5); ctx.lineWidth = 4; ctx.strokeRect(42, 42, W - 84, H - 84);
-
-    // header
-    ctx.textAlign = "center";
-    ctx.fillStyle = copper; ctx.font = "700 32px 'Orbitron', monospace";
-    ctx.fillText("◈  SET MASTERED  ◈", W / 2, 132);
-
-    // set name — auto-fit to one line; wrap only if still too wide at min size.
-    ctx.fillStyle = text;
-    var name = String(info.name || "This set").toUpperCase();
-    var size = 92;
-    ctx.font = "800 " + size + "px 'Orbitron', monospace";
-    while (size > 46 && ctx.measureText(name).width > W - 170) { size -= 6; ctx.font = "800 " + size + "px 'Orbitron', monospace"; }
-    wrapText(ctx, name, W / 2, 238, W - 170, size + 12);
-
-    ctx.fillStyle = muted; ctx.font = "400 30px 'Space Mono', monospace";
-    ctx.fillText(gameLabel(info.game).toUpperCase(), W / 2, 306);
-
-    // mastered ring — centered and clean. The mascot is drawn lower-left so
-    // the check mark is never covered (the v1 bug this rework fixes).
-    var cx = W / 2, cy = 470, r = 112;
-    ctx.save();
-    ctx.shadowColor = rgba(accent, 0.55); ctx.shadowBlur = 30;
-    ctx.strokeStyle = accent; ctx.lineWidth = 13;
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
-    ctx.strokeStyle = accent; ctx.lineWidth = 18; ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(cx - 48, cy + 2); ctx.lineTo(cx - 12, cy + 40); ctx.lineTo(cx + 54, cy - 42); ctx.stroke();
-    ctx.lineCap = "butt";
-    ctx.textAlign = "center"; ctx.fillStyle = copper; ctx.font = "700 24px 'Orbitron', monospace";
-    ctx.fillText("MASTERED", cx, cy + r + 48);
-
-    // counts block
-    var rows = [["BASE SET", info.baseOwned + " / " + info.baseTotal, text]];
-    if (info.rhTotal > 0) rows.push(["REVERSE HOLO", info.rhOwned + " / " + info.rhTotal, accent]);
-    rows.push(["MASTER SET", "COMPLETE", green]);
-    var ry = 702;
-    rows.forEach(function (rw) {
-      ctx.textAlign = "left"; ctx.fillStyle = muted; ctx.font = "400 30px 'Space Mono', monospace";
-      ctx.fillText(rw[0], 150, ry);
-      ctx.textAlign = "right"; ctx.fillStyle = rw[2]; ctx.font = "700 36px 'Orbitron', monospace";
-      ctx.fillText(rw[1], W - 150, ry);
-      ctx.strokeStyle = rgba(muted, 0.25); ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(150, ry + 22); ctx.lineTo(W - 150, ry + 22); ctx.stroke();
-      ry += 76;
-    });
-
-    // signature band (right): handle + PB mark. Footer centered.
-    ctx.textAlign = "right";
-    ctx.fillStyle = text; ctx.font = "400 34px 'Space Mono', monospace";
-    ctx.fillText(info.handle ? "@" + info.handle : "Mastered on PathBinder", W - 150, H - 236);
-    ctx.fillStyle = accent; ctx.font = "900 78px 'Orbitron', monospace";
-    ctx.fillText("PB", W - 150, H - 150);
-    ctx.textAlign = "center"; ctx.fillStyle = muted; ctx.font = "400 28px 'Space Mono', monospace";
-    ctx.fillText("Track yours free at pathbinder.gg", W / 2, H - 78);
-
-    // mascot sprite — bottom-left, clear of the ring and the signature.
-    var m = mascot();
-    var img = new Image();
-    img.onload = function () {
-      var dh = 332, dw = dh * ((img.naturalWidth / img.naturalHeight) || 1);
-      ctx.save(); ctx.shadowColor = rgba(accent, 0.28); ctx.shadowBlur = 22;
-      ctx.drawImage(img, 96, H - 104 - dh, dw, dh);
-      ctx.restore();
-      cb(canvas);
+      window.logEvent?.('set_mastered_share',{game:info.game,face:back?'recap':'front'});
     };
-    img.onerror = function () { cb(canvas); };
-    img.src = SPRITES + m + "-celebrate.webp";
-  }
-
-  // Flip-side (recap) share image. Mirrors renderCard's frame / header /
-  // signature; swaps the ring + counts for the journey rows. recap is the
-  // snapshot object (same shape recapInnerHtml renders).
-  function renderCardBack(info, recap, cb) {
-    var W = 1080, H = 1350;
-    var canvas = document.createElement("canvas");
-    canvas.width = W; canvas.height = H;
-    var ctx = canvas.getContext("2d");
-
-    var accent = cv("--accent", "#54ebd0"), copper = cv("--copper", "#efa467");
-    var text = cv("--text", "#dcefe9"), muted = cv("--muted", "#6f9b97");
-    var surf = cv("--surface", "#0a2027"), bgCol = cv("--bg", "#040f15");
-
-    var bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, surf); bg.addColorStop(1, bgCol);
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = rgba(accent, 0.5); ctx.lineWidth = 4; ctx.strokeRect(42, 42, W - 84, H - 84);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = copper; ctx.font = "700 32px 'Orbitron', monospace";
-    ctx.fillText("◈  YOUR JOURNEY  ◈", W / 2, 132);
-
-    ctx.fillStyle = text;
-    var name = String(info.name || "This set").toUpperCase();
-    var size = 92;
-    ctx.font = "800 " + size + "px 'Orbitron', monospace";
-    while (size > 46 && ctx.measureText(name).width > W - 170) { size -= 6; ctx.font = "800 " + size + "px 'Orbitron', monospace"; }
-    wrapText(ctx, name, W / 2, 238, W - 170, size + 12);
-
-    ctx.fillStyle = muted; ctx.font = "400 30px 'Space Mono', monospace";
-    ctx.fillText("SET RECAP", W / 2, 306);
-
-    var r = recap || {};
-    function fmtDate(at) { if (!at) return ""; try { var d = new Date(at); if (isNaN(d.getTime())) return ""; return d.toLocaleDateString(undefined, { year: "numeric", month: "short" }); } catch (_) { return ""; } }
-    function clip(s, max) { s = String(s == null ? "" : s); return s.length > max ? s.slice(0, max - 1) + "…" : s; }
-    var firstVal = (r.first && r.first.name) ? clip(r.first.name, 22) : "—";
-    var firstSub = (r.first && fmtDate(r.first.at)) ? fmtDate(r.first.at) : "";
-    var finalVal = (r.final && r.final.name) ? clip(r.final.name, 22) : "—";
-    var finalSub = (r.final && fmtDate(r.final.at)) ? fmtDate(r.final.at) : "";
-    var daysVal  = (r.days != null) ? (r.days === 0 ? "Same day" : r.days + (r.days === 1 ? " day" : " days")) : "—";
-    var chaseVal = r.longest ? (r.longest.days + (r.longest.days === 1 ? " day" : " days")) : "—";
-    var helpers  = (r.helpers && r.helpers.length)
-      ? clip(r.helpers.map(function (h) { return h.charAt(0) === "@" ? h : "@" + h; }).join(", "), 28) : "—";
-
-    var rows = [
-      ["FIRST CARD", firstVal, firstSub],
-      ["COMPLETED", finalVal, finalSub],
-      ["DAYS TO MASTER", daysVal, ""],
-      ["LONGEST CHASE", chaseVal, ""],
-      ["HELPED BY", helpers, ""]
-    ];
-    var ry = 452;
-    rows.forEach(function (rw) {
-      ctx.textAlign = "left"; ctx.fillStyle = muted; ctx.font = "400 28px 'Space Mono', monospace";
-      ctx.fillText(rw[0], 150, ry);
-      ctx.textAlign = "right"; ctx.fillStyle = accent; ctx.font = "700 34px 'Orbitron', monospace";
-      ctx.fillText(rw[1], W - 150, ry);
-      if (rw[2]) { ctx.textAlign = "right"; ctx.fillStyle = muted; ctx.font = "400 22px 'Space Mono', monospace"; ctx.fillText(rw[2], W - 150, ry + 30); }
-      ctx.strokeStyle = rgba(muted, 0.25); ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(150, ry + 50); ctx.lineTo(W - 150, ry + 50); ctx.stroke();
-      ry += 104;
-    });
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = text; ctx.font = "400 34px 'Space Mono', monospace";
-    ctx.fillText(info.handle ? "@" + info.handle : "Mastered on PathBinder", W - 150, H - 236);
-    ctx.fillStyle = accent; ctx.font = "900 78px 'Orbitron', monospace";
-    ctx.fillText("PB", W - 150, H - 150);
-    ctx.textAlign = "center"; ctx.fillStyle = muted; ctx.font = "400 28px 'Space Mono', monospace";
-    ctx.fillText("Track yours free at pathbinder.gg", W / 2, H - 78);
-
-    var m = mascot();
-    var img = new Image();
-    img.onload = function () {
-      var dh = 300, dw = dh * ((img.naturalWidth / img.naturalHeight) || 1);
-      ctx.save(); ctx.shadowColor = rgba(accent, 0.28); ctx.shadowBlur = 22;
-      ctx.drawImage(img, 96, H - 104 - dh, dw, dh);
-      ctx.restore();
-      cb(canvas);
-    };
-    img.onerror = function () { cb(canvas); };
-    img.src = SPRITES + m + "-celebrate.webp";
-  }
-
-  function wrapText(ctx, str, x, y, maxW, lh) {
-    var words = str.split(" "), line = "", lines = [];
-    for (var i = 0; i < words.length; i++) {
-      var test = line ? line + " " + words[i] : words[i];
-      if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = words[i]; }
-      else line = test;
-    }
-    if (line) lines.push(line);
-    var startY = y - (lines.length - 1) * lh / 2;
-    lines.forEach(function (ln, i) { ctx.fillText(ln, x, startY + i * lh); });
-  }
-
-  async function shareFlex(info) {
-    toast("Building your flex card…");
-    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (_) {}
-    // Share whichever face is showing — the celebration card, or the recap
-    // if the user flipped to their journey.
-    if (_flipped && _curRecap) {
-      renderCardBack(info, _curRecap, function (canvas) { shareOrPreview(canvas, info); });
-    } else {
-      renderCard(info, function (canvas) { shareOrPreview(canvas, info); });
-    }
-    try { if (typeof window.logEvent === "function") window.logEvent("set_mastered_share", { game: info.game || "", face: (_flipped && _curRecap) ? "recap" : "front" }); } catch (_) {}
-  }
-
-  async function shareOrPreview(canvas, info) {
-    var fname = "pathbinder-" + String(info.name || "set").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-mastered.png";
-    var shareText = "I mastered " + (info.name || "a full set") + " on PathBinder — track yours free at pathbinder.gg";
-    try {
-      var blob = await new Promise(function (res) { canvas.toBlob(res, "image/png"); });
-      if (blob && navigator.canShare) {
-        var file = new File([blob], fname, { type: "image/png" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: "Set Mastered — PathBinder", text: shareText });
-          return;
-        }
+    render();
+    try { if(!muted())window._pbHaptic?.(); } catch (_) {}
+    window._pbComputeSetRecap?.(info,rows=>{
+      if(!active())return;
+      if(rows?.length){
+        journey=setJourney(rows);
+        _cacheRecap(key,journey);
       }
-    } catch (_) { /* cancelled / unsupported -> preview */ }
-    previewOverlay(canvas.toDataURL("image/png"), fname);
+      loading=false;
+      if(!pinned() && !frame)render();
+    });
+    if(!window._pbComputeSetRecap)loading=false;
+    try{window.logEvent?.('set_mastered_view',{game:info.game,base});}catch(_){}
+    imgs=await Promise.all(['neo-tokyo','sprites/moth-celebrate','sprites/duffalo-celebrate','sprites/moth-inspect','sprites/duffalo-inspect'].map(async name=>{
+      const img=new Image();img.src='/'+name+'.webp';
+      try{await img.decode();return img;}catch(_){return null;}
+    }));
+    ready=true;
+    if(active()&&!pinned()){if(back)render();else replay();}
   }
-
-  function previewOverlay(dataUrl, fname) {
-    var old = document.getElementById("pbmPreview"); if (old) old.remove();
-    var ov = document.createElement("div");
-    ov.id = "pbmPreview";
-    ov.style.cssText = "position:fixed;inset:0;z-index:100060;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px";
-    ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
-    var img = document.createElement("img");
-    img.src = dataUrl; img.alt = "Set Mastered card";
-    img.style.cssText = "max-width:min(400px,84vw);max-height:66vh;border:1px solid var(--accent,#54ebd0);border-radius:10px";
-    var hint = document.createElement("div");
-    hint.style.cssText = "color:var(--muted,#6f9b97);font-family:'Space Mono',monospace;font-size:.78rem;text-align:center;max-width:400px";
-    hint.textContent = "Press and hold to save, or tap Download — then post it anywhere.";
-    var row = document.createElement("div"); row.style.cssText = "display:flex;gap:12px";
-    var dl = document.createElement("a");
-    dl.href = dataUrl; dl.download = fname; dl.textContent = "Download";
-    dl.style.cssText = "padding:11px 24px;background:var(--accent,#54ebd0);color:#06231f;text-decoration:none;font-family:'Space Mono',monospace;font-weight:700;font-size:.8rem;border-radius:6px";
-    var cl = document.createElement("button");
-    cl.textContent = "Close";
-    cl.style.cssText = "padding:11px 24px;background:transparent;border:1px solid var(--border,#1c4a4e);color:var(--muted,#6f9b97);font-family:'Space Mono',monospace;font-size:.8rem;border-radius:6px;cursor:pointer";
-    cl.onclick = function () { ov.remove(); };
-    row.appendChild(dl); row.appendChild(cl);
-    ov.appendChild(img); ov.appendChild(hint); ov.appendChild(row);
-    document.body.appendChild(ov);
-  }
-
   // ---- progress hook (pb-app calls this from _setsDetailRenderProgress) ---
   function onSetProgress(p) {
     if (!p || !p.progEl) return;
