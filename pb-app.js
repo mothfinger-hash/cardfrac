@@ -6090,21 +6090,27 @@ function _loadAdmin(){
     let _salesLogRows = [];
     let _salesLogInflight = null;
 
-    async function _fetchSalesLog(fromIso, toIso) {
-      if (!currentUser) return [];
-      let q = sb.from('shop_sales')
-        .select('*')
-        .eq('user_id', currentUser.id)
-        .order('sold_at', { ascending: false })
-        .limit(2000);
-      if (fromIso) q = q.gte('sold_at', fromIso);
-      if (toIso)   q = q.lte('sold_at', toIso);
-      const r = await q;
-      if (r.error) {
-        console.warn('[sales-log] fetch error:', r.error.message);
-        return [];
+    async function salesPages(table, owner, timestamp, fromIso, toIso) {
+      const viewer = currentUser?.id;
+      if (!viewer) return [];
+      const rows = [];
+      const size = 500;
+      for (;;) {
+        if (viewer !== currentUser?.id) return [];
+        let q = sb.from(table).select('*').eq(owner,viewer);
+        if (table === 'orders') q = q.in('status',['paid','shipped','completed']);
+        if (fromIso) q = q.gte(timestamp,fromIso);
+        if (toIso) q = q.lt(timestamp,toIso);
+        const {data,error} = await q.order(timestamp,{ascending:false}).order('id')
+          .range(rows.length,rows.length + size - 1);
+        if (error || !data) throw error || new Error('Sales data missing');
+        rows.push(...data);
+        if (data.length < size) return rows;
       }
-      return r.data || [];
+    }
+
+    function _fetchSalesLog(fromIso, toIso) {
+      return salesPages('shop_sales','user_id','sold_at',fromIso,toIso);
     }
 
     // ── Unified Sales tab (renderSales) ────────────────────────────
@@ -6183,8 +6189,25 @@ function _loadAdmin(){
     }
 
     let salesRequest = 0;
+    function salesNextDay(day) {
+      if (!day) return null;
+      const d = new Date(day + 'T00:00:00');
+      d.setDate(d.getDate()+1);
+      return d.toISOString();
+    }
+
+    function salesLocalTime(value) {
+      if (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) return value || '';
+      const d = new Date(value);
+      if (!Number.isFinite(+d)) return '';
+      return new Date(+d - d.getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ');
+    }
+
     async function renderSales(forceRefresh) {
       const request = ++salesRequest;
+      _salesCachedRows = [];
+      const csv = document.getElementById('salesExport');
+      if (csv) csv.disabled = true;
       const viewer = currentUser?.id;
       const wrap = document.getElementById('salesContent');
       if (!wrap) return;
@@ -6198,7 +6221,7 @@ function _loadAdmin(){
       const fromStr  = document.getElementById('salesFrom')?.value || '';
       const toStr    = document.getElementById('salesTo')?.value   || '';
       const fromIso  = fromStr ? new Date(fromStr + 'T00:00:00').toISOString() : null;
-      const toIso    = toStr   ? new Date(toStr   + 'T23:59:59').toISOString() : null;
+      const toIso    = salesNextDay(toStr);
       const isVendor      = typeof tierAtLeast === 'function' && tierAtLeast('vendor');
       const isEnthusiast  = typeof tierAtLeast === 'function' && tierAtLeast('enthusiast');
 
@@ -6210,17 +6233,25 @@ function _loadAdmin(){
       const wantOffline     = (src === 'all' || src === 'in-store')    && isEnthusiast;
       const wantMarketplace = (src === 'all' || src === 'marketplace') && isEnthusiast;
 
-      const [shopSalesRows, orderRows] = await Promise.all([
-        wantShopSales   ? _fetchSalesLog(fromIso, toIso) : Promise.resolve([]),
-        wantMarketplace ? _fetchMarketplaceSales(fromIso, toIso) : Promise.resolve([]),
-      ]);
+      wrap.textContent = 'Loading sales…';
+      let shopSalesRows, orderRows;
+      try {
+        [shopSalesRows, orderRows] = await Promise.all([
+          wantShopSales ? _fetchSalesLog(fromIso, toIso) : [],
+          wantMarketplace ? _fetchMarketplaceSales(fromIso, toIso) : [],
+        ]);
+      } catch (error) {
+        if (request !== salesRequest || viewer !== currentUser?.id) return;
+        wrap.innerHTML = 'Could not load all sales. <button type="button" onclick="renderSales()">Retry</button>';
+        return;
+      }
       if (request !== salesRequest || viewer !== currentUser?.id) return;
       // Offline sales live on collection_items (sold_offline=true) — already
       // loaded into the local collectionItems array. Filter in memory.
       const offlineRows = wantOffline
         ? (collectionItems || []).filter(function(c) {
             if (!c.sold_offline || !c.offline_sale_date) return false;
-            const d = c.offline_sale_date;
+            const d = salesLocalTime(c.offline_sale_date).slice(0,10);
             if (fromStr && d < fromStr) return false;
             if (toStr   && d > toStr)   return false;
             return true;
@@ -6256,15 +6287,20 @@ function _loadAdmin(){
       const byListing = new Map(listings.map(l => [String(l.id), l]));
       orderRows.forEach(function(o) {
         const listing = byListing.get(String(o.listing_id));
+        // Stripe stores the order charge separately from the seller's payout.
+        const amount = o.amount ?? o.total_amount;
+        const gross = amount == null ? null : Number(amount);
+        const qty = Number(o.quantity) || 1;
         rows.push({
-          date:           o.shipped_at || o.completed_at || o.created_at,
+          date:           o.created_at,
           source:         'marketplace',
-          name:           o.listing_name || o.item_name || listing?.name || 'Unknown card',
+          name:           o.listing_name || o.item_name || o.card_name || listing?.name || 'Unknown card',
           set_name:       o.listing_set || listing?.set_name || '',
           variant:        o.listing_variant || listing?.variant || 'normal',
-          qty:            o.quantity || 1,
-          unit_price:     Number(o.unit_price || o.seller_payout || 0),
-          total:          Number(o.seller_payout || o.total_amount || 0),
+          qty,
+          unit_price:     o.unit_price != null ? Number(o.unit_price) : gross == null ? null : gross / qty,
+          total:          gross,
+          payout:         o.seller_payout == null ? null : Number(o.seller_payout),
           payment_method: 'card',
           notes:          o.notes || '',
           _raw:           o,
@@ -6291,28 +6327,26 @@ function _loadAdmin(){
 
       // Sort newest first
       rows.sort(function(a, b) {
-        return String(b.date || '').localeCompare(String(a.date || ''));
+        return salesLocalTime(b.date).localeCompare(salesLocalTime(a.date));
       });
       _salesCachedRows = rows;
+      if (csv) csv.disabled = !rows.length;
 
       // Summary
-      let totalRev = 0, totalQty = 0;
-      const byMethod = { card: 0, cash: 0, trade: 0, other: 0 };
-      const bySource = { 'in-store': 0, marketplace: 0 };
-      rows.forEach(function(r) {
-        totalRev += r.total;
-        totalQty += r.qty;
-        const m = r.payment_method || 'other';
-        byMethod[m] = (byMethod[m] || 0) + r.total;
-        bySource[r.source] = (bySource[r.source] || 0) + r.total;
-      });
+      const totalQty = rows.reduce((sum,r) => sum + Number(r.qty),0);
+      const market = rows.filter(r => r.source === 'marketplace');
+      const dollars = value => Number.isFinite(value) ? '$'+value.toFixed(2) : '—';
+      // Missing historical values must not look like zero-dollar sales.
+      const sum = (items,key) => items.every(r => Number.isFinite(r[key]))
+        ? dollars(items.reduce((total,r) => total+r[key],0)) : '—';
       const summary = ''
         + '<div class="sales-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px">'
         +   _invSummaryTile('Sales',       String(rows.length),         'var(--text)')
         +   _invSummaryTile('Units',       String(totalQty),            'var(--accent)')
-        +   _invSummaryTile('Revenue',     '$' + totalRev.toFixed(2),   'var(--green)')
-        +   _invSummaryTile('In-Store',    '$' + bySource['in-store'].toFixed(2),    'var(--muted)')
-        +   _invSummaryTile('Marketplace', '$' + bySource['marketplace'].toFixed(2), 'var(--muted)')
+        +   _invSummaryTile('Gross sales', sum(rows,'total'),   'var(--green)')
+        +   _invSummaryTile('In-store', sum(rows.filter(r=>r.source==='in-store'),'total'),    'var(--muted)')
+        +   _invSummaryTile('Marketplace sales', sum(market,'total'), 'var(--muted)')
+        +   _invSummaryTile('Marketplace payouts', sum(market,'payout'), 'var(--muted)')
         + '</div>';
 
       if (rows.length === 0) {
@@ -6341,8 +6375,9 @@ function _loadAdmin(){
           +   '<td class="pb-txn-name" style="padding:8px 12px;color:var(--text)">' + _escHtml(r.name) + variant + '</td>'
           +   '<td class="pb-txn-set" style="padding:8px 12px;color:var(--muted)">' + _escHtml(r.set_name) + '</td>'
           +   '<td class="pb-txn-qty" style="padding:8px 12px;text-align:right;color:var(--text)"><span class="pb-txn-label">Qty</span>' + r.qty + '</td>'
-          +   '<td class="pb-txn-unit" style="padding:8px 12px;text-align:right;color:var(--muted)"><span class="pb-txn-label">Unit price</span>$' + r.unit_price.toFixed(2) + '</td>'
-          +   '<td class="pb-txn-total" style="padding:8px 12px;text-align:right;color:var(--green);font-weight:700"><span class="pb-txn-label">Total</span>$' + r.total.toFixed(2) + '</td>'
+          +   '<td class="pb-txn-unit" style="padding:8px 12px;text-align:right;color:var(--muted)"><span class="pb-txn-label">Unit price</span>' + dollars(r.unit_price) + '</td>'
+          +   '<td class="pb-txn-total" style="padding:8px 12px;text-align:right;color:var(--green);font-weight:700"><span class="pb-txn-label">Total</span>' + dollars(r.total)
+          + (r.source === 'marketplace' ? '<small style="display:block;color:var(--muted)">Payout ' + dollars(r.payout) + '</small>' : '') + '</td>'
           +   '<td class="pb-txn-pay" style="padding:8px 12px;color:var(--muted);font-size:.65rem;letter-spacing:.06em"><span class="pb-txn-label">Payment</span>' + _escHtml(String(r.payment_method||'—').toUpperCase()) + '</td>'
           + '</tr>';
       }).join('');
@@ -6368,29 +6403,15 @@ function _loadAdmin(){
     // source. Pulls completed/shipped/paid seller orders in the date
     // range. Mirrors what the old renderSalesArchive did but isolated
     // so renderSales can call it cleanly.
-    async function _fetchMarketplaceSales(fromIso, toIso) {
-      if (!currentUser) return [];
-      let q = sb.from('orders')
-        .select('*')
-        .eq('seller_id', currentUser.id)
-        .in('status', ['paid','shipped','completed'])
-        .order('created_at', { ascending: false })
-        .limit(2000);
-      if (fromIso) q = q.gte('created_at', fromIso);
-      if (toIso)   q = q.lte('created_at', toIso);
-      const r = await q;
-      if (r.error) {
-        console.warn('[sales] marketplace fetch error:', r.error.message);
-        return [];
-      }
-      return r.data || [];
+    function _fetchMarketplaceSales(fromIso, toIso) {
+      return salesPages('orders','seller_id','created_at',fromIso,toIso);
     }
 
     // Unified CSV export — dumps whatever is in _salesCachedRows.
     function exportSalesCsv() {
       const rows = _salesCachedRows || [];
       if (!rows.length) { if (typeof showToast === 'function') showToast('No sales to export'); return; }
-      const header = ['sold_at','source','card_name','set_name','variant','qty','unit_price','total','payment_method','notes'];
+      const header = ['sold_at','source','card_name','set_name','variant','qty','unit_price','total','payment_method','notes','seller_payout'];
       const esc = function(v) {
         if (v == null) return '';
         const s = String(v).replace(/"/g, '""');
@@ -6399,16 +6420,17 @@ function _loadAdmin(){
       const lines = [header.map(esc).join(',')];
       rows.forEach(function(r) {
         lines.push([
-          (String(r.date||'')).slice(0,19).replace('T',' '),
+          salesLocalTime(r.date),
           r.source,
           r.name,
           r.set_name,
           r.variant || 'normal',
           r.qty,
-          r.unit_price.toFixed(2),
-          r.total.toFixed(2),
+          r.unit_price?.toFixed(2),
+          r.total?.toFixed(2),
           r.payment_method,
           r.notes,
+          r.payout?.toFixed(2),
         ].map(esc).join(','));
       });
       const csv  = lines.join('\n');
@@ -6453,13 +6475,20 @@ function _loadAdmin(){
       const fromStr = document.getElementById('slFrom')?.value || '';
       const toStr   = document.getElementById('slTo')?.value   || '';
       const fromIso = fromStr ? new Date(fromStr + 'T00:00:00').toISOString() : null;
-      const toIso   = toStr   ? new Date(toStr   + 'T23:59:59').toISOString() : null;
+      const toIso   = salesNextDay(toStr);
 
       if (forceRefresh || _salesLogRows.length === 0 || _salesLogInflight === null) {
         wrap.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted);font-size:.78rem">Loading sales…</div>';
         _salesLogInflight = _fetchSalesLog(fromIso, toIso);
-        _salesLogRows = await _salesLogInflight;
-        _salesLogInflight = null;
+        try {
+          _salesLogRows = await _salesLogInflight;
+        } catch (error) {
+          _salesLogRows = [];
+          wrap.textContent = 'Could not load sales. Please try again.';
+          return;
+        } finally {
+          _salesLogInflight = null;
+        }
       }
       const rows = _salesLogRows;
 
@@ -9756,25 +9785,36 @@ function _loadAdmin(){
       </div>`;
     }
 
+    function pbHistoryDay(days) {
+      return new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+    }
+
+    function pbHistoryBaseline(card, snapshots, day) {
+      const snap = snapshots?.get(card.id);
+      const onDay = row => String(row.date).slice(0,10) === day;
+      const log = Array.isArray(card.price_history_log) ? card.price_history_log : [];
+      const row = snap && onDay(snap) ? snap : log.find(onDay);
+      const price = Number(row?.value);
+      return Number.isFinite(price) && price > 0 ? price : null;
+    }
+
     async function _loadPriceHistorySnapshot(period) {
       period = period || _moversPeriod || 7;
       if (!currentUser) return null;
-      if (_priceHistorySnapshots[period])        return _priceHistorySnapshots[period];
+      const viewer = currentUser.id;
+      if (_priceHistorySnapshots[period]) return _priceHistorySnapshots[period];
       if (_priceHistoryLoading[period])          return null;
       _priceHistoryLoading[period] = true;
       try {
-        // Window is the user-selected period plus 1 day of buffer so
-        // edge-of-day timestamps don't drop the oldest entry. For 24h
-        // mode we look back 2 days; for 7d mode we look back 8 days.
-        const windowDays = period + 1;
-        const cutoff = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000)
-          .toISOString().slice(0, 10);
+        // Prices are recorded daily. Compare the same UTC calendar day across sources.
+        const cutoff = pbHistoryDay(period);
         const { data, error } = await sb.from('price_history')
           .select('collection_item_id, recorded_value, recorded_at')
           .eq('user_id', currentUser.id)
           .gte('recorded_at', cutoff)
+          .lt('recorded_at', pbHistoryDay(period-1))
           .order('recorded_at', { ascending: true });
-        if (error || !data) { _priceHistoryLoading[period] = false; return null; }
+        if (error || !data) throw error || new Error('Missing history');
         const map = new Map();
         // First entry per item_id wins (ascending order = oldest first).
         for (const row of data) {
@@ -9785,12 +9825,19 @@ function _loadAdmin(){
             });
           }
         }
+        _priceHistoryLoading[period] = false;
+        if (currentUser?.id !== viewer) return null;
+        map.viewer = viewer;
+        map.day = cutoff;
         _priceHistorySnapshots[period] = map;
-        _priceHistoryLoading[period]   = false;
         return map;
       } catch(_) {
         _priceHistoryLoading[period] = false;
-        return null;
+        if (currentUser?.id !== viewer) return null;
+        // Briefly cache failures to avoid a render/retry loop.
+        return _priceHistorySnapshots[period] = Object.assign(new Map(), {
+          viewer, day:pbHistoryDay(period), retryAfter:Date.now()+60000
+        });
       }
     }
 
@@ -9802,9 +9849,13 @@ function _loadAdmin(){
       // per-user price_history table. Cache keyed by period so the
       // 24h/7d toggle switches without re-fetching.
       const _activePeriod = _moversPeriod || 7;
+      const cached = _priceHistorySnapshots[_activePeriod];
+      if (cached && (cached.day !== pbHistoryDay(_activePeriod) || cached.viewer !== currentUser?.id || cached.retryAfter <= Date.now())) {
+        delete _priceHistorySnapshots[_activePeriod];
+      }
       if (!_priceHistorySnapshots[_activePeriod] && !_priceHistoryLoading[_activePeriod] && currentUser) {
         _loadPriceHistorySnapshot(_activePeriod).then(snap => {
-          if (snap && snap.size) renderDashboard();
+          if (snap) renderDashboard();
         });
       }
       // Re-load the global movers for the currently-selected period+sort+
@@ -9823,6 +9874,8 @@ function _loadAdmin(){
       const snap = _priceHistorySnapshots[_activePeriod] || null;
       const _periodLabel = (_activePeriod === 1) ? '24h' : (_activePeriod + 'd');
       const movers = [];
+      const day = pbHistoryDay(_activePeriod);
+      let compared = 0;
 
       for (const c of cards) {
         // Honor the Singles/Sealed toggle for personal scope too — read
@@ -9834,41 +9887,14 @@ function _loadAdmin(){
         const currentVal = c.current_value || 0;
         if (!currentVal) continue;
 
-        let oldVal = null;
-        let periodLabel = _periodLabel;
-
-        // 1. Authoritative source: Supabase price_history table.
-        if (snap && snap.has(c.id)) {
-          const h = snap.get(c.id);
-          if (h.value && Math.abs(h.value - currentVal) > 0.005) {
-            oldVal = h.value;
-          }
-        }
-        // 2. Legacy in-memory log (kept for backwards-compat).
-        if (!oldVal) {
-          const history = c.price_history_log || [];
-          if (history.length) {
-            const cutoffMs = Date.now() - _activePeriod * 24 * 60 * 60 * 1000;
-            const cutoffStr = new Date(cutoffMs).toISOString().slice(0, 10);
-            const oldEntry = [...history].filter(h => h.date >= cutoffStr).shift();
-            if (oldEntry && oldEntry.value && oldEntry.value !== currentVal) {
-              oldVal = oldEntry.value;
-            }
-          }
-        }
-        // 3. Last resort — vs cost basis.
-        if (!oldVal && c.purchase_price && c.purchase_price !== currentVal) {
-          oldVal = c.purchase_price;
-          periodLabel = 'vs cost';
-        }
-
+        const oldVal = pbHistoryBaseline(c,snap,day);
         if (!oldVal) continue;
+        compared++;
+        const periodLabel = _periodLabel;
         const delta    = currentVal - oldVal;
         const deltaPct = (delta / oldVal) * 100;
         if (Math.abs(deltaPct) < 0.1) continue; // skip <0.1% noise
-        // Sanity ceiling on the period move (NOT vs-cost, where a big long-run
-        // gain is real) — a >500% short-period move is a data artifact.
-        if (periodLabel !== 'vs cost' && Math.abs(deltaPct) > 500) continue;
+        if (Math.abs(deltaPct) > 500) continue;
         movers.push({ ...c, delta, deltaPct, oldVal, currentVal, periodLabel });
       }
 
@@ -9895,7 +9921,7 @@ function _loadAdmin(){
         }
         return `<div class="dash-chart-section" style="margin-bottom:16px">
           ${yourHeader}
-          <div style="font-size:.72rem;color:var(--muted);padding:8px 0">No price movement yet — refreshing daily.</div>
+          <div style="font-size:.72rem;color:var(--muted);padding:8px 0">${compared ? 'No price movement at this threshold.' : 'No comparison prices available for this period.'}</div>
         </div>`;
       }
 
@@ -9953,30 +9979,24 @@ function _loadAdmin(){
       // ── Owned-card price spikes ──────────────────────────────────────────
       // Flag cards the user OWNS whose market price jumped notably over the
       // active movers period. Reuses the same price-history snapshot the
-      // movers panel loads (buildMovers triggers it), and falls back to cost
-      // basis when there is no snapshot for the card yet.
+      // movers panel loads. Purchase cost is a different comparison.
+      const spikeDay = pbHistoryDay(_moversPeriod || 7);
       const SPIKE_PCT = 15;       // minimum % move to raise a spike alert
       const SPIKE_MIN_VALUE = 5;  // ignore penny-commons whose % is noise
       const _spikePeriod = _moversPeriod || 7;
-      const _spikeSnap = _priceHistorySnapshots[_spikePeriod] || null;
+      const snapshot = _priceHistorySnapshots[_spikePeriod];
+      const _spikeSnap = snapshot?.viewer === currentUser?.id ? snapshot : null;
       const _spikePeriodLabel = (_spikePeriod === 1) ? '24h' : (_spikePeriod + 'd');
       const _spikes = [];
       for (const c of collectionItems) {
-        if (c.is_ghost) continue;                       // owned cards only
+        if (c.is_ghost || c.sold_offline) continue;     // owned cards only
         const cur = Number(c.current_value) || 0;
         if (cur < SPIKE_MIN_VALUE) continue;
-        let oldVal = null, plabel = _spikePeriodLabel;
-        if (_spikeSnap && _spikeSnap.has(c.id)) {
-          const h = _spikeSnap.get(c.id);
-          if (h && h.value && Math.abs(h.value - cur) > 0.005) oldVal = h.value;
-        }
-        if (!oldVal && c.purchase_price && c.purchase_price !== cur) { oldVal = c.purchase_price; plabel = 'vs cost'; }
+        const plabel = _spikePeriodLabel;
+        const oldVal = pbHistoryBaseline(c,_spikeSnap,spikeDay);
         if (!oldVal) continue;
         const pct = ((cur - oldVal) / oldVal) * 100;
-        // Sanity ceiling on the short-period spike (NOT the vs-cost path, where
-        // a big long-run gain is real): a >500% move over 24h/Nd is a data
-        // artifact (source divergence / collided link), not a real spike.
-        if (plabel !== 'vs cost' && pct > 500) continue;
+        if (pct > 500) continue;
         if (pct >= SPIKE_PCT) _spikes.push({ card: c, pct: pct, cur: cur, plabel: plabel });
       }
       _spikes.sort((a, b) => b.pct - a.pct);
@@ -20379,6 +20399,10 @@ function _loadAdmin(){
 
     function binderCardMatches(card, query) {
       if (!card) return false;
+      if (query.includes('/')) {
+        const spec = pbEnFraction(query);
+        if (spec) return pbBinderFraction(card,spec);
+      }
       const text = [card.card_name, card.set_name, card.card_number].join(' ').toLowerCase();
       return query.toLowerCase().replace(/#/g,'').trim().split(/\s+/).every(word => text.includes(word));
     }
@@ -20512,6 +20536,9 @@ function _loadAdmin(){
         if (search) input.oninput = () => {
           matches = [];
           const query = input.value.trim();
+          if (query.includes('/') && pbEnFraction(query)) {
+            pbLoadBinderSizes(() => { if (box.open && input.isConnected) input.oninput(); });
+          }
           for (let i=0; i<count; i++) {
             const cards = model.layout ? model.layout[i] : model.items.slice(i*size,(i+1)*size);
             if (!query || cards?.some(c => binderCardMatches(c,query))) matches.push(i);
@@ -20636,7 +20663,9 @@ function _loadAdmin(){
         const q = (document.getElementById('binderListSearch')?.value || '').toLowerCase().trim();
         if (q) {
           _isSearching = true;
-          activeItems = activeItems.filter(c =>
+          const fraction = q.includes('/') && pbEnFraction(q);
+          if (fraction) pbLoadBinderSizes(renderBinder);
+          activeItems = activeItems.filter(c => fraction ? pbBinderFraction(c,fraction) :
             (c.card_name || '').toLowerCase().includes(q) ||
             (c.set_name  || '').toLowerCase().includes(q) ||
             String(c.card_number || '').toLowerCase().includes(q) ||
@@ -25695,12 +25724,36 @@ function _loadAdmin(){
       }
     }
 
-    // Add Card only. A printed fraction identifies a number AND a set size.
+    // Manual searches only. A printed fraction identifies a number AND a set size.
     // The scanner deliberately keeps its broader number-only candidate pool.
     function pbEnFraction(query) {
       const match=query.trim().match(/^(?:(.+?)\s+)?#?\s*(\d+)\s*\/\s*(\d+)$/);
       if(!match)return null;
       return {..._pbDetectCardNumber(match[2]+'/'+match[3]),name:(match[1]||'').trim().toLowerCase()};
+    }
+
+    // The binder keeps individual copies, including Ghosts. Only load set metadata,
+    // never send a collector's inventory to the catalog or deduplicate their rows.
+    let pbBinderSet;
+    function pbLoadBinderSizes(refresh) {
+      if (pbBinderSet) return;
+      pbPrintedSets().then(index => {
+        pbBinderSet ||= pbPrintedResolver(index);
+        refresh();
+      }, () => showToast('Set sizes unavailable. Try searching by name.'));
+    }
+
+    function pbBinderFraction(card,spec) {
+      const number = _pbDetectCardNumber(String(card.card_number || ''));
+      if (!number || number.num !== spec.num ||
+          !String(card.card_name || '').toLowerCase().includes(spec.name)) return false;
+      if (number.total) return number.total === spec.total;
+      if (!pbBinderSet || (card.game_type || 'pokemon') !== 'pokemon' ||
+          (card.language || 'EN').toUpperCase() !== 'EN') return false;
+      const id = String(card.api_card_id || '');
+      const code = id.replace(/^en-/i,'').replace(/-[^-]+$/,'');
+      const set = pbBinderSet({id,set_code:card.set_code || code,set_name:card.set_name});
+      return String(set?.printed_total) === spec.total;
     }
 
     let pbPrintedIndex;
@@ -25716,7 +25769,7 @@ function _loadAdmin(){
       return pbPrintedIndex;
     }
 
-    function pbMatchFraction(rows,spec,{sets,aliases}) {
+    function pbPrintedResolver({sets,aliases}) {
       const norm=s=>String(s||'').trim().toLowerCase();
       const byId=new Map(sets.map(s=>[norm(s.id),s]));
       const byName=new Map(), byAlias=new Map();
@@ -25727,16 +25780,24 @@ function _loadAdmin(){
       }
       for(const s of sets)add(byName,norm(s.name),s);
       for(const a of aliases)add(byAlias,norm(a.pd_code),byId.get(norm(a.ptcg_code)));
-      const found=new Map();
-      for(const row of rows){
-        const n=_pbDetectCardNumber(row.card_number);
-        if(!n || n.num!==spec.num || (spec.name && !norm(row.name).includes(spec.name)))continue;
+      return row => {
         const code=norm(row.set_code), names=byName.get(norm(row.set_name));
         const codes=byAlias.get(code);
         // Short PokeData codes can refer to multiple sets. Prefer a unique
         // full-name match, then an unambiguous alias or legacy catalog ID.
-        const set=names?.size===1 ? [...names][0] :
+        return names?.size===1 ? [...names][0] :
           row.id.startsWith('en-') && codes ? (codes.size===1?[...codes][0]:null) : byId.get(code);
+      };
+    }
+
+    function pbMatchFraction(rows,spec,index) {
+      const norm=s=>String(s||'').trim().toLowerCase();
+      const resolve=pbPrintedResolver(index);
+      const found=new Map();
+      for(const row of rows){
+        const n=_pbDetectCardNumber(row.card_number);
+        if(!n || n.num!==spec.num || (spec.name && !norm(row.name).includes(spec.name)))continue;
+        const code=norm(row.set_code), set=resolve(row);
         if((n.total ?? String(set?.printed_total))!==spec.total)continue;
         const key=(set?.id||code||row.id)+'/'+n.num+'/'+norm(row.name);
         if(!found.has(key)||row.id.startsWith('en-'))found.set(key,row);
@@ -31177,7 +31238,10 @@ function _loadAdmin(){
         // ── Card-number search path ── If the query is a card number
         // (e.g. "063" or "063/182"), look it up directly in the
         // catalog. Works across every TCG via the id-prefix filter.
-        if (cardNum) {
+        const fraction = game === 'pokemon' && pbEnFraction(q);
+        if (fraction) {
+          cards = await pbSearchEnFraction(fraction);
+        } else if (cardNum) {
           var numRows = await _pbSearchCatalogByCardNumber(cardNum, idPrefix, 1000);
           cards = numRows.map(_catalogRowToApiShape);
         } else if (game !== 'pokemon') {
@@ -31266,6 +31330,7 @@ function _loadAdmin(){
           }
         }
 
+        if (input.value.trim() !== q || game !== (_ftSearchGame[side] || 'pokemon')) return;
         if (!cards.length) {
           resultsEl.innerHTML = '<div style="padding:10px;font-size:.75rem;color:var(--muted)">No results — try a different name</div>';
           return;
@@ -31293,7 +31358,7 @@ function _loadAdmin(){
           node.innerHTML = (img ? '<img src="' + img + '" style="width:36px;height:auto;flex-shrink:0" loading="lazy" decoding="async">' :
                                   '<div style="width:36px;height:50px;background:var(--surface2);flex-shrink:0;border:1px solid var(--border)"></div>') +
             '<div><div style="font-size:.78rem;font-weight:600">' + _escHtml(c.name) + '</div>' +
-            '<div style="font-size:.68rem;color:var(--muted)">' + _escHtml(setName) + (num ? ' #' + _escHtml(num) : '') + '</div></div>';
+            '<div style="font-size:.68rem;color:var(--muted)">' + _escHtml(setName) + (num ? ' #' + _escHtml(c.printedNumber || num) : '') + '</div></div>';
           resultsEl.appendChild(node);
         });
       } catch(e) {
@@ -33524,12 +33589,51 @@ function _loadAdmin(){
       return !total ? 0 : owned===total ? 100 : Math.min(99,Math.round(owned*100/total));
     }
 
+    // Only pair two English catalog shards after checking set_map in both
+    // directions. Require a unique name + printed number on BOTH sides.
+    function pbJoinPrintingIds(legacy, modern) {
+      const key = c => {
+        const number = String(c.number || '').trim().replace(/^0+(?=\d)/,'');
+        const name = String(c.name || '').trim().toLowerCase();
+        return number && name && (c._gameType || 'pokemon') === 'pokemon'
+          ? number + '|' + name : null;
+      };
+      function unique(cards) {
+        const out = new Map();
+        for (const c of cards) {
+          const k = key(c);
+          if (k) out.set(k,out.has(k) ? null : c);
+        }
+        return out;
+      }
+      const old = unique(legacy), fresh = unique(modern);
+      return (modern.length > legacy.length ? modern : legacy).map(c => {
+        const k = key(c), a = old.get(k), b = fresh.get(k);
+        if (!a || !b || !b.id.startsWith('en-') || a.id === b.id) return c;
+        return {...b, images:b.images?.small ? b.images : a.images, legacyId:a.id};
+      });
+    }
+
+    function pbSetRowId(row, aliases) {
+      if (!aliases.has(row.api_card_id)) return row.api_card_id;
+      if ((row.language || 'EN') !== 'EN' || (row.game_type || 'pokemon') !== 'pokemon' ||
+          !['single','tcg_single'].includes(row.product_type || 'single')) return null;
+      return aliases.get(row.api_card_id);
+    }
+
+    function pbSetAliases(cards) {
+      return new Map(cards.filter(c=>c.legacyId).map(c=>[c.legacyId,c.id]));
+    }
+
     function pbSetView(cards, owned, rows, uid) {
       const wishes = new Map();
+      const aliases = pbSetAliases(cards);
       for (const r of rows) {
         if (!uid || r.user_id !== uid || !r.api_card_id || !r.is_ghost || r.sold_offline) continue;
-        if (!wishes.has(r.api_card_id)) wishes.set(r.api_card_id, []);
-        wishes.get(r.api_card_id).push(r);
+        const id = pbSetRowId(r,aliases);
+        if (!id) continue;
+        if (!wishes.has(id)) wishes.set(id, []);
+        wishes.get(id).push(r);
       }
       const counts = {Missing:0, Ghosts:0, Owned:0, All:cards.length};
       let cents=0, priced=0;
@@ -33637,11 +33741,13 @@ function _loadAdmin(){
       s.refresh=()=>{
         if (uid!==currentUser?.id || !grid.isConnected) return;
         const ids=new Set(ctx.cards.map(c=>c.id));
+        const aliases=pbSetAliases(ctx.cards);
         const before=s.view.counts.Owned;
         for (const id of ids) delete ctx.owned[id];
         for (const row of collectionItems) {
-          if (row.user_id!==uid || row.is_ghost || row.sold_offline || !ids.has(row.api_card_id)) continue;
-          const entry=ctx.owned[row.api_card_id] ||= {item:row};
+          const id=pbSetRowId(row,aliases);
+          if (row.user_id!==uid || row.is_ghost || row.sold_offline || !ids.has(id)) continue;
+          const entry=ctx.owned[id] ||= {item:row};
           entry[row.variant||'normal']=row;
         }
         s.view=pbSetView(ctx.cards,ctx.owned,collectionItems,uid);
@@ -34226,9 +34332,22 @@ function _loadAdmin(){
       if (ac) {
         if (term && matches.length) {
           const top = matches.slice(0, 8);
-          ac.innerHTML = top.map(s =>
-            `<div class="sets-ac-item" onclick="document.getElementById('setsSearch').value=${JSON.stringify(s.name)};filterSetsPage(${JSON.stringify(s.name)});document.getElementById('setsAcList').style.display='none'">${_escHtml(s.name)}</div>`
-          ).join('');
+          ac.replaceChildren(...top.map(s => {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.className = 'sets-ac-item';
+            option.style.cssText = 'width:100%;text-align:left;border:0;background:transparent';
+            // Keep focus on the input until click, including browsers where
+            // tapping a button does not focus it. Tab still reaches each option.
+            option.onmousedown = event => event.preventDefault();
+            option.textContent = s.name;
+            option.onclick = () => {
+              document.getElementById('setsSearch').value = s.name;
+              filterSetsPage(s.name);
+              ac.style.display = 'none';
+            };
+            return option;
+          }));
           ac.style.display = 'block';
         } else {
           ac.style.display = 'none';
@@ -34914,7 +35033,7 @@ function _loadAdmin(){
           });
         }
 
-        const totalOwned = Object.values(_setsOwnedBySet).reduce((a, b) => a + b, 0);
+        const totalOwned = currentUser ? collectionItems.reduce((sum,c) => sum + (c.is_ghost || c.sold_offline ? 0 : Number(c.quantity || 1)),0) : 0;
         // Sort newest → oldest before rendering, so the grid reads
         // top-left = newest, going right and down (natural English
         // reading order, matches user expectation).
@@ -34932,11 +35051,12 @@ function _loadAdmin(){
             <div style="position:relative;margin-bottom:14px">
               <input id="setsSearch" type="text" autocomplete="off" placeholder="Search sets…"
                 oninput="filterSetsPage(this.value)"
+                onkeydown="if(event.key==='Enter' && document.getElementById('setsAcList').style.display==='block'){event.preventDefault();document.querySelector('#setsAcList button')?.click()}"
                 onfocus="if(this.value)filterSetsPage(this.value)"
                 style="width:100%;box-sizing:border-box;padding:9px 14px;background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;outline:none"
                 onfocusin="this.style.borderColor='var(--accent)'"
-                onfocusout="this.style.borderColor='var(--border)';setTimeout(()=>document.getElementById('setsAcList')&&(document.getElementById('setsAcList').style.display='none'),160)">
-              <div id="setsAcList" style="display:none;position:absolute;left:0;right:0;top:100%;background:var(--surface);border:1px solid var(--border);border-top:none;z-index:200;max-height:220px;overflow-y:auto;box-shadow:4px 4px 0 var(--shadow)"></div>
+                onfocusout="this.style.borderColor='var(--border)';if(!this.nextElementSibling.contains(event.relatedTarget))this.nextElementSibling.style.display='none'">
+              <div id="setsAcList" onfocusout="if(!this.contains(event.relatedTarget))this.style.display='none'" style="display:none;position:absolute;left:0;right:0;top:100%;background:var(--surface);border:1px solid var(--border);border-top:none;z-index:200;max-height:220px;overflow-y:auto;box-shadow:4px 4px 0 var(--shadow)"></div>
             </div>
             <div style="background:var(--surface);border:1px solid var(--border);max-height:calc(100svh - 260px);overflow-y:auto;overflow-x:hidden" id="setsListInner">
               ${rows || '<div style="padding:32px;text-align:center;color:var(--muted)">No sets found</div>'}
@@ -36258,10 +36378,10 @@ function _loadAdmin(){
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid var(--copper);background:var(--copper-glow);color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
                 onmouseover="this.style.background='rgba(184,115,51,.32)'" onmouseout="this.style.background='var(--copper-glow)'">ADD CARD</button>
             </div>
-            ${pbSetGoalButton(card)}
+            ${pbSetGoalButton(card) || `
             <button onclick="pbCatalogWish(${idx})"
               style="width:100%;padding:7px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
-              onmouseover="this.style.borderColor='var(--copper)';this.style.background='var(--copper-glow)'" onmouseout="this.style.borderColor='var(--copper-dim)';this.style.background='transparent'">♡ ADD TO WISHLIST</button>
+              onmouseover="this.style.borderColor='var(--copper)';this.style.background='var(--copper-glow)'" onmouseout="this.style.borderColor='var(--copper-dim)';this.style.background='transparent'">♡ ADD TO WISHLIST</button>`}
           </div>` : `<div style="text-align:center;padding:16px;color:var(--muted);font-size:.68rem;letter-spacing:.08em">SIGN IN TO ADD CARDS</div>`}
         </div>`;
 
@@ -36827,8 +36947,8 @@ function _loadAdmin(){
           // Take whichever shard has MORE cards rather than always preferring
           // PokeData — a few pd shards are themselves partial (ecard2 -> AQ is
           // 9 rows against the legacy shard's 181, and blindly preferring it
-          // would drop 172 cards). Comparing counts also renders a wrong
-          // mapping harmless whenever the bad target is smaller.
+          // would drop 172 cards). Keep the larger list and resolve matching
+          // printings individually when the mapping is one-to-one.
           //
           // It does NOT make a wrong mapping harmless when the bad target is
           // BIGGER, so set_map has to be right: base1 -> SVI (Scarlet & Violet
@@ -36837,7 +36957,7 @@ function _loadAdmin(){
           // (card names compared per card number, not set-name fuzz); exactly
           // two are both wrong AND larger, and both are corrected in
           // migration_set_map_corrections.sql — which MUST be run before this
-          // ships. Rows that are wrong but smaller stay inert by construction.
+          // ships.
           // Runs even when the query above threw: a transient error on the
           // legacy shard shouldn't cost us the canonical one. allCards is []
           // in that case, so any pd result wins the comparison, and a
@@ -36855,9 +36975,15 @@ function _loadAdmin(){
                 .eq('set_code', pdCode)
                 .order('card_number', { ascending: true })
                 .limit(600);
-              if (pdRows && pdRows.length > allCards.length) {
-                allCards = pdRows.map(_catalogRowToApiShape);
-                catalogFailed = false;
+              if (pdRows?.length) {
+                const modern = pdRows.map(_catalogRowToApiShape);
+                const {data: links} = await sb.from('set_map').select('ptcg_code').eq('pd_code',pdCode);
+                if (links?.length === 1 && links[0].ptcg_code === setId) {
+                  allCards = pbJoinPrintingIds(allCards,modern);
+                } else if (modern.length > allCards.length) {
+                  allCards = modern;
+                }
+                if (allCards.length) catalogFailed = false;
               }
             }
           } catch (_) { /* bridge is best-effort; fall through to set_name/API */ }
@@ -36950,16 +37076,18 @@ function _loadAdmin(){
         // variants the user owns ({ normal, reverse_holo }). Each pair
         // is its own collection_items row per the two-row binder model.
         const ownedMap = {};
+        const aliases = pbSetAliases(cards);
         if (currentUser) {
           collectionItems.filter(c => !c.is_ghost && !c.sold_offline).forEach(c => {
-            if (!c.api_card_id) return;
+            const id = pbSetRowId(c,aliases);
+            if (!id || c.user_id !== currentUser.id) return;
             const v = c.variant || 'normal';
-            const existing = ownedMap[c.api_card_id] || {};
+            const existing = ownedMap[id] || {};
             existing[v] = c;
             // Maintain legacy single-row pointer at .item so the per-row
             // renderer that hasn't been updated yet still finds something.
             if (!existing.item) existing.item = c;
-            ownedMap[c.api_card_id] = existing;
+            ownedMap[id] = existing;
           });
         }
 
@@ -37004,7 +37132,7 @@ function _loadAdmin(){
             if (_g) { _g.push(_c); } else { _dupGroups.set(_key, [_c]); }
           }
           const _deduped = [];
-          const wishIds=new Set(collectionItems.filter(r=>currentUser && r.user_id===currentUser.id && r.is_ghost && !r.sold_offline).map(r=>r.api_card_id));
+          const wishIds=new Set(collectionItems.filter(r=>currentUser && r.user_id===currentUser.id && r.is_ghost && !r.sold_offline).map(r=>pbSetRowId(r,aliases)));
           for (const _g of _dupGroups.values()) {
             if (_g.length === 1) { _deduped.push(_g[0]); continue; }
             const _owned = _g.find(c => ownedMap[c.id] && ownedMap[c.id].item);
@@ -37369,7 +37497,7 @@ function _loadAdmin(){
                Same async pattern as the search modal above. Pulls from
                catalog.current_value + card_prices for whichever sources
                have data; falls through cleanly if neither does. -->
-          ${_renderSetsModalExtrasPlaceholder(card.id, false, card.tcgplayer?.url || null, card.name, priceRows.length > 0)}
+          ${_renderSetsModalExtrasPlaceholder(card.id, false, card.tcgplayer?.url || null, card.name, priceRows.length > 0, !!card.legacyId)}
 
           <!-- Actions -->
           ${currentUser ? `
@@ -37386,11 +37514,11 @@ function _loadAdmin(){
                 style="flex:0 0 auto;padding:7px 16px;border:1px solid rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.08);color:#1AC7A0;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;cursor:pointer;white-space:nowrap;letter-spacing:.08em;transition:all .15s"
                 onmouseover="this.style.background='rgba(var(--accent-rgb),.18)'" onmouseout="this.style.background='rgba(var(--accent-rgb),.08)'">ADD CARD</button>
             </div>
-            ${pbSetGoalButton(card)}
+            ${pbSetGoalButton(card) || `
             <button onclick="addSetCardToWishlist(${idx})"
               style="width:100%;padding:7px;border:1px solid rgba(var(--accent-rgb),.22);background:transparent;color:rgba(var(--accent-rgb),.55);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.68rem;cursor:pointer;letter-spacing:.08em;transition:all .15s"
               onmouseover="this.style.borderColor='rgba(var(--accent-rgb),.55)';this.style.color='rgba(var(--accent-rgb),.9)'"
-              onmouseout="this.style.borderColor='rgba(var(--accent-rgb),.22)';this.style.color='rgba(var(--accent-rgb),.55)'">&#9825; ADD TO WISHLIST</button>
+              onmouseout="this.style.borderColor='rgba(var(--accent-rgb),.22)';this.style.color='rgba(var(--accent-rgb),.55)'">&#9825; ADD TO WISHLIST</button>`}
           </div>` : `<div style="text-align:center;padding:16px;color:rgba(var(--accent-rgb),.38);font-size:.68rem;letter-spacing:.08em;margin-top:12px">SIGN IN TO ADD CARDS</div>`}
         </div>
       `;
