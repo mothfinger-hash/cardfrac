@@ -634,7 +634,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 </style>
   <script defer src="/pb-night.js"></script>
   <!-- Keep this URL aligned with the service worker precache when new markup requires new JS. -->
-  <script defer src="/pb-app.js?v=772"></script>
+  <script defer src="/pb-app.js?v=773"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
   
@@ -3932,18 +3932,18 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
             <div id="ftCardsA" class="ft-card-viewer"></div>
 
             <div class="ft-side-action-row">
-              <button onclick="ftOpenHoloModal('A','search')" class="ft-side-btn ft-pill-search">
+              <button aria-label="Search side A" onclick="ftOpenHoloModal('A','search')" class="ft-side-btn ft-pill-search">
                 <span class="ft-en">SEARCH</span><span class="ft-jp">検索</span>
               </button>
-              <button onclick="ftSideScan('A')" class="ft-side-btn ft-pill-scan">
+              <button aria-label="Scan side A" onclick="ftSideScan('A')" class="ft-side-btn ft-pill-scan">
                 <span class="ft-en">SCAN</span><span class="ft-jp">スキャン</span>
               </button>
-              <button onclick="ftOpenHoloModal('A','binder')" id="ftBinderBtnA" class="ft-side-btn ft-pill-binder">
+              <button aria-label="Binder side A" onclick="ftOpenHoloModal('A','binder')" id="ftBinderBtnA" class="ft-side-btn ft-pill-binder">
                 <span class="ft-en">BINDER</span><span class="ft-jp">バインダー</span>
               </button>
               <div class="ft-cash-mini">
                 <span class="ft-cash-label">+$</span>
-                <input id="ftCashA" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00" class="ft-cash-input"/>
+                <input id="ftCashA" aria-label="Side A cash" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00" class="ft-cash-input"/>
               </div>
             </div>
             <input id="ftScanInputA" type="file" accept="image/*" capture="environment" style="display:none" onchange="ftHandleScan('A',this)"/>
@@ -3957,18 +3957,18 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
             <div id="ftCardsB" class="ft-card-viewer"></div>
 
             <div class="ft-side-action-row">
-              <button onclick="ftOpenHoloModal('B','search')" class="ft-side-btn ft-pill-search">
+              <button aria-label="Search side B" onclick="ftOpenHoloModal('B','search')" class="ft-side-btn ft-pill-search">
                 <span class="ft-en">SEARCH</span><span class="ft-jp">検索</span>
               </button>
-              <button onclick="ftSideScan('B')" class="ft-side-btn ft-pill-scan">
+              <button aria-label="Scan side B" onclick="ftSideScan('B')" class="ft-side-btn ft-pill-scan">
                 <span class="ft-en">SCAN</span><span class="ft-jp">スキャン</span>
               </button>
-              <button onclick="ftOpenHoloModal('B','binder')" id="ftBinderBtnB" class="ft-side-btn ft-pill-binder">
+              <button aria-label="Binder side B" onclick="ftOpenHoloModal('B','binder')" id="ftBinderBtnB" class="ft-side-btn ft-pill-binder">
                 <span class="ft-en">BINDER</span><span class="ft-jp">バインダー</span>
               </button>
               <div class="ft-cash-mini">
                 <span class="ft-cash-label">+$</span>
-                <input id="ftCashB" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00" class="ft-cash-input"/>
+                <input id="ftCashB" aria-label="Side B cash" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00" class="ft-cash-input"/>
               </div>
             </div>
             <input id="ftScanInputB" type="file" accept="image/*" capture="environment" style="display:none" onchange="ftHandleScan('B',this)"/>
@@ -3979,7 +3979,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
              One per side. Each contains three switchable modes (search /
              scan / binder). Hidden by default; ftOpenHoloModal toggles
              both visibility and which mode is active. -->
-        <div id="ftHoloModalA" class="ft-hologram-modal ft-modal-A" style="display:none">
+        <dialog aria-labelledby="ftHoloTitleA" id="ftHoloModalA" class="ft-hologram-modal ft-modal-A" style="display:none">
           <button class="ft-modal-close" onclick="ftCloseHoloModal('A')" aria-label="Close">×</button>
           <div class="ft-modal-title" id="ftHoloTitleA">SEARCH SIDE A</div>
 
@@ -3990,7 +3990,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
                  one entry to _FT_GAMES — all four pill rows update. -->
             <div class="ft-game-pills" data-ft-side="A" style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap"></div>
             <div class="ft-search-row">
-              <input id="ftSearchA" type="text" placeholder="Search Pokemon card…"
+              <input id="ftSearchA" aria-label="Side A search" type="text" placeholder="Search Pokemon card…"
                 class="ft-search-input"
                 onkeydown="if(event.key==='Enter')ftSearch('A')" />
               <button onclick="ftSearch('A')" class="ft-search-btn">Search</button>
@@ -4009,16 +4009,16 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           <div class="ft-modal-mode" data-mode="binder" style="display:none">
             <div id="ftBinderPickerA" class="ft-dropdown-results"></div>
           </div>
-        </div>
+        </dialog>
 
-        <div id="ftHoloModalB" class="ft-hologram-modal ft-modal-B" style="display:none">
+        <dialog aria-labelledby="ftHoloTitleB" id="ftHoloModalB" class="ft-hologram-modal ft-modal-B" style="display:none">
           <button class="ft-modal-close" onclick="ftCloseHoloModal('B')" aria-label="Close">×</button>
           <div class="ft-modal-title" id="ftHoloTitleB">SEARCH SIDE B</div>
 
           <div class="ft-modal-mode" data-mode="search">
             <div class="ft-game-pills" data-ft-side="B" style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap"></div>
             <div class="ft-search-row">
-              <input id="ftSearchB" type="text" placeholder="Search Pokemon card…"
+              <input id="ftSearchB" aria-label="Side B search" type="text" placeholder="Search Pokemon card…"
                 class="ft-search-input"
                 onkeydown="if(event.key==='Enter')ftSearch('B')" />
               <button onclick="ftSearch('B')" class="ft-search-btn">Search</button>
@@ -4035,7 +4035,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           <div class="ft-modal-mode" data-mode="binder" style="display:none">
             <div id="ftBinderPickerB" class="ft-dropdown-results"></div>
           </div>
-        </div>
+        </dialog>
 
         <!-- Action buttons — filled cyberpunk pills with EN/JP labels -->
         <div class="ft-action-row" id="ftActionRow">
@@ -4627,7 +4627,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbOrbNav .pb-logo{position:absolute;left:0;right:0;bottom:8px;margin:0 auto;width:72px;height:72px;border-radius:50%!important;
     display:grid;place-items:center;pointer-events:auto;border:0;padding:0;background:none!important;box-shadow:none!important;
     transition:transform .22s ease-out,opacity .2s ease-out;will-change:transform,opacity}
-  /* scroll-follow (hide-on-scroll): while the mobile dashboard is actively scrolling,
+  /* scroll-follow (hide-on-scroll): while a supported page is actively scrolling,
      tuck PB out of the way (fade + shrink) so it never sits on the content; it fades
      back in a moment after scrolling stops, and stays put at the very top. Only ever
      applies in compact mode (the dock is hidden otherwise). Reduced-motion: the
@@ -5052,11 +5052,10 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
   // overlapped something ("stuck to things"); hiding while moving is the fix.
   const SF={lastY:0,hidden:false,pressed:false,swiping:false,raf:0,settle:0,touch:null,installed:false};
   function sfLogo(){return root.querySelector('.pb-logo');}
-  function sfOnDashboard(){
+  function sfCanFollow(){
     try{
       if(getComputedStyle(root).display==='none')return false; // desktop: sidebar, no follow
-      const ap=document.getElementById('accountPage');
-      return !!(ap&&ap.classList.contains('active')&&(ap.getAttribute('data-tab')||'dashboard')==='dashboard');
+      return !!document.querySelector('#accountPage.active,#setsPage.active,#callItPage.active,#fairTradePage.active');
     }catch(_){return false;}
   }
   function sfFrozen(){
@@ -5075,13 +5074,13 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
     try{ if(h)root.dataset.sf='hidden'; else delete root.dataset.sf; }catch(_){} }
   function sfClearPos(){ SF.hidden=false; try{delete root.dataset.sf;}catch(_){} }
   // Resting state (fires after the scroll settles, and on nav): PB is visible. The
-  // only time it hides is while the dashboard is actively scrolling (see sfOnScroll).
+  // only time it hides is while a supported page is actively scrolling (see sfOnScroll).
   function sfEvaluate(){ sfSetHidden(false); }
   function sfScheduleSettle(){ clearTimeout(SF.settle); SF.settle=setTimeout(sfEvaluate,220); }
   function sfOnScroll(){
     if(SF.raf)return;
     SF.raf=requestAnimationFrame(()=>{ SF.raf=0;
-      if(!sfOnDashboard()){ sfSetHidden(false); return; }
+      if(!sfCanFollow()){ sfSetHidden(false); return; }
       const y=Math.max(0,(window.scrollY||document.documentElement.scrollTop||0));
       const dy=y-SF.lastY; SF.lastY=y;
       // Pressing PB, a binder swipe, an open field/dialog/Nexus: keep PB put.
