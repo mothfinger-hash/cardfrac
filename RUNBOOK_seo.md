@@ -81,17 +81,37 @@ Deliberately NOT changed:
 3. Re-check the indexed count in ~2–3 weeks. Target: the 7 money pages
    move into the index.
 
-## P1 — programmatic SET pages (next; biggest leverage)
+## P1 — programmatic SET pages (SHIPPED, branch `feat/set-pages`)
 
-Mirror `api/share.js` (serverless HTML + `api/og.js` dynamic OG image) into:
-`/sets/:game/:set` → a server-rendered page per set.
-Content: set name/release, full card list (number, thumbnail, current
-price), set-completion stats, "most valuable in set", and — the unique
-hook — **live PathBinder marketplace listings** for cards in that set.
-Schema: `ItemList` + `Product`/`Offer`. Add a per-game sitemap generated
-from `catalog`. Sets first: bounded count (hundreds), each genuinely
-useful, proves the cluster can index before scaling to cards. Ship + watch
-GSC.
+Server-rendered set pages, mirroring the `api/share.js` SSR pattern.
+`api/sets.js` is one serverless function serving three routes (vercel
+rewrites): `/sets` (hub → the 7 games), `/sets/:game` (every set in a game,
+the crawl-distribution hub), `/sets/:game/:set` (the money page). Unlike
+`api/share.js` these do **not** redirect a human into the SPA — they're
+standalone content.
+
+Detail page content: H1 + card count + release date + top-card/tracked-set
+value stats, a "most valuable cards" image grid, the unique hook — **live
+PathBinder marketplace listings** for the set (honest 6–8% fee / no-custodial
+copy), and the full card list in natural card-number order. Schema:
+`BreadcrumbList` + `CollectionPage`/`ItemList` (Offer schema deferred to keep
+prices honest — only the visible listings section claims anything is for sale).
+
+Data layer — **no migration**: reuses the existing `catalog_sets_summary(p_prefix)`
+RPC for distinct sets (set_code/set_name/total) + direct `catalog` queries
+(`game_type` + `set_code` ilike + id-prefix) for a set's singles + `listings`
+(`status=active`, matched by the cards' shared id-prefix via ilike). Anon key
+only; `embedding` column never selected. Only URL-safe set codes (`[a-z0-9-]`,
+so the slug round-trips) are linked; space/exotic codes (some OP release events)
+are deferred. Games live in `GAME_MAP` (pokemon EN spine, magic, yugioh,
+one-piece, lorcana, digimon, gundam — extensible).
+
+`api/sitemap-sets.js` → `/sitemap-sets.xml` (robots.txt references it as a 2nd
+`Sitemap:`) emits ~1,264 URLs today, generated live from the same RPC so it
+never drifts. Homepage P0 section links `/sets`. No sw bump (api = not
+precached; HTML/robots network-only). Verified with a Node harness against the
+live API (28 assertions) + visual preview. **Next: watch GSC indexation of
+`/sets/*` the same way as the P0 pages.**
 
 ## P2 — programmatic CARD pages + authority
 
