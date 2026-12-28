@@ -7298,3 +7298,55 @@ html:has(#pbGhostCards[open]) { overflow:hidden }
 .pb-archive .ar-list div div{font-size:12px;color:var(--muted)}
 .pb-archive .ar-list em{display:block;margin-top:8px;color:var(--accent);font:600 13px system-ui}
 .pb-archive .ar-more{width:100%}
+
+/* Collector DNA dashboard panel */
+#collectorDnaCard { min-width:0; container-type:inline-size }
+#accountPage .dna-panel[data-dash-dna] {
+  background:#0b151f!important;color:#effaff;border:1px solid #30525a;border-radius:16px!important;
+  overflow:hidden;overflow-wrap:anywhere;text-align:left;font:15px/1.45 system-ui,sans-serif;
+}
+.dna-panel :is(.dna-top,.dna-row,summary) { display:flex;align-items:center;justify-content:space-between;gap:10px }
+.dna-panel :is(b,small) { color:#ffb478;font:700 11px/1.4 'Space Mono',monospace;letter-spacing:1.2px;text-transform:uppercase }
+.dna-panel small { color:#afc6d1 }
+#accountPage .dna-panel[data-dash-dna] button {
+  cursor:pointer;min-height:44px;padding:0 12px;border:1px solid #32505b;background:#11232d;
+  color:#ddf8fb;letter-spacing:.5px;text-transform:uppercase;
+}
+.dna-panel .dna-top { padding:3px 16px }
+#accountPage .dna-panel .dna-top button { background:none;color:#afc6d1;border:none;padding:0 3px }
+.dna-panel .dna-hero {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:178px;
+  padding:12px 18px;border-block:1px solid #243942;
+  background:linear-gradient(0deg,#091521,transparent 86%),linear-gradient(90deg,#06121bf5,#071623a6 48%,#07182620),url(/neo-tokyo.webp) center 56% / cover;
+}
+.dna-panel .dna-portrait { position:relative;flex:0 0 min(44%,158px);aspect-ratio:1;display:grid;place-items:center }
+.dna-panel .dna-portrait img { position:absolute;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 5px 9px #0009) }
+.dna-panel .dna-portrait img:first-child { width:74%;height:74%;image-rendering:pixelated }
+.dna-panel .dna-hero h3 { color:#effaff;font:850 clamp(24px,8cqw,36px)/1.04 system-ui,sans-serif;letter-spacing:-1px;margin:7px 0 10px;text-transform:none }
+.dna-panel .dna-pad { padding:16px 18px }
+.dna-panel p { margin:5px 0 0;color:#cadbe4;font:14px/1.45 system-ui,sans-serif }
+.dna-panel strong { display:block;font-size:18px;letter-spacing:-.35px }
+.dna-panel .dna-row { border-top:1px solid #243942;margin-top:16px;padding-top:13px }
+.dna-panel .dna-row div { flex:1 }
+.dna-panel .dna-row img { width:47px;height:47px;object-fit:contain }
+#accountPage .dna-panel button.dna-pin { margin-top:16px;width:100%;background:#50efd0;color:#04201e;border-color:transparent }
+#accountPage .dna-panel[data-dash-dna] button:hover { background:#123b39;color:#50efd0 }
+.dna-panel details { border-top:1px solid #243942;padding:0 18px }
+.dna-panel summary { cursor:pointer;min-height:54px;color:#50efd0;font-weight:650;font-size:14px }
+.dna-panel summary::-webkit-details-marker { display:none }
+.dna-panel summary:after { content:'+';font-size:20px }
+.dna-panel details[open] summary:after { content:'−' }
+.dna-panel .dna-track { background:#21313e;height:7px;margin:7px 0;border-radius:2px;overflow:hidden }
+.dna-panel .dna-track div { background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#0b151f calc(5% - 2px) 5%),#50efd0;height:100% }
+.dna-panel .dna-trait { margin-bottom:17px }
+.dna-panel .dna-trait p { font-size:13px;color:#afc6d1 }
+@container (max-width:330px) {
+  .dna-panel :is(.dna-pad,.dna-hero,details) { padding-inline:12px }
+  .dna-panel .dna-hero { min-height:155px }
+  .dna-panel .dna-hero p { font-size:13px }
+}
+@container (min-width:650px) {
+  .dna-panel .dna-pad { display:grid;grid-template-columns:1fr 1fr;column-gap:24px;align-items:center }
+  .dna-panel .dna-pad :is(p,small,strong,.dna-track) { grid-column:1/-1 }
+  .dna-panel .dna-pad .dna-pin { grid-column:1/-1;max-width:360px;justify-self:center }
+}
