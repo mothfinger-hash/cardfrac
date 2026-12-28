@@ -3,6 +3,14 @@ const {JSDOM}=require('jsdom');
 const assert=require('node:assert/strict'), fs=require('node:fs');
 const src=fs.readFileSync(require.resolve('../pb-app.js'),'utf8');
 const html=fs.readFileSync(require.resolve('../index.html'),'utf8');
+// An older worker still controls the first navigation after deployment.
+// Both the preload and no-script fallback must miss its unversioned CSS.
+const worker=fs.readFileSync(require.resolve('../sw.js'),'utf8');
+const urls=Array.from(html.matchAll(/href="(\/pb-styles\.css[^"]*)"/g),m=>m[1]);
+assert.equal(urls.length,2);
+assert.match(urls[0],/^\/pb-styles\.css\?v=\d+$/);
+assert.equal(urls[0],urls[1]);
+assert(worker.includes("'"+urls[0]+"'"));
 const part=(a,b)=>{
   const i=src.indexOf(a),j=src.indexOf(b,i+1);
   assert(i>=0 && j>i,a);
