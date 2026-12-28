@@ -39,5 +39,22 @@ vm.runInNewContext(part('function _pbDetectCardNumber','async function ftSearch'
   assert.deepEqual(await ids('47'),['en-ex-47','en-mew-047','en-bkt-047','en-xyz-47']);
   const [card]=await ctx.searchPokemonCards('47/165');
   assert.equal(card.number,'47');assert.equal(card.printedNumber,'47/165');
-  console.log('English Pokémon Add Card fraction checks passed');
+  vm.runInNewContext(part('function binderCardMatches','const binderPicker')+
+    part('async function ftSearch','function ftAddCard'),ctx);
+  await new Promise(resolve=>ctx.pbLoadBinderSizes(resolve));
+  const ghost={api_card_id:'en-ex-47',card_name:'Feraligatr',card_number:'47',set_name:'Expedition',is_ghost:true};
+  assert(ctx.binderCardMatches(ghost,'Feraligatr #047 / 165'));
+  assert(!ctx.binderCardMatches(ghost,'47/162'));
+  assert(!ctx.binderCardMatches({...ghost,language:'JP'},'47/165'));
+  assert(ctx.binderCardMatches({...ghost,card_number:'047/165'},'47/165'));
+  Object.assign(ctx,{_ftSearchGame:{},_ftGame:()=>({}),_escHtml:String});
+  for(const side of ['A','B']){
+    const found=[];
+    const fields={['ftSearch'+side]:{value:'47/165'},['ftResults'+side]:{
+      style:{},appendChild:node=>found.push(JSON.parse(node.dataset.ftCard).id)}};
+    ctx.document={getElementById:id=>fields[id],createElement:()=>({style:{},dataset:{},addEventListener(){}})};
+    await ctx.ftSearch(side);
+    assert.deepEqual(found,['en-ex-47','en-mew-047']);
+  }
+  console.log('English Pokémon Add Card, Binder and Trade Analyzer fraction checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});

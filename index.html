@@ -634,7 +634,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 </style>
   <script defer src="/pb-night.js"></script>
   <!-- Keep this URL aligned with the service worker precache when new markup requires new JS. -->
-  <script defer src="/pb-app.js?v=771"></script>
+  <script defer src="/pb-app.js?v=772"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
   
@@ -3406,7 +3406,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
               <input id="salesTo" type="date" onchange="renderSales()" style="background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:.7rem;padding:4px 8px;outline:none">
             </label>
             <button class="pb-panel-link" onclick="renderSales(true)" aria-label="Refresh sales" title="Refresh from server">↻</button>
-            <button class="pb-panel-link" onclick="exportSalesCsv()" title="Download CSV" style="border-color:var(--accent);color:var(--accent)">↧ CSV</button>
+            <button class="pb-panel-link" id="salesExport" onclick="exportSalesCsv()" title="Download CSV" style="border-color:var(--accent);color:var(--accent)">↧ CSV</button>
           </div>
         </div>
         <!-- Source filter chips — In-Store needs Vendor+; Marketplace

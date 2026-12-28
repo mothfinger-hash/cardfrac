@@ -1,3 +1,4 @@
+process.env.TZ='America/New_York';
 // Exercise the production renderers without a seller account or real orders.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
@@ -7,8 +8,8 @@ function section(start, end) {
   assert.ok(a >= 0 && b > a, start);
   return source.slice(a, b);
 }
-const fields = { salesContent: {}, myListingsContent: {} };
-const order = { listing_id: 4, created_at: '2026-06-24T16:10:00Z', seller_payout: 276 };
+const fields = { salesExport: {}, salesContent: {}, myListingsContent: {} };
+const order = { listing_id: 4, shipped_at: "2026-07-14T16:10:00Z", created_at: '2026-06-24T16:10:00Z', amount: 300, seller_payout: 276 };
 const ctx = vm.createContext({
   document: { getElementById: id => fields[id] },
   currentUser: { id: 'seller' }, tierAtLeast: () => true,
@@ -24,6 +25,7 @@ vm.runInContext([
   section('function renderMyListings()', 'function renderOrders()'),
   section('function _invSummaryTile', '// ── Shop inventory'),
   section('let _salesActiveSource', '// Marketplace order fetch'),
+  section('function exportSalesCsv()', '// Purchases ='),
   section('function _escHtml(str)', 'function _escAttr(str)')
 ].join('\n'), ctx);
 
@@ -39,11 +41,29 @@ async function test() {
   await ctx.renderSales();
   const sales = fields.salesContent.innerHTML;
   assert.match(sales, /Pikachu &amp; Co/);
-  assert.match(sales, /Jun \d+, 2026/);
+  assert.match(sales, /Jun 24, 2026/);
   assert.match(sales, /\$276\.00/);
+  assert.match(sales, /\$300\.00/);
+  assert.equal(fields.salesExport.disabled,false);
+  let blob;
+  Object.assign(ctx,{Blob,URL:{createObjectURL:b=>{blob=b;return 'test'}},setTimeout(){}});
+  ctx.document.createElement=()=>({click(){},remove(){}});
+  ctx.document.body={appendChild(){}};
+  ctx.exportSalesCsv();
+  assert.match(await blob.text(),/"2026-06-24 .*"300.00","card","","276.00"/);
+  ctx._fetchMarketplaceSales=async()=>[{...order,seller_payout:0}];
+  await ctx.renderSales();
+  ctx.exportSalesCsv();
+  assert.match(await blob.text(),/"300.00","card","","0.00"/);
+  ctx._fetchMarketplaceSales=async()=>{throw Error('Unavailable')};
+  await ctx.renderSales();
+  assert.match(fields.salesContent.innerHTML,/Retry/);
+  assert.equal(fields.salesExport.disabled,true);
   let resolve;
   ctx._fetchMarketplaceSales = () => new Promise(done => { resolve = done; });
   const pending = ctx.renderSales();
+  assert.equal(fields.salesExport.disabled,true);
+  assert.equal(vm.runInContext('_salesCachedRows.length',ctx),0);
   ctx._fetchMarketplaceSales = async () => [{ ...order, listing_name: 'Snapshot' }];
   await ctx.renderSales();
   resolve([order]);
