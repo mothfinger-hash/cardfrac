@@ -4398,7 +4398,7 @@ function _loadAdmin(){
     // not the avatar). kind routes the render.
     const DNA_COSMETIC_DEFS = [
       { id: 'dna_archivist',  style: 'archivist',  title: 'Archivist Seal',       kind: 'frame', asset: '/cosmetics/dna-archivist.svg' },
-      { id: 'dna_treasure',   style: 'treasure',   title: 'Treasure Hunter Dial', kind: 'frame', asset: '/cosmetics/dna-treasure.svg' },
+      { id: 'dna_treasure',   style: 'hunter',     title: 'Treasure Hunter Dial', kind: 'frame', asset: '/cosmetics/dna-treasure.svg' },
       { id: 'dna_negotiator', style: 'negotiator', title: 'Negotiator Rings',     kind: 'frame', asset: '/cosmetics/dna-negotiator.svg' },
       { id: 'dna_oracle',     style: 'oracle',     title: 'Oracle Forecast',      kind: 'frame', asset: '/cosmetics/dna-oracle.svg' },
       { id: 'dna_loyalist',   style: 'loyalist',   title: 'Loyalist Crest',       kind: 'emblem', asset: '/cosmetics/dna-loyalist.svg' },
@@ -4463,7 +4463,7 @@ function _loadAdmin(){
       try {
         if (typeof currentUser === 'undefined' || !currentUser || !primaryStyleId) return;
         const def = _dnaCosmeticForStyle(primaryStyleId);
-        if (!def) return;   // style has no cosmetic in this batch (e.g. loyalist/curator)
+        if (!def) return;
         const have = _pbGetUnlockedCosmetics();
         const isNew = have.indexOf(def.id) === -1;
         if (isNew) { have.push(def.id); _pbSetUnlockedCosmetics(have); }
@@ -4534,7 +4534,7 @@ function _loadAdmin(){
           if (ctx.ghostFilled > 0) {
             var raw = ctx.ghostFilled + ctx.ghostFilledLong;  // long-open fills count double
             var reason = 'You have filled ' + ctx.ghostFilled + ' Ghost Card slot' + (ctx.ghostFilled === 1 ? '' : 's')
-              + (ctx.ghostFilledLong > 0 ? (', ' + ctx.ghostFilledLong + ' open over a month') : '') + '.';
+              + (ctx.ghostFilledLong > 0 ? ('. Slots open for at least ' + DNA_TUNING.longGhostDays + ' days count twice. You filled ' + ctx.ghostFilledLong + ' of those') : '') + '.';
             return { raw: raw, score: _dnaSat(raw, DNA_TUNING.k.hunter), reason: reason };
           }
           if (ctx.activeGhosts > 0) {
@@ -4690,47 +4690,57 @@ function _loadAdmin(){
     }
 
     // ---- render ------------------------------------------------------------
-    function _dnaPinChip(styleId, pinnedId) {
-      var on = pinnedId === styleId;
-      return '<button type="button" onclick="_dnaPinStyle(\'' + styleId + '\')" '
-        + 'style="margin-top:7px;background:transparent;border:1px solid ' + (on ? 'var(--accent)' : 'var(--border)')
-        + ';color:' + (on ? 'var(--accent)' : 'var(--muted)') + ";font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.08em;"
-        + 'padding:3px 10px;border-radius:var(--r-pill,999px);cursor:pointer">' + (on ? '◆ PINNED' : '◇ PIN AS FAVORITE') + '</button>';
+    function _dnaShell(body, hidden = false) {
+      return `<section data-dash-dna class="dna-panel" aria-label="Collector DNA">
+        <div class="dna-top"><b>◈ Collector DNA</b>
+          <button type="button" onclick="_dnaToggleHidden()">${hidden ? 'Show' : 'Hide'}</button>
+        </div>${body}</section>`;
     }
-    function _dnaShellOpen() {
-      return '<div data-dash-dna style="position:relative;background:var(--surface2);border:1px solid var(--border);'
-        + 'border-radius:var(--r-md,10px);padding:15px 16px 14px;margin-bottom:14px">';
+
+    function _dnaHero(style, pinned, cosmetic) {
+      const pose = !style ? 'moth-wave' : ['curator','oracle','archivist'].includes(style.id)
+        ? 'duffalo-inspect' : 'moth-reward';
+      return `<div class="dna-hero"><div>
+        <small>${!style ? 'In progress' : pinned ? 'Pinned style' : 'Leading style'}</small>
+        <h3>${style ? style.label : 'DNA forming'}</h3>
+        <p>${style ? style.blurb : 'Your first style is taking shape.'}</p></div>
+        <div class="dna-portrait"><img alt="" src="/sprites/${pose}.webp">
+        ${cosmetic?.kind === 'frame' ? `<img alt="" src="${cosmetic.asset}">` : ''}</div></div>`;
     }
-    function _dnaHeader(withHide) {
-      return '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px">'
-        + '<span style="font-family:\'Orbitron\',monospace;font-size:.68rem;letter-spacing:.14em;color:var(--copper)">◈ COLLECTOR DNA</span>'
-        + (withHide ? '<button type="button" onclick="_dnaToggleHidden()" style="background:transparent;border:none;color:var(--muted);font-family:\'Space Mono\',monospace;font-size:.62rem;letter-spacing:.06em;cursor:pointer;padding:2px 4px">Hide</button>' : '')
-        + '</div>';
+
+    function _dnaMeter(value, label) {
+      const pct = Math.round(value * 100);
+      return `<div class="dna-track" role="meter" aria-label="${label}" aria-valuemin="0"
+        aria-valuemax="100" aria-valuenow="${pct}"><div style="width:${pct}%"></div></div>`;
     }
+
     function _dnaCardHtml(r, prefs) {
-      var p = r.primary, s = r.secondary;
-      var html = _dnaShellOpen() + _dnaHeader(true)
-        + '<div style="font-family:\'Orbitron\',monospace;font-size:1.15rem;font-weight:800;color:var(--accent);line-height:1.1">' + _escHtml(p.label) + '</div>'
-        + '<div style="font-size:.78rem;color:var(--text);margin-top:3px">' + _escHtml(p.reason || p.blurb) + '</div>'
-        + _dnaPinChip(p.id, prefs.pinned);
-      if (s) {
-        html += '<div style="margin-top:13px;padding-top:11px;border-top:1px solid var(--border)">'
-          + '<div style="font-size:.6rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)">with a streak of</div>'
-          + '<div style="font-family:\'Orbitron\',monospace;font-size:.92rem;font-weight:700;color:var(--copper);margin-top:2px">' + _escHtml(s.label) + '</div>'
-          + '<div style="font-size:.72rem;color:var(--muted);margin-top:2px">' + _escHtml(s.reason || s.blurb) + '</div>'
-          + _dnaPinChip(s.id, prefs.pinned)
-          + '</div>';
-      }
-      return html + '</div>';
+      const p = r.primary, s = r.secondary, cosmetic = _dnaCosmeticForStyle(p.id);
+      const pinned = prefs.pinned === p.id;
+      const kind = {frame:'Avatar frame', case:'Display case', emblem:'Binder emblem'};
+      return _dnaShell(_dnaHero(p, pinned, cosmetic) + `
+        <div class="dna-pad"><small>Why ${p.label}?</small><p>${_escHtml(p.reason || p.blurb)}</p>
+          ${cosmetic ? `<div class="dna-row"><img src="${cosmetic.asset}" alt="">
+            <div><small>${kind[cosmetic.kind]}</small><strong>${cosmetic.title}</strong></div></div>` : ''}
+          ${s ? `<div class="dna-row"><div><b>${s.id === r.scores[0].id ? 'Leading style' : 'Also showing'}</b>
+            <strong>${s.label}</strong><p>${_escHtml(s.reason || s.blurb)}</p></div>
+            <button type="button" aria-label="Pin ${s.label}" onclick="_dnaPinStyle('${s.id}')">Pin</button></div>` : ''}
+          <button class="dna-pin" type="button" onclick="_dnaPinStyle('${p.id}')">
+            ${pinned ? 'Return to automatic' : 'Pin ' + p.label}</button>
+        </div>
+        <details><summary>Explore all six styles</summary>
+          ${r.scores.map(x => `<div class="dna-trait"><strong>${x.label}</strong>
+            ${_dnaMeter(x.score, x.label)}<p>${_escHtml(x.reason || 'No signal yet. ' + x.blurb)}</p></div>`).join('')}
+          <div class="dna-trait"><p>Each bar measures one style independently. Your activity shapes these scores. Card prices never count.</p></div>
+        </details>`);
     }
-    function _dnaFormingHtml() {
-      return _dnaShellOpen() + _dnaHeader(true)
-        + '<div style="font-size:.76rem;color:var(--muted);line-height:1.45">Your DNA is still forming. Keep collecting and your style will reveal itself.</div>'
-        + '</div>';
-    }
-    function _dnaHiddenStubHtml() {
-      return '<div data-dash-dna style="margin-bottom:12px;font-size:.66rem;color:var(--muted);font-family:\'Space Mono\',monospace;letter-spacing:.04em">'
-        + 'Collector DNA hidden. <button type="button" onclick="_dnaToggleHidden()" style="background:transparent;border:none;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline">Show</button></div>';
+
+    function _dnaFormingHtml(owned) {
+      const target = DNA_TUNING.minEvidence, left = target - owned;
+      return _dnaShell(_dnaHero() + `<div class="dna-pad">${left > 0 ?
+        `<strong>${owned} / ${target} cards</strong>${_dnaMeter(owned / target, 'Owned cards')}
+        <p>Add ${left} more owned card${left === 1 ? '' : 's'} to start checking for a style. Ghost Cards don’t count toward the minimum.</p>`
+        : '<p>You have enough cards. Try adding a card memory or starting a Ghost Card hunt to reveal your style.</p>'}</div>`);
     }
 
     // Placeholder returned synchronously into the dashboard template; filled by
@@ -4739,16 +4749,24 @@ function _loadAdmin(){
       if (!currentUser) return '';
       return '<div id="collectorDnaCard"></div>';
     }
+    let _dnaRevision = 0;
     async function _dnaHydrate() {
+      const revision = ++_dnaRevision, uid = currentUser?.id;
       var el = document.getElementById('collectorDnaCard');
       if (!el) return;
       if (!currentUser) { el.innerHTML = ''; return; }
       var prefs = _dnaGetPrefs();
-      if (prefs.hidden) { window.PBNight?.dna(el, null); el.innerHTML = _dnaHiddenStubHtml(); return; }
-      if (_ownedCardCount() < DNA_TUNING.minEvidence) { el.innerHTML = _dnaFormingHtml(); return; }
+      if (prefs.hidden) { window.PBNight?.dna(el, null); el.innerHTML = _dnaShell('', true); return; }
+      const owned = _ownedCardCount();
+      if (owned < DNA_TUNING.minEvidence) {
+        window.PBNight?.dna(el, null);
+        el.innerHTML = _dnaFormingHtml(owned);
+        return;
+      }
       var ctx = await _dnaGatherContext();
+      if (revision !== _dnaRevision || uid !== currentUser?.id || !el.isConnected) return;
       var r = _dnaCompute(ctx);
-      if (r.gated) { el.innerHTML = _dnaFormingHtml(); return; }
+      if (r.gated) { window.PBNight?.dna(el, null); el.innerHTML = _dnaFormingHtml(ctx.owned); return; }
       if (prefs.pinned) {
         var pinned = r.scores.filter(function (x) { return x.id === prefs.pinned; })[0];
         if (pinned) {
