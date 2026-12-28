@@ -54,7 +54,7 @@
   var _submitting = false;
   var _booted = false;
   // ── Phase 2 state ───────────────────────────────────────────────
-  var _view = 'play';     // 'play' | 'board'
+  var _view = 'play';     // 'play' | 'rivals' | 'board'
   var _recent = [];       // the user's recently resolved calls (won/lost/void)
   var _board = [];        // leaderboard rows for the current season
   var _my = null;         // the current user's leaderboard row (rank/points/record)
@@ -231,11 +231,11 @@
       '.pbci-pop{animation:pbciPop .4s ease}',
 
       // ── Phase 2: tabs / stats strip / recent results / leaderboard ──
-      '.pbci-tabs{display:flex;gap:6px;max-width:320px;margin:0 auto 22px;padding:5px;' +
+      '.pbci-tabs{display:flex;gap:6px;max-width:420px;margin:0 auto 22px;padding:5px;' +
         'border:1px solid var(--surface2);border-radius:999px;background:var(--surface)}',
-      ".pbci-tab{flex:1;padding:9px 10px;border:none;border-radius:999px;background:transparent;" +
+      ".pbci-tab{flex:1 1 auto;min-height:44px;padding:9px 4px;border:none;border-radius:999px;background:transparent;" +
         "cursor:pointer;color:var(--muted);font-family:'Orbitron',monospace;font-weight:700;" +
-        "font-size:12px;letter-spacing:.1em;transition:color .12s,background .12s}",
+        "font-size:clamp(9px,2.5vw,12px);letter-spacing:.04em;transition:color .12s,background .12s}",
       '.pbci-tab.sel{background:var(--accent);color:#04120e}',
 
       '.pbci-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:22px}',
@@ -465,12 +465,324 @@
   function current() { return _queue[_qi] || null; }
 
   // ── render ──────────────────────────────────────────────────────
+  // Rivals is isolated from the solo queue, stats and card_calls.
+  function renderRivals(host) {
+    const root = host.appendChild(document.createElement('div')).attachShadow({mode:'open'});
+    const uid = currentUser.id;
+    const live = () => root.host.isConnected && currentUser?.id === uid;
+    let timer, busy = false;
+    const $ = id => root.getElementById(id);
+    const dayAt = (day,n=0) => new Date(Date.parse(day+'T00:00:00Z')+n*86400000);
+    const date = (day,n=0) => dayAt(day,n).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+    const quarter = day => day.slice(0,4)+'-Q'+Math.ceil(Number(day.slice(5,7))/3);
+    const invite = () => window._pbRivalInvite || '';
+    const code = value => {
+      const match = value.trim().match(/^(?:https:\/\/(?:www\.)?pathbinder\.gg\/\?page=callIt#rival=)?([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i);
+      return match ? match[1] : null;
+    };
+    async function load(params={}) {
+      if(busy || !live())return;
+      busy=true;
+      clearInterval(timer);
+      const prev=$('message');
+      if(prev)prev.textContent='Checking the round…';
+      else root.textContent='Loading Rivals…';
+      try {
+        const {data,error}=await Promise.resolve(sb.rpc('pb_rivals',params)).catch(error=>({error}));
+        if(!live())return;
+        if(error || !data) {
+          const msg=error?.message || '';
+          const note=msg.includes('Invite unavailable')?'That invite is expired, already paired or yours. Check the link or play without it.':
+            error?.code==='23505'?'Your call is already locked. Refresh to see it.':
+            msg.includes('Round closed')?'The entry window closed. Refresh for today’s card.':
+            'Could not confirm the round. Refresh before trying again.';
+          if(prev)prev.textContent=note;
+          else {
+            root.textContent=note+' ';
+            const retry=document.createElement('button');
+            retry.textContent='Retry';retry.onclick=()=>load();root.append(retry);
+          }
+          return;
+        }
+        if(params.p_invite || data.round?.rival && data.round.day===data.today)window._pbRivalInvite='';
+        draw(data);
+      } finally {busy=false}
+    }
+    function draw({round:r,history,today}) {
+      root.innerHTML=`<style>
+
+*{box-sizing:border-box}
+:host{--mint:#5bf4d3;--gold:#ffb272;--dim:#aec1d1;--line:#294150;color-scheme:dark}
+ :host{display:block;color:#f0faff;font:14px/1.45 system-ui,sans-serif;text-align:left;overflow-wrap:anywhere}
+main{max-width:440px;margin:auto}
+header,.row,.line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header,small,b,button,label{font:700 11px/1.45 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:var(--mint)}
+header{margin:0 3px 12px;font-size:13px}
+b,.bear{color:var(--gold)}
+small,label{color:var(--dim)}
+section{overflow:hidden;border:1px solid #335362;border-radius:17px;background:#0b1520;box-shadow:0 20px 64px #0006}
+.hero{position:relative;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(0deg,#0b1520,transparent 76%),linear-gradient(90deg,#07121bf2,#08182642),url(/neo-tokyo.webp) center 53%/cover;padding:19px 18px 14px;min-height:173px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,7vw,31px);line-height:1.08;letter-spacing:-1.6px;margin:6px 0}
+h2{font-size:21px;letter-spacing:-.5px}
+img{image-rendering:pixelated;object-fit:contain}
+.card{width:33%;max-width:118px;flex:none;transform:rotate(5deg);border-radius:7px;image-rendering:auto;box-shadow:0 5px 16px #0008}
+.hero>div{min-width:0;max-width:63%}
+#history{display:grid;gap:6px;margin:8px 0}
+#message,#replay,#past,#season{margin-top:12px}
+button{padding:7px 10px}
+#copy{margin-bottom:14px}
+#past button{font-size:11px}
+.pick b{color:var(--mint)}.pick.down b{color:var(--gold)}
+.price{display:block;font-size:27px;letter-spacing:-1px;color:var(--mint);margin-top:6px}
+.pad{padding:14px 16px}
+.line{justify-content:flex-start;background:#112332;border-block:1px solid var(--line);padding:10px 14px;font-size:13px}
+.line img{width:51px;height:56px}
+p{color:#c7d9e7;overflow-wrap:anywhere}
+button,input{border-radius:9px;border:1px solid #334a5c;background:#101f2f;min-height:44px;cursor:pointer;letter-spacing:.4px}
+button:hover,button[aria-pressed=true]{border-color:currentColor;background:#153936}
+button.bear[aria-pressed=true]{background:#402b21}
+button:disabled{opacity:.48;cursor:default}
+.choice{display:flex;gap:8px;margin:8px 0 14px}
+.choice button{flex:1;min-width:0;padding:8px 2px;font-size:12px}
+.choice button span{display:block;font:12px system-ui;text-transform:none;color:#c2d5e3;margin-top:2px}
+#sides button{font-size:16px}
+input{display:block;width:100%;padding:10px;cursor:text;font:16px system-ui;margin:6px 0 12px}
+.primary{display:block;width:100%;background:var(--mint);color:#042024;border:none;font-size:13px;margin-top:12px;min-height:48px}
+.primary:hover{background:#86ffe6}
+footer{font-size:11px;margin:5px 2px}
+footer button{background:none;border:0;color:var(--dim)}
+.rules{font-size:12px;color:var(--dim);margin:6px 0}
+summary{cursor:pointer;color:var(--gold);padding:6px 0}
+.pick{border-left:3px solid var(--mint);padding:10px 12px;background:#112230;margin:10px 0}
+.pick.down{border-color:var(--gold)}
+.pick p{margin-top:5px}
+.track{height:8px;background:var(--gold);margin:8px 0 13px;border-radius:3px}
+.track div{height:100%;background:var(--mint)}
+svg{width:100%;background:repeating-linear-gradient(0deg,transparent 0 29px,#213346 29px 30px),#0c1c29;border-radius:8px;margin:10px 0}
+#scrub{accent-color:var(--mint);padding:0;margin:0}
+#result{margin:9px 0}
+#save{width:100%;margin-top:10px}
+[hidden]{display:none!important}
+@media(max-width:355px){.pad,.hero{padding-inline:12px}.choice button{font-size:10px}.hero{min-height:150px}small,b,label{font-size:10px}}
+dialog{width:min(94%,390px);padding:12px;border:1px solid var(--line);border-radius:12px;background:#0b1520}
+dialog::backdrop{background:#030811de}
+dialog img{width:100%;max-height:70vh;image-rendering:auto}
+a{color:var(--mint);font-weight:700}
+
+
+      </style>
+      <main>
+      <header>◈ Rivals <button id="refresh">Refresh ↻</button></header>
+      <section id="round"></section>
+      <p id="message" role="status"></p>
+      <section class="pad" id="past"><div class="row"><b>Your rounds</b><button id="today">Today</button></div>
+      <div id="history"></div><button id="more" hidden>Show more</button></section>
+      <section id="season" class="pad">
+        <b id="seasonLabel"></b><h2 id="accuracy"></h2><p id="best"></p>
+        <button id="save">Preview recap PNG →</button>
+        <dialog><img id="print" alt="PathBinder season recap"><div class="row"><a download="PathBinder-Call-It.png" id="png">Download PNG ↓</a><button id="close">Close</button></div></dialog>
+      </section></main>`;
+      $('refresh').onclick=()=>load(r && r.day!==today?{p_day:r.day}:{});
+      $('today').onclick=async()=>{await load();if(live())$('round').scrollIntoView({block:'start'})};
+      $('today').hidden=!r || r.day===today;
+      let limit=0;
+      function more(){
+        for(const h of history.slice(limit,limit+7)){
+          const btn=document.createElement('button');
+          btn.textContent=date(h.day)+' · '+h.card_name+' · '+h.status+(h.points?' '+(h.points>0?'+':'')+h.points:'');
+          btn.onclick=async()=>{await load({p_day:h.day});if(live())$('round').scrollIntoView({block:'start'})};
+          $('history').append(btn);
+        }
+        limit+=7;
+        $('more').hidden=limit>=history.length;
+      }
+      more();
+      $('more').onclick=more;
+      $('past').hidden=!history.length;
+      recap(history,quarter(r?.day||today));
+      if(!r){
+        $('round').innerHTML='<div class="pad">No verified price for today’s matchup yet. Check back after the next catalog update.</div>';
+        return;
+      }
+      const row=history.find(h=>h.day===r.day);
+      $('round').innerHTML=`
+      <div class="hero"><div><b>Seven days · ${date(r.day)}</b>
+        <h1>${esc(r.card_name)}</h1><p>${esc(r.set_name)} · #${esc(r.card_number)}<br>${esc(r.catalog_id)} · Catalog base</p>
+        <strong class="price">${money(r.entry)}</strong></div>
+        <img class="card" alt="" id="art"></div>
+      <div class="line"><img id="sprite" alt="" src="/sprites/duffalo-point.webp"><div><b id="who">Duffalo</b><p id="quip">Pick first to see the crowd. Pair with a friend to compare calls.</p></div></div>
+      <div class="pad">
+        <div class="rules">TCGplayer · ${date(r.day)} to ${date(r.day,7)} at 00:00 UTC<br>
+        ${r.day===today?'Lock and pair by '+date(r.day,1)+' at 00:00 UTC.':''} Flat or missing closes void the round.
+        <details><summary>Scoring &amp; privacy</summary>Daily rounds use the previous UTC day’s closing catalog snapshot. Win or lose your selected points. Your first Rivals loss each UTC week costs zero. Rivals scores are separate from solo play. Your reason and public username are shared only with your paired rival. Pairing is final.</details></div>
+        <div id="body"></div>
+      </div>`;
+      $('art').onerror=()=>{$('art').src=SPRITES+'moth-inspect.webp';$('art').onerror=null};
+      $('art').src=/^https:\/\//i.test(r.image_url)?r.image_url:SPRITES+'moth-inspect.webp';
+      if(!r.mine)play(r);
+      else reveal(r,row);
+    }
+
+    function play(r){
+      $('body').innerHTML=`
+<label>Pick a direction</label>
+<div class="choice" id="sides"><button aria-pressed="false">↗ Bull<span>Above ${money(r.entry)}</span></button><button class="bear" aria-pressed="false">↘ Bear<span>Below ${money(r.entry)}</span></button></div>
+<label>Conviction</label>
+<div class="choice" id="stakes"><button aria-pressed="true">Hunch<span>120 pts</span></button><button aria-pressed="false">Confident<span>240 pts</span></button><button aria-pressed="false">All-in<span>360 pts</span></button></div>
+<label for="reason">Your reason · optional</label><input maxlength="90" placeholder="What’s your read?" id="reason" autocomplete="off">
+
+        <div id="incoming" hidden><p>Locking pairs you with the link’s creator and shares your username and reason. Pairing is final.</p>
+          <button id="ignore">Play without invite</button></div>
+        <button class="primary" id="lock" disabled>Pick a side</button>`;
+      $('incoming').hidden=!invite();
+      $('ignore').onclick=()=>{
+        window._pbRivalInvite='';
+        $('incoming').hidden=true;
+        if(side)$('lock').textContent='Lock '+side+' · '+120*conviction+' pts';
+      };
+      let side=null,conviction=1;
+      function choices(id,select){
+        const buttons=[...$(id).children];
+        buttons.forEach((btn,i)=>btn.onclick=()=>{
+          buttons.forEach(b=>b.setAttribute('aria-pressed',b===btn));
+          select(i);
+          $('lock').disabled=!side;
+          if(side)$('lock').textContent=(invite()?'Lock & pair':'Lock '+side)+' · '+120*conviction+' pts';
+        });
+      }
+      choices('sides',i=>side=i?'bear':'bull');
+      choices('stakes',i=>conviction=i+1);
+      $('lock').onclick=()=>load({p_day:r.day,p_side:side,p_conviction:conviction,p_reason:$('reason').value.trim(),p_invite:invite()||null});
+    }
+
+    function reveal(r,row){
+      const paired=!!r.rival;
+      const hero=(name,pick)=>`<div class="pick ${pick.side==='bear'?'down':''}">
+        <div class="row"><strong>${esc(name)}</strong><b>${esc(pick.side)} · ${120*pick.conviction} pts</b></div>
+        <p>${esc(pick.reason||'No reason added.')}</p></div>`;
+      const split=Math.round(100*r.crowd.bull/r.crowd.total);
+      $('who').textContent='Moth';
+      $('sprite').src=SPRITES+'moth-suspicious.webp';
+      $('quip').textContent=paired?(r.mine.side===r.rival.side?'Same call. Compare your reasons.':'Split decision. You picked opposite sides.'):
+        r.mine.invite?'Your pick is locked. Share your link privately or join a friend.':'Your pick is locked.';
+      $('body').innerHTML=hero('You',r.mine)+(paired?hero(r.rival.name,r.rival):'')+`
+        <div class="row"><small>${split}% Bull</small><small>${r.crowd.total} locked</small><b>${100-split}% Bear</b></div>
+        <div class="track"><div style="width:${split}%"></div></div>
+        <div id="pair"></div><div id="replay"></div>`;
+      if(!paired && r.mine.invite){
+        $('pair').innerHTML=`<p>First collector to accept sees your pick and reason. Refresh to see their call.</p>
+          <button class="primary" id="copy">Copy challenge link</button>
+          <label for="link">Or join a rival</label><input id="link" placeholder="Paste their link or code" autocomplete="off">
+          <button id="join">Pair &amp; reveal</button>`;
+        const url='https://pathbinder.gg/?page=callIt#rival='+r.mine.invite;
+        $('copy').onclick=async()=>{
+          try{await navigator.clipboard.writeText(url);$('copy').textContent='Link copied ✓'}
+          catch(_){window.prompt('Copy your private challenge link',url)}
+        };
+        $('link').value=invite();
+        $('join').onclick=()=>{
+          const token=code($('link').value);
+          if(!token){$('message').textContent='Paste a PathBinder challenge link or code.';return}
+          load({p_day:r.day,p_invite:token});
+        };
+      }
+      if(!r.closed){
+        $('replay').textContent='Replay opens '+date(r.day,7)+' at 00:00 UTC.';
+        return;
+      }
+      replay(r,row);
+    }
+    function replay(r,row){
+      const prices=r.prices;
+      const deltas=prices.map(v=>v==null?null:v-r.entry);
+      const scale=59/Math.max(.01,...deltas.map(Math.abs));
+      const flip=deltas.findIndex((d,i)=>d!=null && d!==0 && deltas.slice(1,i).some(x=>x*d<0));
+      const verdict=row.status==='void'?'Void · Flat or missing close':row.status==='won'?'Won · +'+row.points+' pts':
+        row.points===0?'Lost · Weekly free loss':'Lost · '+row.points+' pts';
+      $('replay').innerHTML=`
+        <div class="row"><h2 id="price"></h2><b id="day"></b></div>
+        <svg viewBox="0 0 320 150" role="img" aria-label="Daily prices against entry">
+          <path d="M12 75H308" stroke="#a1b4c5" stroke-dasharray="4 5"/>
+          <g id="plot"></g></svg>
+        <div class="row"><small>${date(r.day)}</small><small>Entry ${money(r.entry)}</small><small>${date(r.day,7)}</small></div>
+        <input id="scrub" aria-label="Replay day" type="range" min="0" max="7" value="7">
+        <p id="result"></p><button id="again" class="primary">Replay the week</button>`;
+      function frame(i){
+        $('scrub').value=i;
+        $('price').textContent=prices[i]==null?'No snapshot':money(prices[i]);
+        $('day').textContent=i?'Day '+i+' / 7':'Entry';
+        const path=[],dots=[];
+        deltas.slice(0,i+1).forEach((d,j)=>{
+          if(d==null)return;
+          const x=12+296*j/7,y=75-d*scale;
+          path.push((deltas[j-1]==null?'M':'L')+x+' '+y);
+          dots.push(`<circle cx="${x}" cy="${y}" r="${i===j?5:2.5}" fill="#ffb478"/>`);
+        });
+        $('plot').innerHTML='<path fill="none" stroke="#58efd0" stroke-width="3" d="'+path.join(' ')+'"/>'+dots.join('');
+        $('result').textContent=i===7?verdict:prices[i]==null?'No price recorded.':deltas[i]===0?'At entry':deltas[i]>0?'Above entry · Bull leads':'Below entry · Bear leads';
+        $('quip').textContent=flip>0 && i>=flip?'The lead switched by day '+flip+'.':'Watch the dashed line. That’s the entry price.';
+        $('again').textContent=i===7?'Replay the week':'Skip to close';
+      }
+      frame(7);
+      $('scrub').oninput=e=>{clearInterval(timer);frame(+e.target.value)};
+      $('again').onclick=()=>{
+        clearInterval(timer);
+        if($('scrub').value!=='7')return frame(7);
+        let i=0;
+        frame(i);
+        if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+        timer=setInterval(()=>{
+          if(!live())return clearInterval(timer);
+          frame(++i);
+          if(i===7)clearInterval(timer);
+        },570);
+      };
+    }
+
+    function recap(history,seasonId){
+      const calls=history.filter(h=>quarter(h.day)===seasonId && ['won','lost'].includes(h.status));
+      if(!calls.length){$('season').hidden=true;return}
+      const wins=calls.filter(h=>h.status==='won');
+      const best=wins.filter(h=>h.share<50).sort((a,b)=>a.share-b.share)[0];
+      $('seasonLabel').textContent='Rivals · '+seasonId+' · '+calls.reduce((n,h)=>n+h.points,0)+' pts';
+      $('accuracy').textContent=Math.round(100*wins.length/calls.length)+'% accuracy · '+calls.length+' resolved';
+      $('best').textContent=best?'Best contrarian win · '+best.card_name+' · '+best.share+'% '+best.side:wins.length+' wins';
+      $('close').onclick=()=>$('close').closest('dialog').close();
+      $('save').onclick=async()=>{
+        try {
+          const canvas=document.createElement('canvas'),c=canvas.getContext('2d');
+          canvas.width=1080;canvas.height=1350;
+          const city=new Image(),moth=new Image();
+          city.src='/neo-tokyo.webp';moth.src=SPRITES+'moth-rare-pull.webp';
+          await Promise.all([city.decode(),moth.decode()]);
+          if(!live())return;
+          c.drawImage(city,0,0,1080,1350);
+          const shade=c.createLinearGradient(0,0,0,1350);
+          shade.addColorStop(0,'#06121aaa');shade.addColorStop(.55,'#07131eaa');shade.addColorStop(1,'#03101b');
+          c.fillStyle=shade;c.fillRect(0,0,1080,1350);
+          c.strokeStyle='#55efd1';c.lineWidth=4;c.strokeRect(46,46,988,1258);
+          function line(s,y,size,color='#effaff'){c.fillStyle=color;c.font='bold '+size+'px system-ui';c.fillText(s,95,y,890)}
+          line('PATHBINDER   /   CALL IT',150,48,'#55efd1');
+          line('Season recap',290,104);
+          c.imageSmoothingEnabled=false;c.drawImage(moth,275,320,530,530);
+          line($('accuracy').textContent,955,65);
+          line($('best').textContent,1045,40,'#ffb272');
+          line('pathbinder.gg   ·   '+$('seasonLabel').textContent,1230,37,'#55efd1');
+          $('print').src=$('png').href=canvas.toDataURL('image/png');
+          $('close').closest('dialog').showModal();
+        } catch(_){$('message').textContent='Could not prepare the recap. Try again.'}
+      };
+    }
+    load();
+  }
+
   function render() {
     var mount = el('callItPage');
     if (!mount) return;
     mount.innerHTML =
       '<div class="pbci-wrap">' +
-        '<header class="pbci-head">' +
+        '<header class="pbci-head"' + (_view === 'rivals' ? ' hidden' : '') + '>' +
           '<div class="pbci-eyebrow">◈ CALL IT</div>' +
           '<h1 class="pbci-title">Predict the Market</h1>' +
           '<p class="pbci-sub">Bull or bear? Lock a 7-day call on a card that is moving. ' +
@@ -480,6 +792,8 @@
         '<div class="pbci-tabs">' +
           '<button type="button" class="pbci-tab' + (_view === 'play' ? ' sel' : '') +
             '" onclick="PBCallIt._tab(\'play\')">PLAY</button>' +
+          '<button type="button" class="pbci-tab' + (_view === 'rivals' ? ' sel' : '') +
+            '" onclick="PBCallIt._tab(\'rivals\')">RIVALS</button>' +
           '<button type="button" class="pbci-tab' + (_view === 'board' ? ' sel' : '') +
             '" onclick="PBCallIt._tab(\'board\')">LEADERBOARD</button>' +
         '</div>' +
@@ -491,6 +805,7 @@
   function renderView() {
     var host = el('pbciView');
     if (!host) return;
+    if (_view === 'rivals') return renderRivals(host);
     if (_view === 'board') {
       host.innerHTML = '<section class="pbci-lb" id="pbciBoard"></section>';
       renderBoard();
@@ -747,7 +1062,7 @@
   }
 
   function tab(v) {
-    _view = (v === 'board') ? 'board' : 'play';
+    _view = ['board','rivals'].includes(v) ? v : 'play';
     if (typeof _pbHaptic === 'function') _pbHaptic('light');
     render();
     // Lazy-load the board the first time it is opened.
@@ -822,7 +1137,7 @@
           '<img src="' + SPRITES + 'moth-inspect.webp" alt="" onerror="this.style.display=\'none\'" ' +
             'style="width:96px;height:96px;object-fit:contain;margin-bottom:8px">' +
           '<div style="font-size:15px;color:var(--text);margin-bottom:4px">Call It</div>' +
-          '<div>Sign in to predict the market and track your calls.</div>' +
+          (window._pbRivalInvite ? '<div>Sign in, then open Call It to accept your challenge.</div>' : '<div>Sign in to predict the market and track your calls.</div>') +
           '<button type="button" class="pbci-lock" style="max-width:220px;margin:16px auto 0" ' +
             'onclick="if(window.openModal)openModal(\'loginModal\')">SIGN IN</button>' +
         '</div></div>';
@@ -830,6 +1145,7 @@
       return;
     }
 
+    if (window._pbRivalInvite) _view='rivals';
     // Always re-render the shell; refresh data each open so prices/calls are live.
     _loading = true;
     _loadError = false;
@@ -849,7 +1165,7 @@
     rebuildQueue(movers);
     _loading = false;
     _booted = true;
-    render();
+    if (_view !== 'rivals') render();
   }
 
   window.PBCallIt = {

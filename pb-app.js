@@ -2320,6 +2320,8 @@ function _loadAdmin(){
       showPage('avatar'); setMobileNav('');
     });
     document.getElementById('signOutBtn').addEventListener('click', () => {
+      window._pbRivalInvite = '';
+      document.getElementById('callItPage')?.replaceChildren();
       currentUser = null;
       cart = [];
       tradeOffers = [];
@@ -2446,7 +2448,7 @@ function _loadAdmin(){
     // NOTE: when PathBinder ships as a native iOS/Android app (Capacitor etc.)
     // history.pushState is a no-op inside a WebView — that's fine, the popstate
     // listener simply won't fire and the app behaves as it always has.
-    const _historyPages = new Set(['browse','collection','addCard','account','fairTrade','sets','avatar','landing']);
+    const _historyPages = new Set(['browse','collection','addCard','account','fairTrade','sets','callIt','avatar','landing']);
     let _suppressHistoryPush = false;  // true during popstate handling to avoid double-push
 
     function _pushPageState(pageId) {
@@ -37921,6 +37923,10 @@ function _loadAdmin(){
 
       // Direct page link: ?page=collection etc. (set by pushState on navigation)
       const pageParam = urlParams.get('page');
+      if (pageParam === 'callIt') {
+        const invite = location.hash.match(/^#rival=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i);
+        if (invite) window._pbRivalInvite = invite[1];
+      }
       if (pageParam && _historyPages.has(pageParam)) {
         window.history.replaceState({ page: pageParam }, '', '?page=' + pageParam);
         showPage(pageParam);
