@@ -10144,6 +10144,22 @@ function _loadAdmin(){
       </table></div>`;
     }
 
+    function pbReceiptTitle(order, listing) {
+      return order.listing_name || order.item_name || order.card_name || listing?.name ||
+        'Order #' + String(order.id).slice(0,8).toUpperCase();
+    }
+
+    function pbGoToReceipt(button) {
+      const id = button.dataset.order;
+      switchAccountTab('myOrders');
+      switchOrdersTab(button.dataset.side);
+      const row = Array.from(document.querySelectorAll('#ordersContent [data-receipt]'))
+        .find(el => el.dataset.receipt === id);
+      if (!row) return showToast('Order unavailable. Refresh your orders.');
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:'center'});
+    }
+
     function renderOrders() {
       const content = document.getElementById('ordersContent');
       if (!content || !currentUser) return;
@@ -10162,7 +10178,7 @@ function _loadAdmin(){
 
       content.innerHTML = mine.map(order => {
         const listing = listings.find(l => String(l.id) === String(order.listing_id));
-        const cardName = listing ? listing.name : (order.card_name || 'Unknown Card');
+        const cardName = _escHtml(pbReceiptTitle(order,listing));
         const photoSrc = listing && listing.photos && listing.photos[0] ? listing.photos[0] : '';
         const status = order.status || 'pending_payment';
         const isBuying = activeOrdersTab === 'buying';
@@ -10231,12 +10247,12 @@ function _loadAdmin(){
         var _clickAttr = listing
           ? ' onclick="viewDetail(\'' + listing.id + '\')" style="cursor:pointer;background:var(--surface);border:1px solid var(--border);padding:16px;margin-bottom:12px"'
           : ' style="background:var(--surface);border:1px solid var(--border);padding:16px;margin-bottom:12px"';
-        return '<div' + _clickAttr + '>' + `
+        return '<div tabindex="-1" data-receipt="' + _escHtml(String(order.id)) + '"' + _clickAttr + '>' + `
           <div style="display:flex;gap:12px;align-items:start;flex-wrap:wrap">
             ${photoSrc ? `<img src="${photoSrc}" style="height:60px;width:auto;border:1px solid var(--border);flex-shrink:0" loading="lazy" decoding="async">` : ''}
             <div style="flex:1;min-width:200px">
               <div style="color:var(--text);font-size:.9rem;margin-bottom:4px">${cardName}</div>
-              <div style="font-size:.75rem;color:var(--muted);margin-bottom:6px">Order #${order.id.slice(0,8).toUpperCase()} · ${_fmtDate(order.created_at)}</div>
+              <div style="font-size:.75rem;color:var(--muted);margin-bottom:6px">${cardName.startsWith('Order #') ? '' : 'Order #'+_escHtml(String(order.id).slice(0,8).toUpperCase())+' · '}${salesDateLabel(order.created_at)}</div>
               <div style="font-size:.78rem;margin-bottom:6px">
                 <span style="color:${statusColor[status] || 'var(--muted)'}">● ${statusLabel[status] || status}</span>
               </div>
@@ -12159,15 +12175,21 @@ function _loadAdmin(){
       const isVendor = tierAtLeast('enthusiast');
 
       // ── Purchase History (all users) ──────────────────────────────────────
+      const amount = value => value == null ? '—' : '$'+Number(value).toFixed(2);
+      const signed = value => value == null ? '—' : (value < 0 ? '−' : '+') + amount(Math.abs(value));
+      function receipt(o,listing,side) {
+        return `<button class="pb-order-link" data-side="${side}" data-order="${_escHtml(String(o.id))}"
+          onclick="pbGoToReceipt(this)">${_escHtml(pbReceiptTitle(o,listing))}<span>View order →</span></button>`;
+      }
       const purchases = orders.filter(o => o.buyer_id === currentUser.id);
       const purchaseRows = purchases.length
         ? purchases.map(o => {
             const listing = listings.find(l => String(l.id) === String(o.listing_id));
             return `<tr>
-              <td style="color:var(--text)">${listing ? listing.name : 'Unknown Card'}</td>
-              <td style="color:var(--muted);font-size:.8rem">${_fmtDate(o.created_at)}</td>
-              <td style="color:var(--teal)">$${(o.amount||0).toFixed(2)}</td>
-              <td><span class="badge badge-open" style="font-size:.6rem">${o.status||'—'}</span></td>
+              <td style="color:var(--text)">${receipt(o,listing,'buying')}</td>
+              <td style="color:var(--muted);font-size:.8rem">${salesDateLabel(o.created_at)}</td>
+              <td style="color:var(--teal)">${amount(o.amount)}</td>
+              <td><span class="badge badge-open" style="font-size:.6rem">${_escHtml((o.status||'—').replaceAll('_',' '))}</span></td>
             </tr>`;
           }).join('')
         : `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-size:.8rem">No purchases yet</td></tr>`;
@@ -12179,47 +12201,46 @@ function _loadAdmin(){
         const onlineSaleRows = onlineSales.length
           ? onlineSales.map(o => {
               const listing = listings.find(l => String(l.id) === String(o.listing_id));
-              const payout = o.seller_payout || 0;
+              const payout = o.seller_payout;
               return `<tr>
-                <td style="color:var(--text)">${listing ? listing.name : 'Unknown Card'}</td>
-                <td style="color:var(--muted);font-size:.8rem">${_fmtDate(o.created_at)}</td>
-                <td style="color:var(--green)">$${payout.toFixed(2)}</td>
-                <td><span class="badge" style="background:rgba(210,120,40,.1);color:var(--green);font-size:.6rem">${o.status||'—'}</span></td>
+                <td style="color:var(--text)">${receipt(o,listing,'selling')}</td>
+                <td style="color:var(--muted);font-size:.8rem">${salesDateLabel(o.created_at)}</td>
+                <td style="color:var(--green)">${amount(payout)}</td>
+                <td><span class="badge" style="background:rgba(210,120,40,.1);color:var(--green);font-size:.6rem">${_escHtml((o.status||'—').replaceAll('_',' '))}</span></td>
               </tr>`;
             }).join('')
           : `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-size:.8rem">No online sales yet</td></tr>`;
 
         // ── Offline Sales (vendor only) ─────────────────────────────────────
         const soldOffline = collectionItems.filter(c => c.sold_offline);
-        const totalOfflineRevenue = soldOffline.reduce((s,c) => s + (c.offline_sale_price||0), 0);
-        const totalOfflineProfit  = soldOffline.reduce((s,c) => s + ((c.offline_sale_price||0)-(c.purchase_price||0)), 0);
+        const totalOfflineRevenue = soldOffline.reduce((s,c) => s + Number(c.offline_sale_price||0), 0);
+        const totalOfflineProfit = soldOffline.some(c => c.purchase_price == null || c.offline_sale_price == null) ? null : soldOffline.reduce((s,c) => s + ((c.offline_sale_price||0)-(c.purchase_price||0)), 0);
 
         const offlineSaleRows = soldOffline.length
           ? [...soldOffline].sort((a,b)=>(b.offline_sale_date||'').localeCompare(a.offline_sale_date||'')).map(c => {
-              const profit = (c.offline_sale_price||0) - (c.purchase_price||0);
-              const sign = profit >= 0 ? '+' : '';
+              const profit = c.purchase_price == null || c.offline_sale_price == null ? null : c.offline_sale_price - c.purchase_price;
               return `<tr>
-                <td style="color:var(--text)">${c.card_name}${c.offline_buyer ? `<div style="font-size:.65rem;color:var(--muted)">${c.offline_buyer}</div>` : ''}</td>
-                <td style="color:var(--muted);font-size:.8rem">${c.offline_sale_date || '—'}</td>
+                <td style="color:var(--text)">${_escHtml(c.card_name || 'Unnamed card')}${c.offline_buyer ? `<div style="font-size:.65rem;color:var(--muted)">${_escHtml(c.offline_buyer)}</div>` : ''}</td>
+                <td style="color:var(--muted);font-size:.8rem">${salesDateLabel(c.offline_sale_date)}</td>
                 <td>
-                  <div style="color:var(--green);font-size:.82rem">$${(c.offline_sale_price||0).toFixed(2)}</div>
-                  <div style="font-size:.68rem;color:var(--muted)">cost $${(c.purchase_price||0).toFixed(2)}</div>
+                  <div style="color:var(--green);font-size:.82rem">${amount(c.offline_sale_price)}</div>
+                  <div style="font-size:.68rem;color:var(--muted)">Cost ${amount(c.purchase_price)}</div>
                 </td>
-                <td style="color:${profit>=0?'var(--green)':'var(--red)'};font-size:.8rem">${sign}$${Math.abs(profit).toFixed(2)}</td>
+                <td style="color:${profit>=0?'var(--green)':'var(--red)'};font-size:.8rem"><span class="pb-profit-label">Profit </span>${signed(profit)}</td>
               </tr>`;
             }).join('')
           : `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-size:.8rem">No offline sales recorded yet</td></tr>`;
 
         const offlineTotals = soldOffline.length ? `
-          <div style="display:flex;gap:16px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+          <div class="pb-receipt-totals" style="display:flex;flex-wrap:wrap;gap:16px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
             <span style="font-size:.72rem;color:var(--muted)">Total Revenue: <span style="color:var(--green)">$${totalOfflineRevenue.toFixed(2)}</span></span>
-            <span style="font-size:.72rem;color:var(--muted)">Total Profit: <span style="color:${totalOfflineProfit>=0?'var(--green)':'var(--red)'}">$${totalOfflineProfit>=0?'+':''}${totalOfflineProfit.toFixed(2)}</span></span>
+            <span style="font-size:.72rem;color:var(--muted)">Total Profit: <span style="color:${totalOfflineProfit>=0?'var(--green)':'var(--red)'}">${signed(totalOfflineProfit)}</span></span>
           </div>` : '';
 
         vendorHtml = `
           <div style="margin-top:28px">
             <div style="font-size:.75rem;color:var(--green);letter-spacing:.08em;margin-bottom:12px">Online Sales</div>
-            <div class="tx-table-wrap">
+            <div class="tx-table-wrap pb-receipts">
               <table class="tx-table">
                 <thead><tr><th>Card</th><th>Date</th><th>Payout</th><th>Status</th></tr></thead>
                 <tbody>${onlineSaleRows}</tbody>
@@ -12227,8 +12248,8 @@ function _loadAdmin(){
             </div>
           </div>
           <div style="margin-top:28px">
-            <div style="font-size:.75rem;color:var(--green);letter-spacing:.08em;margin-bottom:12px">Offline Sales</div>
-            <div class="tx-table-wrap">
+            <div style="font-size:.75rem;color:var(--green);letter-spacing:.08em;margin-bottom:12px">Manually logged sales</div>
+            <div class="tx-table-wrap pb-receipts">
               <table class="tx-table">
                 <thead><tr><th>Card</th><th>Date</th><th>Sale Price</th><th>Profit</th></tr></thead>
                 <tbody>${offlineSaleRows}</tbody>
@@ -12240,7 +12261,7 @@ function _loadAdmin(){
 
       el.innerHTML = `
         <div style="font-size:.75rem;color:var(--teal);letter-spacing:.08em;margin-bottom:12px">Purchase History</div>
-        <div class="tx-table-wrap">
+        <div class="tx-table-wrap pb-receipts">
           <table class="tx-table">
             <thead><tr><th>Card</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
             <tbody>${purchaseRows}</tbody>
@@ -20658,13 +20679,21 @@ function _loadAdmin(){
       }
 
       // Apply search filter (All Cards views always; list view inside binders too)
-      let _isSearching = false;
+      let _isSearching = false, loadingSizes = false;
       if (effectiveView === 'list' || isAllCards) {
         const q = (document.getElementById('binderListSearch')?.value || '').toLowerCase().trim();
         if (q) {
           _isSearching = true;
           const fraction = q.includes('/') && pbEnFraction(q);
-          if (fraction) pbLoadBinderSizes(renderBinder);
+          if (fraction && !pbBinderSet) {
+            loadingSizes = true;
+            const refresh = () => {
+              if (document.getElementById('binderListSearch')?.value.trim().toLowerCase() === q) renderBinder();
+            };
+            pbLoadBinderSizes(refresh, () => {
+              if (content.querySelector('.pb-size-wait')) content.querySelector('.pb-size-wait').textContent = 'Set sizes unavailable. Try a name.';
+            });
+          }
           activeItems = activeItems.filter(c => fraction ? pbBinderFraction(c,fraction) :
             (c.card_name || '').toLowerCase().includes(q) ||
             (c.set_name  || '').toLowerCase().includes(q) ||
@@ -20681,7 +20710,8 @@ function _loadAdmin(){
         if (summary) summary.innerHTML = _binderFilterChip();
         if (pagination) pagination.style.display = 'none';
         const _clearBtn = `<button onclick="clearBinderCardFilter()" style="margin-top:12px;padding:8px 18px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">Clear filter</button>`;
-        content.innerHTML = _binderCardFilter === 'ghost'
+        content.innerHTML = loadingSizes ? '<div role="status" class="coll-empty pb-size-wait">Checking set sizes…</div>'
+          : _binderCardFilter === 'ghost'
           ? `<div class="coll-empty">No wishlist cards here.<br>${_clearBtn}</div>`
           : _binderCardFilter === 'owned'
           ? `<div class="coll-empty">No owned cards here.<br>${_clearBtn}</div>`
@@ -20763,7 +20793,7 @@ function _loadAdmin(){
           _acOffset = firstBatch.length;
           const hasMore = !renderAll && _acOffset < _acItems.length;
           content.innerHTML = `
-            <div style="font-size:.63rem;color:var(--muted);letter-spacing:.06em;padding:7px 10px 4px;border-bottom:1px solid var(--border)">Drag any card to a binder to assign it</div>
+            <div style="font-size:.63rem;color:var(--muted);letter-spacing:.06em;padding:7px 10px 4px;border-bottom:1px solid var(--border)"><span class="pb-drag-hint">Drag any card to a binder to assign it</span><span class="pb-move-hint">Tap Select, choose cards, then tap Move.</span></div>
             <div id="binderGrid" style="display:flex;flex-direction:column">
               ${firstBatch.map(_acRenderListRow).join('')}
               ${hasMore ? '<div id="acSentinel" style="height:1px"></div>' : ''}
@@ -25735,12 +25765,12 @@ function _loadAdmin(){
     // The binder keeps individual copies, including Ghosts. Only load set metadata,
     // never send a collector's inventory to the catalog or deduplicate their rows.
     let pbBinderSet;
-    function pbLoadBinderSizes(refresh) {
+    function pbLoadBinderSizes(refresh,fail) {
       if (pbBinderSet) return;
       pbPrintedSets().then(index => {
         pbBinderSet ||= pbPrintedResolver(index);
         refresh();
-      }, () => showToast('Set sizes unavailable. Try searching by name.'));
+      }, fail || (() => showToast('Set sizes unavailable. Try searching by name.')));
     }
 
     function pbBinderFraction(card,spec) {
@@ -28510,7 +28540,7 @@ function _loadAdmin(){
     function _binderSelReset() {
       _binderSel = false; _binderSelIds.clear();
       var bar = document.getElementById('binderSelBar'); if (bar) bar.remove();
-      var tgl = document.getElementById('binderSelectToggle'); if (tgl) { tgl.style.background = 'transparent'; tgl.style.color = ''; tgl.title = 'Select cards to delete or move'; }
+      var tgl = document.getElementById('binderSelectToggle'); if (tgl) { tgl.setAttribute('aria-pressed','false'); tgl.style.background = 'transparent'; tgl.style.color = ''; tgl.title = 'Select cards to delete or move'; }
       try { document.querySelectorAll('#collectionContent .allcards-row, #collectionContent .acg-card').forEach(function(t){ _binderSelMark(t, false); }); } catch (_) {}
     }
     function _binderSelCapture(e) {
@@ -28531,6 +28561,7 @@ function _loadAdmin(){
       if (!currentUser) { showToast('Sign in first'); return; }
       _binderSel = !_binderSel;
       var btn = document.getElementById('binderSelectToggle');
+      if (btn) btn.setAttribute('aria-pressed', String(_binderSel));
       if (btn) { btn.style.background = _binderSel ? 'var(--accent)' : 'transparent'; btn.style.color = _binderSel ? 'var(--text-on-accent)' : ''; btn.title = _binderSel ? 'Cancel selection' : 'Select cards to delete or move'; }
       if (!_binderSel) {
         _binderSelIds.clear();
@@ -31347,6 +31378,9 @@ function _loadAdmin(){
           node.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s';
           node.addEventListener('mouseover', function() { this.style.background = 'var(--surface2)'; });
           node.addEventListener('mouseout',  function() { this.style.background = ''; });
+          node.setAttribute('role','button');
+          node.tabIndex = 0;
+          node.onkeydown = e => { if (e.key==='Enter' || e.key===' ') { e.preventDefault(); node.click(); } };
           node.dataset.ftCard = JSON.stringify({
             id: c.id, name: c.name, set: setName, number: num, image: img,
             rarity: c.rarity || null, _gameType: c._gameType || game
@@ -31354,6 +31388,7 @@ function _loadAdmin(){
           node.dataset.ftSide = side;
           node.addEventListener('click', function() {
             ftAddCard(this.dataset.ftSide, JSON.parse(this.dataset.ftCard));
+            if (document.getElementById('ftHoloModal'+side)?.open) ftCloseHoloModal(side);
           });
           node.innerHTML = (img ? '<img src="' + img + '" style="width:36px;height:auto;flex-shrink:0" loading="lazy" decoding="async">' :
                                   '<div style="width:36px;height:50px;background:var(--surface2);flex-shrink:0;border:1px solid var(--border)"></div>') +
@@ -32416,6 +32451,25 @@ function _loadAdmin(){
       var modal = document.getElementById('ftHoloModal' + side);
       if (!modal) return;
       modal.style.display = 'flex';
+      if (mode === 'search' && window.matchMedia('(max-width:780px)').matches && modal.showModal) {
+        if (!modal.open) modal.showModal();
+        const viewport = window.visualViewport;
+        if (viewport && !modal.releaseViewport) {
+          const fit = () => {
+            modal.style.setProperty('--trade-top',viewport.offsetTop+'px');
+            modal.style.setProperty('--trade-height',viewport.height+'px');
+          };
+          viewport.addEventListener('resize',fit);
+          viewport.addEventListener('scroll',fit);
+          fit();
+          modal.releaseViewport = () => {
+            viewport.removeEventListener('resize',fit);
+            viewport.removeEventListener('scroll',fit);
+            modal.releaseViewport = null;
+          };
+        }
+        modal.oncancel = event => { event.preventDefault(); ftCloseHoloModal(side); };
+      }
       // Populate game pills lazily on first open — empty containers in
       // the markup get filled from _FT_GAMES so adding a TCG only needs
       // one config entry. Idempotent — safe to call every open.
@@ -32434,7 +32488,7 @@ function _loadAdmin(){
       // Mode-specific actions
       if (mode === 'search') {
         var input = document.getElementById('ftSearch' + side);
-        if (input) setTimeout(function() { input.focus(); }, 80);
+        if (input) input.focus({preventScroll:true});
       } else if (mode === 'binder') {
         // Trigger the existing binder render so #ftBinderPicker{Side} populates
         if (typeof ftToggleBinder === 'function') {
@@ -32447,7 +32501,10 @@ function _loadAdmin(){
 
     function ftCloseHoloModal(side) {
       var modal = document.getElementById('ftHoloModal' + side);
-      if (modal) modal.style.display = 'none';
+      if (!modal) return;
+      modal.releaseViewport?.();
+      if (modal.open) modal.close();
+      modal.style.display = 'none';
     }
 
     // Side-panel SCAN button — opens the scan modal AND triggers the file

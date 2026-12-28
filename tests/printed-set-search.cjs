@@ -52,7 +52,7 @@ vm.runInNewContext(part('function _pbDetectCardNumber','async function ftSearch'
     const found=[];
     const fields={['ftSearch'+side]:{value:'47/165'},['ftResults'+side]:{
       style:{},appendChild:node=>found.push(JSON.parse(node.dataset.ftCard).id)}};
-    ctx.document={getElementById:id=>fields[id],createElement:()=>({style:{},dataset:{},addEventListener(){}})};
+    ctx.document={getElementById:id=>fields[id],createElement:()=>({style:{},dataset:{},setAttribute(){},addEventListener(){}})};
     await ctx.ftSearch(side);
     assert.deepEqual(found,['en-ex-47','en-mew-047']);
   }
