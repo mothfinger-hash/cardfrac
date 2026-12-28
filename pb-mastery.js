@@ -58,9 +58,11 @@
   }
 
   function addToShowcase(info, btn) {
+    var uid = window._pbMasteryUser?.();
+    if (!uid) return;
     var arr = readArr(SHOW_KEY);
-    if (!arr.some(function (x) { return x.key === info.key; })) {
-      arr.unshift({ key: info.key, name: info.name, game: info.game, base: info.baseTotal, rh: info.rhTotal || 0, ts: Date.now() });
+    if (!arr.some(function (x) { return x.uid === uid && x.key === info.key; })) {
+      arr.unshift({ uid: uid, key: info.key, name: info.name, game: info.game, base: info.baseTotal, rh: info.rhTotal || 0, ts: Date.now() });
       writeArr(SHOW_KEY, arr.slice(0, 50));
     }
     if (btn) { btn.textContent = "✓ In showcase"; btn.disabled = true; btn.style.opacity = ".7"; }
@@ -154,10 +156,10 @@
     const mint='#68f8db',gold='#ffb276',white='#f2fcf9',gray='#a7bfcb',ink='#07131e';
     const handle=info.handle?'@'+String(info.handle).replace(/^@/,''):'Collector';
     const show=$('#pbmShow');
-    if(readArr(SHOW_KEY).some(s=>s.key===info.key)){
+    if(readArr(SHOW_KEY).some(s=>s.uid===uid && s.key===info.key)){
       show.textContent='✓ In showcase';show.disabled=true;
     }
-    show.onclick=()=>addToShowcase(info,show);
+    show.onclick=()=>{if(active())addToShowcase(info,show)};
     $('#pbmClose').onclick=()=>dlg.close();
     dlg.onkeydown=e=>e.stopPropagation();
     dlg.onclose=()=>{cancelAnimationFrame(frame);dlg.remove();};

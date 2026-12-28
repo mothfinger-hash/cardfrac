@@ -2320,6 +2320,7 @@ function _loadAdmin(){
       showPage('avatar'); setMobileNav('');
     });
     document.getElementById('signOutBtn').addEventListener('click', () => {
+      window.pbCloseStudio?.();
       window._pbRivalInvite = '';
       document.getElementById('callItPage')?.replaceChildren();
       currentUser = null;
@@ -7625,12 +7626,29 @@ function _loadAdmin(){
     }
 
     let dashboardRefreshing = false;
+    let studioScript;
+    async function openCollectorStudio(target) {
+      const uid = currentUser?.id;
+      try {
+        if (!target && !uid) return;
+        if (!studioScript) studioScript = new Promise((resolve,reject) => {
+          const script = document.createElement('script');
+          script.src = '/pb-studio.js';
+          script.onload = resolve;
+          script.onerror = () => { studioScript = null; reject(new Error()); };
+          document.head.appendChild(script);
+        });
+        await studioScript;
+        if (uid === currentUser?.id) window.pbStudio({sb, target, uid, user:()=>currentUser?.id, items:()=>collectionItems});
+      } catch (_) { showToast('Could not open showcase. Try again.'); }
+    }
     // Mastered-sets showcase strip on the dashboard. Reads the localStorage
     // list that pb-mastery.js writes via "Add to showcase". Inline-styled so it
     // renders without pb-mastery.js (that module only loads on a set detail).
     function _masteredShowcaseStrip() {
       var arr;
       try { arr = JSON.parse(localStorage.getItem('pb_showcase_sets') || '[]'); } catch (_) { arr = []; }
+      arr = Array.isArray(arr) ? arr.filter(s => s && (!s.uid || s.uid === currentUser?.id)) : [];
       if (!arr.length) return '';
       var chips = arr.slice(0, 24).map(function (s, i) {
         var sub = s.rh ? (s.base + ' + ' + s.rh + ' RH') : (s.base + ' cards');
@@ -7650,6 +7668,7 @@ function _loadAdmin(){
     function _openMasteredFlex(i) {
       var arr;
       try { arr = JSON.parse(localStorage.getItem('pb_showcase_sets') || '[]'); } catch (_) { arr = []; }
+      arr = Array.isArray(arr) ? arr.filter(s => s && (!s.uid || s.uid === currentUser?.id)) : [];
       var s = arr[i]; if (!s) return;
       var info = { key: s.key, name: s.name, game: s.game,
         baseOwned: s.base, baseTotal: s.base, rhOwned: s.rh || 0, rhTotal: s.rh || 0,
@@ -7987,6 +8006,10 @@ function _loadAdmin(){
           ${_giveawayBanner()}
           ${_subsidiaryInvitesBanner()}
         </details>
+        <button onclick="openCollectorStudio()" style="display:flex;gap:10px;align-items:center;text-align:left;background:linear-gradient(110deg,var(--surface),#102830);color:var(--accent);border:1px solid var(--border);border-radius:12px;width:100%;margin:10px 0;padding:8px 12px;cursor:pointer">
+          <img alt="" src="/sprites/moth-rare-pull.webp" width="48" height="48">
+          <span style="flex:1"><b style="font:700 13px Orbitron,monospace">Living Showcase</b><br><span style="font:12px system-ui;color:var(--muted)">Display cards · Battles · Time capsules</span></span>›
+        </button>
         ${_masteredShowcaseStrip()}
         <!-- ── Two-column grid ──────────────────────────── -->
         <div class="ndash-grid">
@@ -28787,6 +28810,7 @@ function _loadAdmin(){
             ? '<div style="font-size:.78rem;color:var(--text);line-height:1.5;margin-bottom:10px;padding:10px 12px;background:var(--surface2);border-radius:var(--r-sm,6px)">' + _escHtml(effectiveBio) + '</div>'
             : '')
         + socialLinksHtml
+        + '<div data-case-slot></div>'
         + '<div style="display:flex;gap:8px;margin-top:18px">'
         +   (activeListings > 0
               ? '<button onclick="document.getElementById(\'sellerProfileSheet\').remove();showPage(\'browse\');setTimeout(function(){var s=document.getElementById(\'browseSearchInput\');if(s){s.value=\'' + _escJsAttr(name) + '\';applyBrowseFilters();}},120)" style="flex:1;padding:9px;border:1px solid var(--accent);background:var(--accent);color:var(--text-on-accent);font-family:\'Space Mono\',monospace;font-size:.75rem;font-weight:700;cursor:pointer;letter-spacing:.04em">VIEW LISTINGS</button>'
@@ -28799,8 +28823,19 @@ function _loadAdmin(){
             ? '<div style="text-align:center;margin-top:10px"><button onclick="openReportModal(\'profile\',\'' + sellerId + '\',\'' + _escJsAttr(name) + '\')" style="background:none;border:none;color:var(--muted);font-family:\'Space Mono\',monospace;font-size:.68rem;cursor:pointer;text-decoration:underline;letter-spacing:.04em">Report this user</button></div>'
             : '');
 
-      // Catalog photo contribution stat. Async-loaded so it doesn't
-      // block the modal paint. Hidden until we know the count is > 0.
+      // Only offer a showcase if this viewer can see it. Recheck on open.
+      const caseSlot = overlay.querySelector('[data-case-slot]');
+      if (caseSlot && !blocked) {
+        const viewer = currentUser?.id;
+        sb.rpc('pb_view_case', {target:sellerId}).then(({data}) => {
+          if (!data || !caseSlot.isConnected || viewer !== currentUser?.id) return;
+          const button = document.createElement('button');
+          button.style.cssText = 'width:100%;padding:12px;background:var(--surface);border:1px solid var(--accent);border-radius:10px;color:var(--accent);cursor:pointer';
+          button.textContent = 'View showcase · ' + data.title;
+          button.onclick = () => { if (viewer === currentUser?.id) openCollectorStudio(sellerId); };
+          caseSlot.appendChild(button);
+        }, () => {});
+      }
       setTimeout(function() { _fillProfileContribStat(sellerId); }, 0);
       setTimeout(function() { _fillProfileCallItStat(sellerId); }, 0);
     }
@@ -38032,8 +38067,11 @@ function _loadAdmin(){
     // Set up auth state listener
     // Rule: update UI immediately, fetch data in the background
     sb.auth.onAuthStateChange((event, session) => {
-      if (event==='SIGNED_OUT' || (event==='SIGNED_IN' && session?.user?.id!==currentUser?.id))
+      if (event==='SIGNED_OUT' || (event==='SIGNED_IN' && session?.user?.id!==currentUser?.id)) {
         window.pbResetAddSession?.();
+        window.pbCloseStudio?.();
+        document.querySelector('[data-case-slot]')?.replaceChildren();
+      }
       if (event === 'SIGNED_IN' && session?.user) {
         // If a different user signed in on this device than was last
         // active, wipe the personal localStorage keys so we don't
