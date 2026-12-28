@@ -24690,7 +24690,7 @@ function _loadAdmin(){
             copy.append(el);
           };
           line('strong',card.name || 'Unnamed card');
-          if (card.number != null && card.number !== "") line('b','#'+card.number);
+          if (card.number != null && card.number !== "") line('b','#'+(card.printedNumber||card.number));
           line('span',' '+(card.set?.name || 'Unknown set'));
           const ownership = pbPrintingStatus(card,context.game,context.lang);
           if (ownership) {
@@ -24719,6 +24719,10 @@ function _loadAdmin(){
         status.textContent = count ? (count === results.length ? count : count+' of '+results.length)+' matches' :
           (results.length ? 'No matches. Clear filters.' : 'No matches. Try a name or number.');
         if (count === 1 && results.length === 1) status.textContent = '1 match';
+        if (!results.length && context?.game==='pokemon' && context.lang==='EN') {
+          const fraction=pbEnFraction(input.value);
+          if (fraction) status.textContent='No verified matches. Try '+fraction.num+' to search all sets.';
+        }
         byId('pbReset').hidden = !set.value && !rarity.value;
       }
       set.onchange = rarity.onchange = paint;
@@ -24813,7 +24817,7 @@ function _loadAdmin(){
         if (!now && term.length < 2) {status.textContent='Type more or tap Search';return;}
         status.textContent='Searching…';
         timer=setTimeout(async()=>{
-          const pair=term.match(/^(.+?)\s+#?(\d+[a-z]?)(?:\/\d+)?$/i);
+          const pair=selected==='pokemon' && lang==='EN' && pbEnFraction(term) ? null : term.match(/^(.+?)\s+#?(\d+[a-z]?)(?:\/\d+)?$/i);
           const q=pair ? pair[1] : term.replace(/^#(?=\d)/,'');
           try {
             let cards = selected !== 'pokemon' ? await searchOtherTcgCards(selected,q) :
@@ -25605,6 +25609,68 @@ function _loadAdmin(){
       }
     }
 
+    // Add Card only. A printed fraction identifies a number AND a set size.
+    // The scanner deliberately keeps its broader number-only candidate pool.
+    function pbEnFraction(query) {
+      const match=query.trim().match(/^(?:(.+?)\s+)?#?\s*(\d+)\s*\/\s*(\d+)$/);
+      if(!match)return null;
+      return {..._pbDetectCardNumber(match[2]+'/'+match[3]),name:(match[1]||'').trim().toLowerCase()};
+    }
+
+    let pbPrintedIndex;
+    function pbPrintedSets() {
+      if(!pbPrintedIndex)pbPrintedIndex=Promise.all([
+        sb.from('set_metadata').select('id,name,printed_total').eq('game_type','pokemon'),
+        sb.from('set_map').select('ptcg_code,pd_code')
+      ]).then(([sets,aliases])=>{
+        if(sets.error || aliases.error || !sets.data?.length || !aliases.data?.length)
+          throw new Error('Set sizes unavailable');
+        return {sets:sets.data,aliases:aliases.data};
+      }).catch(error=>{pbPrintedIndex=null;throw error;});
+      return pbPrintedIndex;
+    }
+
+    function pbMatchFraction(rows,spec,{sets,aliases}) {
+      const norm=s=>String(s||'').trim().toLowerCase();
+      const byId=new Map(sets.map(s=>[norm(s.id),s]));
+      const byName=new Map(), byAlias=new Map();
+      function add(map,key,s){
+        if(!key || !s)return;
+        if(!map.has(key))map.set(key,new Set());
+        map.get(key).add(s);
+      }
+      for(const s of sets)add(byName,norm(s.name),s);
+      for(const a of aliases)add(byAlias,norm(a.pd_code),byId.get(norm(a.ptcg_code)));
+      const found=new Map();
+      for(const row of rows){
+        const n=_pbDetectCardNumber(row.card_number);
+        if(!n || n.num!==spec.num || (spec.name && !norm(row.name).includes(spec.name)))continue;
+        const code=norm(row.set_code), names=byName.get(norm(row.set_name));
+        const codes=byAlias.get(code);
+        // Short PokeData codes can refer to multiple sets. Prefer a unique
+        // full-name match, then an unambiguous alias or legacy catalog ID.
+        const set=names?.size===1 ? [...names][0] :
+          row.id.startsWith('en-') && codes ? (codes.size===1?[...codes][0]:null) : byId.get(code);
+        if((n.total ?? String(set?.printed_total))!==spec.total)continue;
+        const key=(set?.id||code||row.id)+'/'+n.num+'/'+norm(row.name);
+        if(!found.has(key)||row.id.startsWith('en-'))found.set(key,row);
+      }
+      return [...found.values()].sort((a,b)=>a.name.localeCompare(b.name));
+    }
+
+    async function pbSearchEnFraction(spec) {
+      const [result,index]=await Promise.all([
+        sb.from('catalog')
+          .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
+          .in('card_number',_pbCardNumberVariants(spec)).or(_pokemonENOrFilter()).limit(1000),
+        pbPrintedSets()
+      ]);
+      if(result.error)throw result.error;
+      return pbMatchFraction(result.data||[],spec,index).map(row=>({
+        ..._catalogRowToApiShape(row),printedNumber:row.card_number.split('/')[0]+'/'+spec.total
+      }));
+    }
+
     async function searchPokemonCards(pocket = null) {
       const input = document.getElementById('cardSearchInput');
       const query = pocket || (input ? input.value.trim() : '');
@@ -25627,18 +25693,28 @@ function _loadAdmin(){
         // Falls back to pokemontcg.io only when catalog returns nothing.
         // Offline: search the downloaded sets (Phase 2.5c) instead of the
         // network. Falls through to the catalog/API path once signal returns.
-        let cards = (!navigator.onLine && typeof _offlineCatalogSearch === 'function')
-          ? await _offlineCatalogSearch(query, 'pokemon')
-          : [];
+        const fraction=pbEnFraction(query);
+        let cards = [];
+        if (!navigator.onLine && typeof _offlineCatalogSearch === 'function') {
+          cards = await _offlineCatalogSearch(fraction ? fraction.num : query, 'pokemon');
+          // Older offline downloads contain no set-size index. Only trust
+          // complete fractions stored on the card itself in that case.
+          if (fraction) {
+            cards = cards.filter(card=>{
+              const n=_pbDetectCardNumber(card.number);
+              return n?.num===fraction.num && n.total===fraction.total &&
+                (!fraction.name || card.name.toLowerCase().includes(fraction.name));
+            });
+          }
+        } else if (fraction) {
+          cards = await pbSearchEnFraction(fraction);
+        }
         let total = cards.length;
         let source = navigator.onLine ? 'catalog' : 'offline';
 
-        // Card-number queries (e.g. "063" or "063/182") route through a
-        // catalog.card_number lookup instead of name search. Works across
-        // every TCG — falls into the EN path below since this page is
-        // EN-Pokemon scoped.
+        // Plain numbers still use the broad, shared lookup.
         const _acCardNum = (typeof _pbDetectCardNumber === 'function') ? _pbDetectCardNumber(query) : null;
-        if (_acCardNum) {
+        if (!fraction && _acCardNum) {
           try {
             const numRows = await _pbSearchCatalogByCardNumber(_acCardNum, 'en-', 1000);
             if (numRows && numRows.length) {
@@ -25648,7 +25724,7 @@ function _loadAdmin(){
           } catch(_) {}
         }
 
-        if (!cards.length) try {
+        if (!fraction && !cards.length) try {
           // RPC call uses the search_catalog_cards Postgres function for
           // trigram-similarity-ranked results — base cards surface above
           // their EX/VMAX/VSTAR variants because similarity scoring boosts
@@ -25670,7 +25746,7 @@ function _loadAdmin(){
         // Direct catalog query — RPC's trigram threshold can drop sets
         // it hasn't indexed yet (Mega Evolution Promos and similar).
         // ILIKE on name + id-prefix filter catches those.
-        if (cards.length === 0) {
+        if (!fraction && cards.length === 0) {
           try {
             const { data: direct, error: directErr } = await sb.from('catalog')
               .select('id, name, card_number, rarity, set_code, set_name, image_url, game_type, has_reverse_holo')
@@ -25693,7 +25769,7 @@ function _loadAdmin(){
         // litter the console. Same goes for card-number queries that
         // already failed the catalog lookup above (no point asking
         // pokemontcg.io to name-match "015/086").
-        const _apiUnsafe = /[#/:]/.test(query) || _acCardNum != null;
+        const _apiUnsafe = fraction || /[#/:]/.test(query) || _acCardNum != null;
         if (cards.length === 0 && !_apiUnsafe) {
           source = 'pokemontcg';
           const res  = await fetch(`https://api.pokemontcg.io/v2/cards?q=name:${encodeURIComponent(query)}*&pageSize=250&orderBy=name`);
@@ -25720,7 +25796,7 @@ function _loadAdmin(){
                 ? `<img src="${card.images.small}" alt="${card.name}" loading="lazy">`
                 : '<div style="height:70px;background:rgba(var(--accent-rgb),.04);display:flex;align-items:center;justify-content:center;color:rgba(var(--accent-rgb),.18);font-size:.5rem;letter-spacing:.1em">NO IMG</div>'}
               <div class="card-result-name">${card.name}</div>
-              <div class="card-result-set">${(card.set && card.set.name) || ''} #${card.number || '?'}</div>
+              <div class="card-result-set">${(card.set && card.set.name) || ''} #${card.printedNumber || card.number || '?'}</div>
           </div>`;
         }).join('');
 
