@@ -91,17 +91,32 @@
       ".pbc-chip.pbc-on{border-color:var(--accent);color:var(--accent);background:rgba(var(--accent-rgb),.08)}",
       ".pbc-mute{display:flex;align-items:center;gap:7px;font-size:.72rem;color:var(--muted);cursor:pointer;user-select:none}",
       ".pbc-mute input{accent-color:var(--accent)}",
-      // quests
-      ".pbc-quests{display:flex;flex-direction:column;gap:8px}",
-      ".pbc-quests-h{font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin-bottom:2px}",
-      ".pbc-quest{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}",
-      ".pbc-quest.done{opacity:.6;border-color:rgba(var(--accent-rgb),.4)}",
-      ".pbc-q-ico{flex:0 0 auto;font-size:.95rem;line-height:1.3;color:var(--muted)}",
-      ".pbc-quest.done .pbc-q-ico{color:var(--accent)}",
-      ".pbc-q-tx{flex:1;min-width:0}",
-      ".pbc-q-tx b{display:block;font-size:.78rem;color:var(--text);font-weight:700}",
-      ".pbc-q-tx span{display:block;font-size:.68rem;color:var(--muted);margin-top:2px;line-height:1.35}",
-      ".pbc-q-xp{flex:0 0 auto;font-size:.64rem;color:var(--accent);letter-spacing:.04em;white-space:nowrap;align-self:center}",
+      `
+      .pbc-board{border:1px solid #33505a;border-radius:16px;overflow:hidden;background:#0c1722;color:#f2faff;font:14px/1.45 system-ui,sans-serif;container-type:inline-size}
+      .pbc-board :is(small,b,[data-start]){font:700 11px/1.4 'Space Mono',monospace;letter-spacing:.6px;text-transform:uppercase;color:#50efd0}
+      .pbc-board b{color:#ffb678}
+      .pbc-board img{image-rendering:pixelated;object-fit:contain}
+      .pbc-city{display:flex;align-items:center;min-height:176px;justify-content:space-between;padding:16px;background:linear-gradient(0deg,#0c1722,transparent 85%),linear-gradient(90deg,#06101bf5,transparent 95%),url(/neo-tokyo.webp) center 54%/cover}
+      .pbc-city img{width:40%;max-width:154px;filter:drop-shadow(0 6px 5px #0009)}
+      .pbc-city h3{font:800 clamp(23px,8cqw,34px)/1.08 system-ui,sans-serif;letter-spacing:-1px;color:#f2faff;margin:9px 0;text-transform:none}
+      .pbc-city p{color:#cadae5;margin:0;max-width:37ch;font:14px/1.45 system-ui,sans-serif}
+      .pbc-action{padding:0 16px 14px}
+      .pbc-action input,.pbc-action button{display:block;width:100%;box-sizing:border-box;border:1px solid #33505a;border-radius:8px;min-height:44px}
+      .pbc-action input{background:#07111a;color:#fff;margin:5px 0 10px;padding:8px;font-size:16px}
+      .pbc-action button[data-start]{background:#50efd0;color:#062523;cursor:pointer}
+      .pbc-action [role=status]:not(:empty){color:#ffb678;padding-top:8px}
+      .pbc-progress{padding:14px 16px;background:#101f2d;color:#bfd1dd;font-size:12px;border-block:1px solid #2b404d}
+      .pbc-progress .pbc-bar{height:8px;background:#243747;border:0;margin:9px 0;border-radius:2px}
+      .pbc-progress .pbc-bar-fill{background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#101f2d calc(5% - 2px) 5%),#50efd0}
+      .pbc-quests{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 16px}
+      .pbc-quest{display:flex;align-items:center;gap:10px;text-align:left;color:#f2faff;padding:6px 10px;background:#101e2b;border:1px solid #2b404d;border-radius:10px;font:650 14px system-ui,sans-serif;cursor:pointer}
+      .pbc-quest[aria-pressed=true]{border-color:#50efd0;background:#0d2d31}
+      .pbc-quest:disabled{color:#a9bcc9;cursor:default}
+      .pbc-quest img{width:40px;height:42px}
+      .pbc-quest small{margin-left:auto;white-space:nowrap;letter-spacing:0}
+      @container(max-width:300px){.pbc-city,.pbc-quests,.pbc-action,.pbc-progress{padding-inline:10px}.pbc-quest{gap:6px;padding-inline:6px}.pbc-city img{width:35%}}
+      @container(min-width:680px){.pbc-quests{grid-template-columns:repeat(3,minmax(0,1fr))}.pbc-quests .pbc-xp-top{grid-column:1/-1}.pbc-city{justify-content:space-around}}
+      `,
       // frames (cosmetics)
       ".pbc-frames{display:flex;flex-direction:column;gap:8px}",
       ".pbc-frames-h{font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin-bottom:2px}",
@@ -118,10 +133,13 @@
 
   // ---- reaction bubble ----------------------------------------------------
   var _curTimer = null;
-  function dismiss() {
+  function dismiss(immediate) {
     var el = document.getElementById("pbcBubble");
     if (!el) return;
     if (_curTimer) { clearTimeout(_curTimer); _curTimer = null; }
+    // A single save can fire quest, level and frame reactions in one turn.
+    // Remove the old ID before mounting a replacement, even during a fade.
+    if (immediate === true) { el.remove(); return; }
     el.classList.add("pbc-out");
     setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 220);
   }
@@ -133,7 +151,7 @@
     opts = opts || {};
     if (muted()) return false;
     injectCss();
-    dismiss(); // only ever one companion on screen
+    dismiss(true); // only ever one companion on screen
 
     var who = (opts.who === "moth" || opts.who === "duffalo") ? opts.who : mascot();
     var label = who === "moth" ? "Moth" : "Duffalo";
@@ -162,7 +180,7 @@
     var ttl = (typeof opts.ttl === "number" && opts.ttl > 0) ? opts.ttl : 9000;
     _curTimer = setTimeout(dismiss, ttl);
     wrap.addEventListener("mouseenter", function () { if (_curTimer) { clearTimeout(_curTimer); _curTimer = null; } });
-    wrap.addEventListener("mouseleave", function () { if (!_curTimer) _curTimer = setTimeout(dismiss, 3500); });
+    wrap.addEventListener("mouseleave", function () { if (!_curTimer && wrap.isConnected && !wrap.classList.contains("pbc-out")) _curTimer = setTimeout(dismiss, 3500); });
     return true;
   }
 
@@ -172,19 +190,71 @@
     catch (_) {}
     return [];
   }
-  function questsHtml() {
-    var qs = quests();
-    if (!qs.length) return "";
-    var rows = qs.map(function (q) {
-      // Palette glyphs only: filled diamond = done, open diamond = open.
-      var ico = q.done ? "◆" : "◇";
-      return '<div class="pbc-quest' + (q.done ? " done" : "") + '">' +
-        '<span class="pbc-q-ico">' + ico + '</span>' +
-        '<span class="pbc-q-tx"><b>' + esc(q.title) + '</b><span>' + esc(q.desc) + '</span></span>' +
-        '<span class="pbc-q-xp">' + (q.done ? "✓ " : "+") + esc(q.xp) + (q.done ? "" : " XP") + '</span>' +
-        '</div>';
-    }).join("");
-    return '<div class="pbc-quests"><div class="pbc-quests-h">Quests</div>' + rows + '</div>';
+  // A selection changes the preview only. Completion belongs to the actual
+  // memory save, hunt creation or offer submission.
+  const actions = {
+    tell_story: ["Which card would you keep forever? Add a memory in The Archivist.", "Choose a card"],
+    set_the_hunt: ["Find a set with one to five cards left, then start a hunt.", "Browse sets"],
+    lend_hand: ["Got a friend's hunt link? Offer a missing card or send a lead.", "Open a hunt"]
+  };
+
+  function questBoard(qs, selected, p, per, into, pct) {
+    const active = qs.find(q => !q.done && q.id === selected) || qs.find(q => !q.done);
+    const [line, label] = active ? actions[active.id] || [active.desc, ""] : ["Every quest is complete. Your rewards are yours to keep.", ""];
+    const who = active ? active.who : mascot();
+    const pose = !active ? (p.muted ? "wave" : "celebrate") : active.id === "lend_hand" ? "inspect" : active.pose;
+    const next = cosmetics()?.items?.find(it => !it.unlocked && it.levelReq);
+    const remaining = next ? (next.levelReq - 1) * per - p.xp : 0;
+    const rows = qs.map(q => `
+      <button type="button" class="pbc-quest" data-quest="${esc(q.id)}"
+        aria-pressed="${q === active}" ${q.done ? "disabled" : ""}>
+        <img src="${spriteFor(q.who,q.pose)}" alt="">
+        <span>${esc(q.title)}</span><small>${q.done ? "✓ Done" : "+" + q.xp + " XP"}</small>
+      </button>`).join("");
+    return `<div class="pbc-board">
+      <div class="pbc-city" aria-live="polite">
+        <div><b>${esc(who)} / ${active ? active.xp + " XP" : "Complete"}</b>
+          <h3>${active ? esc(active.title) : "All clear!"}</h3><p>${esc(line)}</p></div>
+        <img alt="" src="${spriteFor(who,pose)}">
+      </div>
+      ${label ? `<div class="pbc-action">
+        ${active.id === "lend_hand" ? '<label>Shared hunt link<input type="url" required placeholder="https://pathbinder.gg/?hunt=…" autocomplete="off"></label>' : ""}
+        <button type="button" data-start="${active.id}">${esc(label)} →</button>
+        <div role="status"></div></div>` : ""}
+      <div class="pbc-progress">
+        <div class="pbc-xp-top"><small>Level ${p.level || 1}</small><b>${into} / ${per} XP</b></div>
+        <div class="pbc-bar"><div class="pbc-bar-fill" style="width:${pct}%"></div></div>
+        <div>${p.xp || 0} XP total · ${next ? remaining + " XP to unlock the " + esc(next.title) + " frame" : "All level frames unlocked"}</div>
+      </div>
+      <div class="pbc-quests">
+        <div class="pbc-xp-top"><b>Companion quests</b><small>${qs.filter(q=>q.done).length} / ${qs.length}</small></div>
+        ${rows}
+      </div></div>`;
+  }
+
+  function bindBoard(el) {
+    el.querySelectorAll("[data-quest]").forEach(btn => {
+      btn.onclick = () => {
+        el.dataset.quest = btn.dataset.quest;
+        renderPanel(el);
+        const target = el.querySelector(".pbc-action input, [data-start]");
+        if (target) {
+          target.focus({preventScroll:true});
+          target.scrollIntoView({block:"nearest"});
+        }
+      };
+    });
+    const start = el.querySelector("[data-start]");
+    if (!start) return;
+    const input = el.querySelector(".pbc-action input");
+    start.onclick = () => {
+      const error = window._pbStartQuest(start.dataset.start, input?.value.trim());
+      el.querySelector(".pbc-action [role=status]").textContent = error || "";
+      if (error && input) input.focus();
+    };
+    if (input) input.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); start.click(); }
+    };
   }
 
   // ---- frames / cosmetics section (reads the pb-app window hook) ----------
@@ -232,14 +302,7 @@
 
     el.innerHTML =
       '<div class="pbc-panel">' +
-        '<div>' +
-          '<div class="pbc-xp-top"><span class="pbc-lvl">LVL ' + (p.level || 1) + '</span>' +
-            '<span class="pbc-xp-num">' + into + ' / ' + per + ' XP to next</span></div>' +
-          '<div class="pbc-bar"><div class="pbc-bar-fill" style="width:' + pct + '%"></div></div>' +
-          '<div class="pbc-xp-num" style="margin-top:6px">' + (p.xp || 0) + ' XP earned total</div>' +
-        '</div>' +
-        questsHtml() +
-        cosmeticsHtml() +
+        questBoard(quests(), el.dataset.quest, p, per, into, pct) +
         '<div class="pbc-row">' +
           '<div>' +
             '<div class="pbc-xp-num" style="margin-bottom:6px">Companion</div>' +
@@ -252,8 +315,10 @@
           '</div>' +
           '<label class="pbc-mute"><input type="checkbox" id="pbcMute" ' + (isMuted ? "checked" : "") + '> Mute reactions</label>' +
         '</div>' +
+        cosmeticsHtml() +
       '</div>';
 
+    bindBoard(el);
     el.querySelectorAll(".pbc-chip").forEach(function (b) {
       b.onclick = function () {
         try { localStorage.setItem(MASCOT_KEY, b.getAttribute("data-who")); } catch (_) {}
