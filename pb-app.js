@@ -2320,7 +2320,7 @@ function _loadAdmin(){
       showPage('avatar'); setMobileNav('');
     });
     document.getElementById('signOutBtn').addEventListener('click', () => {
-      window.pbCloseStudio?.();
+      window.pbCloseStudio?.(); window.pbCloseChains?.();
       window._pbRivalInvite = '';
       document.getElementById('callItPage')?.replaceChildren();
       currentUser = null;
@@ -5005,6 +5005,24 @@ function _loadAdmin(){
     // ═══════════════════════════════════════════════════════════════
     // ===== ACCOUNT PAGE =====
     let activeOrdersTab = 'buying';
+
+    let chainScript;
+    async function openTradeChains() {
+      const uid = currentUser?.id;
+      if (!uid) return showToast('Sign in to use Trade Chains');
+      try {
+        if (!chainScript) chainScript = new Promise((resolve,reject) => {
+          const script = document.createElement('script');
+          script.src = '/pb-chains.js';
+          script.onload = resolve;
+          script.onerror = () => { chainScript = null; reject(new Error()); };
+          document.head.appendChild(script);
+        });
+        await chainScript;
+        if (currentUser?.id === uid)
+          window.pbChains({sb,uid,user:()=>currentUser?.id,items:()=>collectionItems});
+      } catch (_) { showToast('Unable to load Trade Chains. Try again.'); }
+    }
 
     async function renderTradeHistory() {
       const el = document.getElementById('tradeHistoryContent');
@@ -38069,7 +38087,7 @@ function _loadAdmin(){
     sb.auth.onAuthStateChange((event, session) => {
       if (event==='SIGNED_OUT' || (event==='SIGNED_IN' && session?.user?.id!==currentUser?.id)) {
         window.pbResetAddSession?.();
-        window.pbCloseStudio?.();
+        window.pbCloseStudio?.(); window.pbCloseChains?.();
         document.querySelector('[data-case-slot]')?.replaceChildren();
       }
       if (event === 'SIGNED_IN' && session?.user) {
