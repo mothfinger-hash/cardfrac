@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v768';
+const CACHE = 'pathbinder-v769';
 
 const PRECACHE = [
   '/offline.html',
@@ -647,6 +647,7 @@ const PRECACHE = [
   // Loads the first time a set detail opens. Precached so the first
   // completion of a return visit fires instantly.
   '/pb-mastery.js',
+  '/pb-studio.js',
   // /pb-callit.js — lazy-loaded "Call It" market-prediction game. Loads the
   // first time the Call It page opens. Precached so repeat visits are instant.
   '/pb-callit.js',
