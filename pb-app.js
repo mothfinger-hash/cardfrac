@@ -4219,9 +4219,33 @@ function _loadAdmin(){
     // Quest list + done flags for the companion panel (window hook).
     function _pbGetQuests() {
       return QUEST_DEFS.map(function (q) {
-        return { id: q.id, title: q.title, desc: q.desc, xp: q.xp, done: _pbQuestDone(q.id) };
+        return { id: q.id, title: q.title, desc: q.desc, xp: q.xp, who: q.who, pose: q.pose, done: _pbQuestDone(q.id) };
       });
     }
+    // Opening a quest never grants XP. The destination confirms completion.
+    function _pbStartQuest(id, link) {
+      if (!currentUser) return 'Sign in to start a quest.';
+      if (_pbQuestDone(id)) return 'Quest already complete.';
+      if (id === 'tell_story') {
+        if (!collectionItems.some(c => c.user_id === currentUser.id && !c.is_ghost && !c.sold_offline))
+          return 'Add a card to your binder first.';
+        pbOpenArchive();
+      } else if (id === 'set_the_hunt') {
+        showPage('sets');
+        setMobileNav('sets');
+      } else if (id === 'lend_hand') {
+        // Pass only the token to our viewer. Never navigate to a pasted URL.
+        let token;
+        try {
+          const url = new URL(link);
+          if ([window.location.origin, 'https://pathbinder.gg', 'https://www.pathbinder.gg'].includes(url.origin))
+            token = url.searchParams.get('hunt');
+        } catch (_) {}
+        if (!token || !token.trim()) return 'Paste a PathBinder hunt link shared by another collector.';
+        _ensureHunt(() => window.PBHunt.openPublic(token));
+      }
+    }
+    window._pbStartQuest = _pbStartQuest;
     let _pbQuestsSqlShown = false;
     let _pbQuestSyncTimer = null;
     async function _pbSyncQuestsToCloud() {
@@ -24184,6 +24208,7 @@ function _loadAdmin(){
               .eq('updated_at',old.updated_at):table.insert(payload);
             const {data,error}=await request.select('updated_at').single();
             if(error || !data?.updated_at)throw new Error();
+            if(currentUser?.id===uid) _pbCompleteQuest('tell_story');
             dialog.close();
             if(!live())return;
             old={...payload,updated_at:data.updated_at};
