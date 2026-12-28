@@ -7,3 +7,4 @@ Disallow: /api/
 Disallow: /shippo-oauth-redirect
 
 Sitemap: https://pathbinder.gg/sitemap.xml
+Sitemap: https://pathbinder.gg/sitemap-sets.xml

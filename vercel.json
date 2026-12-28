@@ -50,6 +50,10 @@
     { "source": "/card-scanner-app", "destination": "/card-scanner-app.html" },
     { "source": "/magic-collection-tracker", "destination": "/magic-collection-tracker.html" },
     { "source": "/yugioh-collection-tracker", "destination": "/yugioh-collection-tracker.html" },
+    { "source": "/sets", "destination": "/api/sets" },
+    { "source": "/sets/:game", "destination": "/api/sets?game=:game" },
+    { "source": "/sets/:game/:set", "destination": "/api/sets?game=:game&set=:set" },
+    { "source": "/sitemap-sets.xml", "destination": "/api/sitemap-sets" },
     { "source": "/b/:username", "destination": "/api/share?type=collection&u=:username" },
     { "source": "/i/:code", "destination": "/api/share?type=invite&code=:code" }
   ],
