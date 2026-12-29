@@ -131,6 +131,7 @@
     }
 
     function closeCardScanner() {
+      pbLastSuggestion = null;
       const modal = document.getElementById('scannerModal');
       modal.style.display = 'none';
       window._detectedSlab = null;
@@ -2942,6 +2943,11 @@
       if (window._posSaleMode) {
         return _posSaleFromMatch(cardId, cardName);
       }
+      if (typeof pbScanStats === 'function' && pbLastSuggestion?.id && cardId &&
+          String(pbLastSuggestion.id) !== String(cardId)) {
+        pbScanStats('single',[],0,pbLastSuggestion.owner);
+      }
+      pbLastSuggestion = null;
       // Fetch full card data from catalog then quick-save directly to
       // the binder. The legacy "Add to Binder" modal is bypassed so the
       // user doesn't lose progress if the page reloads under memory
@@ -4517,7 +4523,12 @@
 
     // ── Scanner — full-image OCR + name×number search + CLIP fallback ──────────
     // opts.silent=true → skip all UI updates, return match array (used by multi-scan)
+    var pbLastSuggestion;
     async function runMatch(dataURL, opts) {
+      const measured = !opts?.silent && !window._posSaleMode && typeof pbScanStats === 'function';
+      const scanStart = measured ? Date.now() : 0;
+      const scanOwner = measured ? currentUser?.id : null;
+      if (measured) pbLastSuggestion = null;
       const silent = !!(opts && opts.silent);
 
       // Stash the user's scan photo so that when they confirm a match,
@@ -5381,6 +5392,10 @@
             showScanResults(final);
           }
         }
+        if (measured && !window._posSaleMode) {
+          pbLastSuggestion = {id:final[0]?.id, owner:scanOwner};
+          pbScanStats('single',[final[0]],Date.now()-scanStart,scanOwner);
+        }
         return final;
       } catch(err) {
         console.error('[Scanner]', err);
@@ -5958,6 +5973,11 @@
       }
       if(pipeline)window._lastSpreadTimings={firstMatchMs,totalMs:Date.now()-started,
         candidates:results.filter(r=>r.selectedMatch).length};
+      if (typeof pbScanStats === 'function') {
+        const mode = pipeline ? 'spread' : 'batch';
+        pbScanStats(mode,results.map(r=>r.selectedMatch),Date.now()-started,owner);
+        results.forEach(r=>{ r.measureMode=mode; });
+      }
       renderMultiScanReview();
     }
 
@@ -6128,6 +6148,10 @@
       var r    = _multiScanResults[cardIdx];
       var list = source === 'search' ? r._searchResults : r.matches;
       if (!list || matchIdx >= list.length) return;
+      if (typeof pbScanStats === 'function' && r.measureMode && r.selectedMatch?.id &&
+          list[matchIdx]?.id && r.selectedMatch.id !== list[matchIdx].id) {
+        pbScanStats(r.measureMode,[],0,currentUser?.id);
+      }
       r.selectedMatch = list[matchIdx];
       if(r.reviewReason)r.reviewReason='Your selection';
       r.included      = true;

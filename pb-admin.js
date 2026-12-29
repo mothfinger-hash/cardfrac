@@ -55,6 +55,21 @@ function _pbInjectAdminMarkup(){
     #adminPage .admin-ov-val{font-family:'Orbitron',monospace;font-size:1.35rem;font-weight:800;color:var(--text);line-height:1.1}
     #adminPage .admin-ov-lbl{font-size:.7rem;letter-spacing:.04em;color:var(--muted);margin-top:6px;text-transform:uppercase}
     #adminPage .admin-ov-sub{font-size:.71rem;color:var(--muted);margin-top:3px;font-style:italic}
+    #adminPage .pb-period,#adminPage .pb-range{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+    #adminPage .pb-period select{color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px;font:inherit;letter-spacing:0}
+    #pbInsights{font-size:12px;line-height:1.6;color:var(--muted);padding-bottom:14px}
+    #pbInsights summary{cursor:pointer;padding:7px 0}
+    #pbInsights .pb-brief{display:flex;align-items:center;gap:14px;background:linear-gradient(100deg,rgba(23,193,165,.11),transparent);border:1px solid var(--border);border-radius:12px;margin:8px 0 12px;padding:9px 14px;color:var(--text)}
+    #pbInsights .pb-brief b,#pbInsights .pb-scan-grid b{color:var(--accent)}
+    #pbInsights img{width:56px;height:64px;object-fit:contain;image-rendering:pixelated}
+    #pbInsights .pb-spark{display:flex;gap:clamp(1px,.3vw,4px);height:66px;margin-top:14px}
+    #pbInsights .pb-spark button{display:flex;align-items:flex-end;flex:1;min-width:0;padding:0;border:0;background:none;cursor:pointer}
+    #pbInsights .pb-spark i{width:100%;max-width:60px;margin:auto auto 0;background:var(--accent);border-radius:3px 3px 0 0}
+    #pbInsights .pb-spark .picked i{background:var(--copper)}
+    #pbInsights .pb-range{font-size:11px;border-top:1px solid var(--border);padding-top:5px}
+    #pbInsights output{color:var(--text)}
+    #pbInsights .pb-scan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}
+    #pbInsights .pb-scan-grid .admin-ov-val{margin:8px 0;color:var(--accent)}
     </style>
 <div class="admin-layout"><div role="navigation" class="admin-tabs" aria-label="Admin sections">
       <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h6v7H4z M14 4h6v4h-6z M4 15h6v5H4z M14 12h6v8h-6z"/></svg>Overview</button>
@@ -67,6 +82,13 @@ function _pbInjectAdminMarkup(){
 <div class="admin-panel active" id="adminOverview">
       <div class="admin-ov-h">Moderation Queues</div>
       <div class="admin-ov-grid" id="ovModeration"></div>
+      <label class="pb-period admin-ov-h">Growth &amp; scanner
+        <select id="pbPeriod" onchange="loadAdminInsights()">
+          <option value="1">Today</option><option selected value="7">7 days</option>
+          <option value="30">30 days</option><option value="90">90 days</option>
+        </select>
+      </label>
+      <div id="pbInsights" aria-live="polite"></div>
       <div class="admin-ov-h">Platform Revenue (est.)</div>
       <div class="admin-ov-grid" id="ovRevenue"><div class="admin-ov-tile"><div class="admin-ov-val">…</div><div class="admin-ov-lbl">Loading</div></div></div>
       <div class="admin-ov-h">Users &amp; Subscriptions</div>
@@ -2727,7 +2749,83 @@ async function adminClearPcLink(catalogId){
 // a failed/blocked query renders an em-dash rather than throwing. Money
 // fields (orders.platform_fee / orders.amount / shop_sales.total_price)
 // are treated as dollar-denominated, matching the Payments page.
+// Insights show observed outcomes only. Replacements are actions, not adjudicated errors.
+let pbInsightTicket = 0;
+async function loadAdminInsights() {
+  const host=document.getElementById('pbInsights');
+  const days=document.getElementById('pbPeriod');
+  if (!host || !days) return;
+  const ticket=++pbInsightTicket;
+  host.textContent='Loading activity…';
+  try {
+    const {data,error}=await sb.rpc('pb_admin_insights',{p_days:Number(days.value)});
+    if (ticket!==pbInsightTicket) return;
+    if (error || !data) throw error;
+    paintAdminInsights(host,data);
+  } catch (_) {
+    if (ticket===pbInsightTicket) host.innerHTML='<button class="btn-outline" onclick="loadAdminInsights()">Retry</button> Activity unavailable. The rest of Admin is still available.';
+  }
+}
+
+function paintAdminInsights(host,data) {
+  const fmt=n=>Number(n).toLocaleString('en-US');
+  const pct=(n,total)=>total ? Math.round(n*100/total)+'%' : '—';
+  const duration=n=>n==null?'—':n<1000?fmt(n)+' ms':(n/1000).toFixed(1)+' s';
+  const dayLabel=s=>new Date(s+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+  const rows=data.daily, today=rows.at(-1);
+  const peak=Math.max(1,...rows.map(r=>r.signups));
+  const stat=(value,name,sub)=>'<div class="admin-ov-tile"><div class="admin-ov-val">'+value+'</div><div class="admin-ov-lbl">'+name+'</div><div class="admin-ov-sub">'+sub+'</div></div>';
+  const modes={single:'Single',batch:'Batch',spread:'3×3 page'};
+  const sum=k=>data.scans.reduce((n,r)=>n+Number(r[k]),0);
+  const visits=data.since ? fmt(data.active) : '—';
+  const current=data.since ? fmt(data.dau)+' active today · '+fmt(data.mau)+' in 30 days' : 'Waiting for signed-in visits';
+  const previous=fmt(data.previous)+' in prior '+rows.length+(rows.length===1?' day':' days');
+  const retention=data.retention.map(r=>stat(pct(r.returned,r.eligible),'Day '+Number(r.n)+' return',
+    r.eligible ? fmt(r.returned)+' of '+fmt(r.eligible)+' eligible' : 'Awaiting a mature cohort')).join('');
+  const chart=rows.length>1 ? `<div class="pb-spark" role="group" aria-label="Registrations by UTC day">
+    ${rows.map((r,i)=>`<button type="button" aria-label="${dayLabel(r.d)}, ${fmt(r.signups)} registrations" data-day="${i}"><i style="height:${Math.max(2,100*r.signups/peak)}%;opacity:${r.signups?1:0.2}"></i></button>`).join('')}
+    </div><div class="pb-range"><span>${dayLabel(rows[0].d)}</span><output></output><span>${dayLabel(today.d)}</span></div>` : '';
+  const scanCards=data.scans.filter(r=>r.runs).map(r=>`<div class="admin-ov-tile">
+    <b>${modes[r.mode]}</b> · ${fmt(r.runs)} runs
+    <div class="admin-ov-val">${pct(r.suggested,r.slots)}</div>
+    ${fmt(r.suggested)} of ${fmt(r.slots)} suggested<br>
+    Avg ${duration(r.mean_ms)} · P95 ${duration(r.p95_ms)}<br>
+    ${fmt(r.replacements)} replacements
+  </div>`).join('');
+  host.innerHTML=`<div class="pb-brief"><img alt="" src="/sprites/duffalo-inspect.webp">
+    <div><b>Duffalo’s daily briefing · ${dayLabel(today.d)} UTC</b>
+    <div>${fmt(today.signups)} new today · ${data.since?fmt(data.dau)+' active today':'Activity pending'}</div></div></div>
+    <div class="admin-ov-grid">
+    ${stat(fmt(data.signups),'New accounts',previous)}
+    ${stat(pct(data.owners,data.signups),'Own a card',fmt(data.owners)+' of '+fmt(data.signups)+' new accounts')}
+    ${stat(visits,'Active accounts',current)}
+    ${retention}</div>
+    ${chart}
+    <details><summary>How these numbers work</summary>
+    UTC days include today so far. The comparison uses full prior days. Ownership excludes ghosts and reflects current holdings.
+    Activity counts signed-in visits ${data.since?'since '+dayLabel(data.since):'once tracking begins'}. Earlier days are missing.
+    Return rates measure visits exactly 7 or 30 days after signup, for return dates in the last ${rows.length} completed days and signups since tracking began.</details>
+    <div class="admin-ov-h">Scanner performance</div>
+    ${scanCards ? '<div class="pb-scan-grid">'+scanCards+'</div><p>Top suggestions · '+fmt(sum('ocr'))+' OCR · '+fmt(sum('visual'))+' visual · '+fmt(sum('suggested')-sum('ocr')-sum('visual'))+' exact or other</p>' : '<p>No completed runs recorded for this period.</p>'}
+    <details><summary>What counts as a suggestion?</summary>
+    A suggested card may still be wrong. Replacements count changes to an existing pick. P95 is the time by which 95% of runs finished.
+    Times cover recognition through results, per run including whole pages. Single scans exclude POS, slab handoffs and early exits.</details>`;
+  const out=host.querySelector('output');
+  function highlight(button) {
+    const row=rows[button.dataset.day];
+    out.textContent=dayLabel(row.d)+' · '+fmt(row.signups)+' new'+(row.active==null?'':' · '+fmt(row.active)+' active');
+    host.querySelector('.pb-spark .picked')?.classList.remove('picked');
+    button.classList.add('picked');
+  }
+  if (out) {
+    const buttons=host.querySelectorAll('.pb-spark button');
+    buttons.forEach(b=>{b.onclick=b.onfocus=b.onmouseenter=()=>highlight(b);});
+    highlight(buttons[buttons.length-1]);
+  }
+}
+
 async function renderAdminOverview(){
+  loadAdminInsights();
   function $(id){ return document.getElementById(id); }
   function money(n){ return '$' + (Number(n)||0).toLocaleString(undefined, {maximumFractionDigits:0}); }
   function show(v){ return (v===null||v===undefined) ? '—' : v; }

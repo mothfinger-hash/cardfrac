@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js?v=783';
+  s.src = '/pb-admin.js?v=784';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -2272,7 +2272,38 @@ function _loadAdmin(){
       }
     }
 
+    // Aggregate telemetry only. Keep analytics failures off the application path.
+    var pbDayKey;
+    function pbVisitDay() {
+      if (!currentUser?.id || document.hidden) return;
+      const key = currentUser.id + ':' + new Date().toISOString().slice(0,10);
+      if (key === pbDayKey) return;
+      pbDayKey = key;
+      pbMeasure({p_mode:'visit'}, currentUser.id).then(ok => {
+        if (!ok && pbDayKey === key) pbDayKey = null;
+      });
+    }
+    document.addEventListener('visibilitychange', pbVisitDay);
+    async function pbMeasure(params, owner) {
+      try {
+        if (!owner || owner !== currentUser?.id) return false;
+        const {error} = await sb.rpc('pb_measure',params);
+        return !error;
+      } catch (_) { return false; }
+    }
+    function pbScanStats(mode, picks, elapsed, owner) {
+      try {
+        const chosen = picks.filter(Boolean);
+        pbMeasure({p_mode:mode, p_slots:picks.length, p_suggested:chosen.length,
+          p_elapsed:Math.max(0,elapsed),
+          p_ocr:chosen.filter(m=>m._ocr && !m._exact).length,
+          p_visual:chosen.filter(m=>!m._ocr && !m._exact && Number.isFinite(m.similarity)).length
+        }, owner);
+      } catch (_) { /* telemetry must never interfere with scanner review */ }
+    }
+
     function updateAuthUI() {
+      pbVisitDay();
       renderBinderSidebar();
       const authSection = document.getElementById('authSection');
       const userSection = document.getElementById('userSection');
@@ -2656,6 +2687,7 @@ function _loadAdmin(){
     }
 
     function showPage(pageId) {
+      pbVisitDay();
       const ticket = ++pbAddTicket;
       // Clear any active bulk-select mode so its floating bar doesn't linger
       // when navigating away from Sets / Collection.
