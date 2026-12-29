@@ -21,24 +21,9 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// Username lookup for a friendlier collection title. Anon/public — same source
-// as the public ?binder= view. Best-effort; never blocks the response.
-async function displayNameFor(username) {
-  try {
-    const base = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_KEY;
-    if (!base || !key) return null;
-    const r = await fetch(base + '/rest/v1/public_profiles_display?username=eq.' +
-      encodeURIComponent(username) + '&select=name,shop_name,username&limit=1',
-      { headers: { apikey: key, Authorization: 'Bearer ' + key } });
-    if (!r.ok) return null;
-    const rows = await r.json();
-    const p = rows && rows[0];
-    return p ? (p.shop_name || p.name || p.username || null) : null;
-  } catch (_) { return null; }
-}
+const {preview} = require('./_lib/binder-preview');
 
-function page({ title, description, image, redirect }) {
+function page({ title, description, image, redirect, canonical=redirect }) {
   return `<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8" />
@@ -50,12 +35,16 @@ function page({ title, description, image, redirect }) {
 <meta property="og:title" content="${esc(title)}" />
 <meta property="og:description" content="${esc(description)}" />
 <meta property="og:image" content="${esc(image)}" />
-<meta property="og:url" content="${esc(redirect)}" />
+<meta property="og:url" content="${esc(canonical)}" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="${esc(title)}" />
+<meta name="twitter:image:alt" content="${esc(title)}" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${esc(title)}" />
 <meta name="twitter:description" content="${esc(description)}" />
 <meta name="twitter:image" content="${esc(image)}" />
-<link rel="canonical" href="${esc(redirect)}" />
+<link rel="canonical" href="${esc(canonical)}" />
 </head><body style="background:#0F0D0A;color:#F2ECD8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-align:center;padding:60px 20px">
 <p>Opening PathBinder…</p>
 <p><a href="${esc(redirect)}" style="color:#FF5C00">Continue to PathBinder</a></p>
@@ -82,18 +71,20 @@ module.exports = async (req, res) => {
       const u = (url.searchParams.get('u') || '').trim();
       const b = (url.searchParams.get('b') || '').trim();
       const view = (url.searchParams.get('view') || '').trim();
-      const name = await displayNameFor(u);
-      const owner = name || (u ? u : 'A collector');
-      // Forward the specific-binder / view params so the shared view opens the
-      // same binder the owner meant (the /b/:username rewrite preserves them).
-      let redirect = ORIGIN + '/?binder=' + encodeURIComponent(u);
-      if (b) redirect += '&b=' + encodeURIComponent(b);
-      if (view) redirect += '&view=' + encodeURIComponent(view);
+      const data = await preview(u,b,view).catch(()=>null);
+      const params = new URLSearchParams();
+      if (b) params.set('b',b);
+      if (view) params.set('view',view);
+      const canonical = ORIGIN+'/b/'+encodeURIComponent(u)+(params.size?'?'+params:'');
+      const redirect = ORIGIN+'/?binder='+encodeURIComponent(u)+(params.size?'&'+params:'');
+      const count = data?.count;
       out = page({
-        title: owner + "'s trading card collection — PathBinder",
-        description: 'See the collection value and top cards. Track yours free at pathbinder.gg.',
-        image: ORIGIN + '/api/og?type=collection&u=' + encodeURIComponent(u),
-        redirect: redirect,
+        title: data ? data.title+' by '+data.handle+' · PathBinder' : 'Explore a binder on PathBinder',
+        description: data ? [count!=null ? count.toLocaleString('en-US')+(count===1?' card':' cards') : null,
+          data.paged ? data.cols+' × '+data.cols+' binder' : 'Collection','Open on PathBinder'].filter(Boolean).join(' · ') :
+          'Open the shared collection on PathBinder.',
+        image: ORIGIN+'/api/og?'+new URLSearchParams({type:'collection',u,...Object.fromEntries(params),v:'2'}),
+        canonical, redirect
       });
     }
 

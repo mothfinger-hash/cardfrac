@@ -10276,7 +10276,8 @@ function _loadAdmin(){
       // the collection OG card instead of index.html's generic preview. The
       // route redirects humans to ?binder=<username>; b/view ride along as query
       // (Vercel merges them into the rewrite) and are forwarded on redirect.
-      let url = `${window.location.origin}/b/${encodeURIComponent(username)}`;
+      const origin = typeof _isNativeApp === 'function' && _isNativeApp() ? 'https://pathbinder.gg' : window.location.origin;
+      let url = `${origin}/b/${encodeURIComponent(username)}`;
       if (binderId) {
         const params = [`b=${encodeURIComponent(binderId)}`];
         // Carry the layout you're viewing so the shared binder opens in the
@@ -10291,11 +10292,15 @@ function _loadAdmin(){
     function copyShareLink() {
       const slug = getShareUsername();
       if (!slug) { showToast('Sign in to share your binder'); return; }
-      console.log('[Share] currentBinderId:', currentBinderId, '| slug:', slug);
       const url = getShareUrl(slug, currentBinderId);
       // Native: open the OS share sheet (Messages/WhatsApp/etc.) — the growth
       // loop. Web: copy to clipboard as before.
-      if (typeof _isNativeApp === 'function' && _isNativeApp()) { _pbShare({ title: 'My PathBinder collection', text: 'Check out my card collection on PathBinder', url: url }); return; }
+      if (typeof _isNativeApp === 'function' && _isNativeApp()) {
+        // Send one URL. Some share targets concatenate text and URL verbatim.
+        const name = currentBinderId && binders.find(b => b.id === currentBinderId)?.name;
+        _pbShare({ title: name ? name + ' · PathBinder' : 'My PathBinder collection', url });
+        return;
+      }
       navigator.clipboard.writeText(url).then(() => {
         showToast('Share link copied! Send it to anyone.');
       }).catch(() => {
