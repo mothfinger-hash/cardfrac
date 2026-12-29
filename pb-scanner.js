@@ -4552,6 +4552,8 @@
         }
       }
 
+      const pipeline=opts?.pipeline;
+      let releaseCatalog;
       if (!silent) setScanStatus('Reading card text…');
       try {
         // ── Scan timing instrumentation (measurement only, no behavior
@@ -4585,12 +4587,17 @@
           console.warn('[Scanner] stitched OCR failed, falling back to full image:', e);
           return ocrCardText(dataURL);
         }).then(function(r){ _tmark.ocrMs = Math.round(_now()); return r; });
-        const _clipP = window._getClipEmbedding(dataURL).then(function(r){ _tmark.clipMs = Math.round(_now()); return r; });
+        const _clipP = (pipeline ? pipeline.embed(dataURL) : window._getClipEmbedding(dataURL)).then(function(r){ _tmark.clipMs = Math.round(_now()); return r; });
         const [rawFullText, fullEmbedding] = await Promise.all([
           _stitchedP,
           _clipP,
         ]);
         _tmark.ocrClipMs = Math.round(_now());
+        if(pipeline){
+          if(!pipeline.isCurrent())return [];
+          releaseCatalog=await pipeline.catalog();
+          if(!pipeline.isCurrent())return [];
+        }
 
         // Count the scan only now that the backend round-trip succeeded — an
         // offline or errored scan throws above into catch and never burns quota.
@@ -4609,8 +4616,8 @@
         }
 
         // ── Graded slab detection ────────────────────────────────────────────
-        window._detectedSlab = parseGradedSlab(fullText);
-        if (window._detectedSlab) {
+        if (!silent) window._detectedSlab = parseGradedSlab(fullText);
+        if (!silent && window._detectedSlab) {
           console.log('[Scanner] Slab detected:', window._detectedSlab);
           // ALWAYS hand off to the slab handler when a slab is detected.
           // Previously this was gated on certNumber being truthy — but
@@ -4620,10 +4627,8 @@
           // paste-cert UI. The slab handler now gracefully shows a
           // manual cert-entry input + paste-text area when the cert
           // number is missing.
-          if (!silent) {
-            await handleSlabScan(window._detectedSlab);
-            return [];
-          }
+          await handleSlabScan(window._detectedSlab);
+          return [];
         }
 
         // Detect language + TCG FIRST so the parsers can route by game.
@@ -5350,7 +5355,7 @@
         if (!silent) setScanStatus(navigator.onLine ? 'Scanner is temporarily unavailable — please try again.' : 'You are offline — the scanner needs an internet connection to identify cards.');
         return [];
       } finally {
-        // nothing to re-enable — sheet stays open
+        releaseCatalog?.();
       }
     }
 
@@ -5402,26 +5407,183 @@
       });
     }
 
-    // Crop an image dataURL into rows*cols sub-images using canvas
-    function cropImageGrid(dataURL, rows, cols) {
-      return new Promise(function(resolve) {
-        var img = new Image();
-        img.onload = function() {
-          var cw = Math.floor(img.width  / cols);
-          var ch = Math.floor(img.height / rows);
-          var crops = [];
-          for (var r = 0; r < rows; r++) {
-            for (var c = 0; c < cols; c++) {
-              var cv = document.createElement('canvas');
-              cv.width = cw; cv.height = ch;
-              cv.getContext('2d').drawImage(img, c*cw, r*ch, cw, ch, 0, 0, cw, ch);
-              crops.push(cv.toDataURL('image/jpeg', 0.88));
+    function spreadFrames(pixels,width,height,rows,cols){
+      const cw=width/cols,ch=height/rows;
+      if(rows!==3||cols!==3||cw<70||ch<90)return null;
+      // On plain pages allow a gentle lighting gradient across the backing.
+      // Verify the outer rim before using it to separate cards from gaps.
+      function onBacking(i){
+        const x=(i/4)%width/(width-1), y=Math.floor(i/4/width)/(height-1);
+        const bottom=(height-1)*width*4,right=(width-1)*4;
+        for(let k=0;k<3;k++){
+          const top=pixels[k]*(1-x)+pixels[right+k]*x;
+          const base=pixels[bottom+k]*(1-x)+pixels[bottom+right+k]*x;
+          if(Math.abs(pixels[i+k]-top*(1-y)-base*y)>16)return false;
+        }
+        return true;
+      }
+      let plain=true;
+      for(let i=1;i<12;i++){
+        const x=Math.floor(width*i/12), y=Math.floor(height*i/12);
+        if(![x,(height-1)*width+x,y*width,y*width+width-1].every(p=>onBacking(4*p))){
+          plain=false;
+          break;
+        }
+      }
+      if(plain){
+        function runs(horizontal,track){
+          const size=horizontal?height:width,span=horizontal?cw:ch;
+          const ranges=[];
+          for(let pos=0;pos<size;pos++){
+            let hits=0;
+            for(let j=0;j<32;j++){
+              const y=Math.floor((track+.25+j/64)*span);
+              if(!onBacking((horizontal?pos*width+y:y*width+pos)*4))hits++;
             }
+            if(hits<10)continue;
+            const last=ranges[ranges.length-1];
+            if(last && pos-last[1]<size*.005)last[1]=pos+1;
+            else ranges.push([pos,pos+1]);
           }
-          resolve(crops);
-        };
-        img.src = dataURL;
-      });
+          const bands=ranges.filter(([l,r])=>r-l>size*.008);
+          // Hollow outlines produce two thin bands per pocket.
+          if(bands.length===6 && bands.every(([l,r])=>r-l<size*.04))
+            return [0,2,4].map(i=>[bands[i][0],bands[i+1][1]]);
+          return bands;
+        }
+        const xRuns=[0,1,2].map(i=>runs(false,i));
+        const yRuns=[0,1,2].map(i=>runs(true,i));
+        if([...xRuns,...yRuns].every(r=>r.length===3)){
+          const boxes=[];
+          for(let i=0;i<9;i++){
+            const row=Math.floor(i/3),col=i%3;
+            const [l,r]=xRuns[row][col], [t,b]=yRuns[col][row];
+            const aspect=(r-l)/(b-t);
+            if(aspect<.6 || aspect>.84 || r-l<cw*.65 || b-t<ch*.65 ||
+               Math.abs((l+r)/2/cw-col-.5)>.24 || Math.abs((t+b)/2/ch-row-.5)>.24)break;
+            boxes.push([Math.max(0,l-.02*cw),Math.max(0,t-.02*ch),
+                        Math.min(width,r+.02*cw),Math.min(height,b+.02*ch)]);
+          }
+          if(boxes.length===9)return boxes;
+        }
+      }
+      // Adapt the edge threshold to a dim, low-contrast photo.
+      const samples=[];
+      for(let i=0;i<pixels.length;i+=4*97)samples.push((pixels[i]+pixels[i+1]+pixels[i+2])/3);
+      samples.sort((a,b)=>a-b);
+      const contrast=samples[Math.floor(samples.length*.95)]-samples[Math.floor(samples.length*.05)];
+      const gain=Math.min(1.75,Math.max(1,150/contrast));
+      // Score sustained contrast across the middle of a pocket, in any channel.
+      function lines(horizontal,track){
+        const size=horizontal?height:width, span=horizontal?cw:ch,step=size/3;
+        const offset=horizontal?width:1;
+        const radius=Math.max(1,Math.round(step*.008));
+        const scores=[];
+        for(let pos=radius;pos<size-radius;pos++){
+          let score=0;
+          for(let j=0;j<50;j++){
+            const y=Math.floor((track+.2+.6*j/50)*span);
+            const i=(pos*offset+y*(horizontal?1:width))*4, d=radius*offset*4;
+            let diff=0;
+            for(let k=0;k<3;k++)diff=Math.max(diff,Math.abs(pixels[i+d+k]-pixels[i-d+k]));
+            score+=Math.min(1,Math.max(0,(gain*diff-14)/45));
+          }
+          if(score>12)scores.push({pos,score:score/50});
+        }
+        const peaks=[];
+        for(const p of scores.sort((a,b)=>b.score-a.score)){
+          if(peaks.every(q=>Math.abs(p.pos-q.pos)>step*.04))peaks.push(p);
+        }
+        return peaks.slice(0,22).sort((a,b)=>a.pos-b.pos);
+      }
+      function axis(horizontal,track){
+        const step=horizontal?ch:cw;
+        let peaks=horizontal ? [] : lines(false,track);
+        // Horizontal seams share evidence across columns. Fit each row of
+        // vertical seams separately so the page can widen toward the camera.
+        if(horizontal){
+          const tracks=[0,1,2].map(i=>lines(true,i));
+          peaks=tracks.flat().map(p=>{
+            const scores=tracks.map(t=>Math.max(0,...t.map(q=>q.score-Math.abs(p.pos-q.pos)/step*18)));
+            return {pos:p.pos,score:scores.reduce((a,b)=>a+b)/3};
+          }).filter(p=>p.score>.33).sort((a,b)=>b.score-a.score);
+          // Bound the layout search even on dense artwork.
+          peaks=peaks.filter((p,i,all)=>all.findIndex(q=>p.pos===q.pos)===i).slice(0,42);
+        }
+        // Prefer three strong edge pairs with regular gaps and gradually changing widths.
+        const options=[[],[],[]];
+        for(const a of peaks) for(const b of peaks){
+          const size=(b.pos-a.pos)/step;
+          if(size<.66||size>1.02)continue;
+          const mid=(a.pos+b.pos)/2/step;
+          const slot=Math.floor(mid);
+          if(Math.abs(mid-slot-.5)>.24)continue;
+          options[slot].push({l:a.pos,r:b.pos,size,score:a.score+b.score});
+        }
+        let best=0,result=null;
+        for(const a of options[0]) for(const b of options[1]) {
+          const gap1=(b.l-a.r)/step;
+          if(gap1<.032||gap1>.16||Math.abs(a.size-b.size)>.13)continue;
+          for(const c of options[2]){
+            const gap2=(c.l-b.r)/step;
+            if(gap2<.032||gap2>.16||Math.abs(b.size-c.size)>.13)continue;
+            const score=a.score+b.score+c.score-6*Math.abs(gap1-gap2)
+              -4*Math.abs(a.size+c.size-2*b.size)-(horizontal?0:3)*Math.abs(a.size-c.size)+1.5*(a.size+b.size+c.size-2.4)
+              -3*(Math.abs(gap1-.07)+Math.abs(gap2-.07));
+            if(score>best){best=score;result=[a,b,c]}
+          }
+        }
+        return best>2.3?result:null;
+      }
+      const xs=[0,1,2].map(i=>axis(false,i)),ys=axis(true,0);
+      if(!ys || xs.some(x=>!x))return null;
+      const frames=[];
+      for(let row=0;row<3;row++)for(let col=0;col<3;col++){
+        const x=xs[row][col],y=ys[row];
+        const ratio=(x.r-x.l)/(y.r-y.l);
+        if(ratio<.61 || ratio>.84)return null;
+        if(row && Math.abs(xs[row-1][col].l-x.l)>.13*cw)return null;
+        // Allow a small overlap around the seam. The strongest contrast can
+        // be the inside edge of the printed frame or the sleeve reflection.
+        const line=xs[row];
+        frames.push([
+          Math.max(x.l-.055*cw,col ? (line[col-1].r+x.l)/2-.03*cw : 0),
+          Math.max(y.l-.05*ch,row ? (ys[row-1].r+y.l)/2-.035*ch : 0),
+          Math.min(x.r+(col===2 ? .09 : .05)*cw,col<2 ? (x.r+line[col+1].l)/2+.01*cw : width),
+          Math.min(y.r+.055*ch,row<2 ? (y.r+ys[row+1].l)/2+.01*ch : height)
+        ]);
+      }
+      return frames;
+    }
+
+    async function cropImageGrid(dataURL, rows, cols) {
+      const img=new Image();
+      img.src=dataURL;
+      await img.decode();
+      const cw=Math.floor(img.width/cols), ch=Math.floor(img.height/rows);
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d');
+      const scale=Math.min(1,960/Math.max(img.width,img.height));
+      let frames=null;
+      if (rows===3 && cols===3) {
+        canvas.width=Math.round(img.width*scale);
+        canvas.height=Math.round(img.height*scale);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        frames=spreadFrames(pixels,canvas.width,canvas.height,rows,cols);
+      }
+      const crops=[];
+      for(let i=0; i<rows*cols; i++) {
+        let x=(i%cols)*cw, y=Math.floor(i/cols)*ch, w=cw, h=ch;
+        if(frames) {
+          const [l,t,r,b]=frames[i].map(v=>Math.round(v/scale));
+          x=l; y=t; w=r-l; h=b-t;
+        }
+        canvas.width=w; canvas.height=h;
+        ctx.drawImage(img,x,y,w,h,0,0,w,h);
+        crops.push(canvas.toDataURL('image/jpeg',.88));
+      }
+      return crops;
     }
 
     // Called when user picks one spread photo — show grid size picker
@@ -5439,8 +5601,27 @@
       if (!_msSpreadDataURL) return;
       // Hard cap: max 3×3 grid to keep OCR reliable
       if (rows > 3 || cols > 3) { showToast('Max grid size is 3 × 3'); return; }
-      var crops = await cropImageGrid(_msSpreadDataURL, rows, cols);
-      startMultiScanProcessing(crops);
+      const source=_msSpreadDataURL;
+      _msSpreadDataURL=null; // prevent a second tap from spending another session
+      const picker=document.getElementById('msSpreadPicker');
+      const progress=document.getElementById('msProgressView');
+      picker.style.display='none';
+      progress.style.display='block';
+      document.getElementById('msProgressStatus').textContent='Preparing cards…';
+      document.getElementById('msProgressBar').style.width='0%';
+      document.getElementById('msProgressList').replaceChildren();
+      const session=_multiScanResults;
+      let crops;
+      try { crops=await cropImageGrid(source,rows,cols); }
+      catch (_) {
+        if(session!==_multiScanResults)return;
+        _msSpreadDataURL=source;
+        progress.style.display='none';
+        picker.style.display='block';
+        showToast('Could not read this photo. Try a different image.');
+        return;
+      }
+      if(session===_multiScanResults) return startMultiScanProcessing(crops,rows===3 && cols===3);
     }
 
     // Called when user picks multiple photos
@@ -5459,7 +5640,36 @@
     }
 
     // Core processing loop — receives array of dataURL strings
-    async function startMultiScanProcessing(dataURLs) {
+    // FIFO permits are handed directly to waiters, including on rejection.
+    function scanGate(available) {
+      const waiting=[];
+      return async function acquire(){
+        if(available) available--;
+        else await new Promise(resolve=>waiting.push(resolve));
+        return function release(){
+          if(waiting.length)waiting.shift()();
+          else available++;
+        };
+      };
+    }
+
+    function spreadPipeline(isCurrent){
+      const cores=navigator.hardwareConcurrency || 4;
+      const images=scanGate(cores>=8 ? 3 : cores>=4 ? 2 : 1);
+      return {
+        isCurrent,
+        catalog:scanGate(3),
+        async embed(url){
+          const release=await images();
+          try {
+            if(!isCurrent())return null;
+            return await window._getClipEmbedding(url);
+          } finally {release();}
+        }
+      };
+    }
+
+    async function startMultiScanProcessing(dataURLs, spread=false) {
       // Count this as one bulk session
       incrementUsage('bulk');
       _multiScanResults = dataURLs.map(function(url) {
@@ -5479,35 +5689,39 @@
           + '</div>';
       }).join('');
 
-      // Process in batches of 3 to avoid GCV rate limits
-      var done = 0;
-      for (var i = 0; i < dataURLs.length; i += 3) {
-        var batch = dataURLs.slice(i, i + 3);
-        // Mark as scanning
-        batch.forEach(function(_, j) {
-          var el = document.getElementById('msprog-s-' + (i+j));
-          if (el) el.textContent = 'Scanning…';
-        });
-        var batchMatches = await Promise.all(
-          batch.map(function(url) { return runMatch(url, { silent: true }).catch(function() { return []; }); })
-        );
-        batchMatches.forEach(function(matches, j) {
-          var idx = i + j;
-          _multiScanResults[idx].matches       = matches || [];
-          _multiScanResults[idx].selectedMatch = (matches && matches.length > 0) ? matches[0] : null;
-          _multiScanResults[idx].status        = 'done';
-          // Each photo is a real scan — runMatch was called with silent=true
-          // so its internal scanner-badge increment was skipped. Tally it
-          // here so the SCANNER.EXE badge progresses through multi-scan too.
+      // Only 3x3 spreads fan out OCR. Device inference and catalog reads
+      // have their own limits. Other batches retain the three-worker queue.
+      const results = _multiScanResults;
+      const owner=typeof currentUser==='undefined' ? null : currentUser?.id;
+      const isCurrent=()=>results===_multiScanResults &&
+        (typeof currentUser==='undefined' || owner===currentUser?.id);
+      const pipeline=spread && dataURLs.length===9 ? spreadPipeline(isCurrent) : null;
+      const started=Date.now();
+      let next=0, done=0, firstMatchMs=null;
+      document.getElementById('msProgressBar').style.width='0%';
+      document.getElementById('msProgressStatus').textContent='Scanning '+results.length+' cards…';
+      async function worker() {
+        while (isCurrent() && next<dataURLs.length) {
+          const idx=next++;
+          const el=document.getElementById('msprog-s-'+idx);
+          if(el) el.textContent='Scanning…';
+          let matches=[];
+          try { matches=await runMatch(dataURLs[idx],{silent:true,pipeline}) || []; }
+          catch (_) { /* leave this slot available for manual lookup */ }
+          if(!isCurrent()) return;
+          if(matches.length && firstMatchMs===null)firstMatchMs=Date.now()-started;
+          Object.assign(results[idx],{matches,selectedMatch:matches[0] || null,status:'done'});
           try { checkBadge_scanner(); } catch(_) {}
           done++;
-          var pct = Math.round(done / dataURLs.length * 100);
-          document.getElementById('msProgressBar').style.width   = pct + '%';
-          document.getElementById('msProgressStatus').textContent = 'Processing ' + done + ' of ' + dataURLs.length + '…';
-          var el = document.getElementById('msprog-s-' + idx);
-          if (el) el.textContent = matches && matches.length > 0 ? '✓ ' + matches[0].name : '— no match';
-        });
+          document.getElementById('msProgressBar').style.width=Math.round(done/results.length*100)+'%';
+          document.getElementById('msProgressStatus').textContent='Processing '+done+' of '+results.length+'…';
+          if(el) el.textContent=matches.length ? '✓ '+matches[0].name : '— no match';
+        }
       }
+      await Promise.all(Array.from({length:pipeline ? 9 : 3},worker));
+      if(!isCurrent()) return;
+      if(pipeline)window._lastSpreadTimings={firstMatchMs,totalMs:Date.now()-started,
+        candidates:results.filter(r=>r.selectedMatch).length};
       renderMultiScanReview();
     }
 
