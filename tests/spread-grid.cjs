@@ -63,3 +63,27 @@ async function test(){
   console.log('Passed 3x3 frames, fallback, rolling concurrency, failure isolation and review order');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});
+
+// Non-yellow gallery. Vary the backing and use high-contrast internal art
+// so a detector that follows only the printed frame will miss the corners.
+for(const bordered of [true,false]){
+  for(let i=0;i<w*h;i++){
+    const v=30+Math.floor((i%w)*.07);
+    rgba.set([v,v,v,255],4*i);
+  }
+  boxes.forEach(([l,t,r,b],idx)=>{
+    for(let y=t;y<b;y++)for(let x=l;x<r;x++){
+      const edge=Math.min(x-l,r-x,y-t,b-y);
+      const frame=[[8,8,8],[240,245,249],[16,138,220]][idx%3];
+      const art=[135+(x+y)%100,180+(x%64),160+y%60];
+      rgba.set(bordered && edge<8 ? frame : art,4*(y*w+x));
+    }
+  });
+  const tiles=detect();
+  assert.equal(tiles?.length,9);
+  tiles.forEach(([x,y,u,v],i)=>{
+    const [l,t,r,b]=boxes[i];
+    assert(x<=l && y<=t && u>=r && v>=b,'crop covers slot '+i);
+    assert(u-x<(r-l)*1.3 && v-y<(b-t)*1.25);
+  });
+}

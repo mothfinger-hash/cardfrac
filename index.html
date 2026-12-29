@@ -5427,17 +5427,20 @@ if(!customElements.get('pb-orb-nav'))customElements.define('pb-orb-nav',PBOrbNav
 
     let clipProcessor = null;
     let clipModel     = null;
-    let modelLoading  = false;
-    let modelReady    = false;
-
-    async function loadClip() {
-      if (modelReady) return;
-      if (modelLoading) { while (!modelReady) await new Promise(r => setTimeout(r, 100)); return; }
-      modelLoading = true;
+    let clipLoading = null;
+    function loadClip() {
+      if (!clipLoading) {
+        clipLoading = initializeClip().catch(error => {
+          clipLoading = null;
+          throw error;
+        });
+      }
+      return clipLoading;
+    }
+    async function initializeClip() {
       setScanStatus('Loading AI model… (first time only, ~40MB)');
       clipProcessor = await AutoProcessor.from_pretrained('Xenova/clip-vit-base-patch32');
-      clipModel     = await CLIPVisionModelWithProjection.from_pretrained('Xenova/clip-vit-base-patch32');
-      modelReady    = true;
+      clipModel = await CLIPVisionModelWithProjection.from_pretrained('Xenova/clip-vit-base-patch32');
       setScanStatus('Model ready — press SCAN or upload a photo');
     }
 
