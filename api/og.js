@@ -2,7 +2,7 @@
 //
 // Renders the branded preview image that shows up when a PathBinder link is
 // pasted into Discord / iMessage / Twitter / Facebook. Three variants:
-//   /api/og?type=collection&u=<username>   — a user's collection value card
+//   /api/og?type=collection&u=<username>   — public binder preview
 //   /api/og?type=giveaway                  — the current open/scheduled giveaway
 //   /api/og?type=invite[&by=<username>]    — a friend-invite card
 //
@@ -11,13 +11,7 @@
 // (_renderCollectionShareCanvas in pb-app.js) is unchanged — this is the
 // server-rendered twin so that a pasted LINK unfurls, not just a shared file.
 //
-// Data path mirrors the public binder: public_profiles_display for the
-// username→id lookup, then non-ghost collection_items (both are anon/public-
-// readable — the public ?binder= view reads them with the anon key). Prefers
-// SUPABASE_ANON_KEY (least privilege); falls back to SUPABASE_SERVICE_KEY so
-// the endpoint works before that var is added — queries are scoped to public
-// columns + is_ghost=false and only an aggregate is ever rendered, so the
-// service-key fallback never exposes private data.
+// Binder previews use public permissions only (see _lib/binder-preview).
 
 // Runs on the Vercel Node.js runtime (the default for a plain /api/*.js
 // function) — intentionally NOT the edge runtime. A standalone Edge Function
@@ -61,13 +55,6 @@ function h(type, props, ...children) {
              : children.length === 1 ? children[0]
              : children;
   return { type, props: { ...(props || {}), children: kids } };
-}
-
-function money(n) {
-  n = Number(n) || 0;
-  if (n >= 1000000) return '$' + (n / 1000000).toFixed(2) + 'M';
-  if (n >= 1000)    return '$' + (n / 1000).toFixed(1) + 'K';
-  return '$' + n.toFixed(2);
 }
 
 function errImage(msg) {
@@ -116,40 +103,11 @@ function frame(eyebrow, body) {
   );
 }
 
-async function collectionCard(u) {
-  if (!u) return errImage('PathBinder');
-  const safe = encodeURIComponent(u);
-  const profs = await sb('public_profiles_display?username=eq.' + safe + '&select=id,name,shop_name,username&limit=1');
-  const prof = profs && profs[0];
-  if (!prof) return errImage('Collection not found');
-  const items = await sb('collection_items?user_id=eq.' + prof.id +
-    '&is_ghost=eq.false&select=card_name,current_value,purchase_price,quantity&limit=4000') || [];
-  let cards = 0, value = 0;
-  for (const it of items) {
-    const qty = Math.max(1, Number(it.quantity) || 1);
-    const v = Number(it.current_value) || Number(it.purchase_price) || 0;
-    cards += qty; value += v * qty;
-  }
-  const top = items
-    .map((it) => ({ name: it.card_name || 'Card', v: Number(it.current_value) || Number(it.purchase_price) || 0 }))
-    .filter((x) => x.v > 0)
-    .sort((a, b) => b.v - a.v)
-    .slice(0, 3);
-  const displayName = prof.shop_name || prof.name || prof.username || 'Collector';
-
-  const body = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center' } },
-    h('div', { style: { color: C.muted, fontSize: 26, letterSpacing: 2, display: 'flex' } }, String(displayName).toUpperCase() + "'S COLLECTION"),
-    h('div', { style: { color: C.accent, fontSize: 150, fontWeight: 800, lineHeight: 1, marginTop: 8, display: 'flex' } }, money(value)),
-    h('div', { style: { color: C.text, fontSize: 30, marginTop: 10, display: 'flex' } }, cards.toLocaleString() + ' cards tracked'),
-    top.length ? h('div', { style: { display: 'flex', flexDirection: 'column', marginTop: 24 } },
-      h('div', { style: { color: C.copper, fontSize: 20, letterSpacing: 2, marginBottom: 8, display: 'flex' } }, 'TOP CARDS'),
-      ...top.map((t) => h('div', { style: { display: 'flex', justifyContent: 'space-between', width: 760, fontSize: 26, color: C.text, marginBottom: 4 } },
-        h('div', { style: { display: 'flex' } }, t.name.length > 30 ? t.name.slice(0, 29) + '…' : t.name),
-        h('div', { style: { display: 'flex', color: C.accent } }, money(t.v))
-      ))
-    ) : h('div', {})
-  );
-  return new ImageResponse(frame('TRADING CARD COLLECTION', body), { width: 1200, height: 630 });
+async function collectionCard(params) {
+  const {preview} = require('./_lib/binder-preview');
+  const {binderImage} = require('./_lib/binder-image');
+  const data = await preview(params.get('u'), params.get('b'), params.get('view'), true);
+  return binderImage(data || {title:'My binder',handle:'PathBinder',cards:[],cols:3},h,ImageResponse);
 }
 
 async function giveawayCard() {
@@ -187,13 +145,14 @@ module.exports = async function handler(req, res) {
     res.end('og image module load error');
     return;
   }
-  let image;
+  let image, collection=false;
   try {
     // On the Node runtime req.url is a path like "/api/og?type=giveaway",
     // so give URL() a base to parse the query against.
     const url = new URL(req.url, 'http://localhost');
     const type = (url.searchParams.get('type') || 'giveaway').toLowerCase();
-    if (type === 'collection')      image = await collectionCard(url.searchParams.get('u'));
+    collection = type === 'collection';
+    if (collection)      image = await collectionCard(url.searchParams);
     else if (type === 'invite')     image = inviteCard(url.searchParams.get('by'));
     else                            image = await giveawayCard();
   } catch (e) {
@@ -204,7 +163,7 @@ module.exports = async function handler(req, res) {
     const buf = Buffer.from(await image.arrayBuffer());
     res.setHeader('Content-Type', 'image/png');
     // Cache hard at the CDN — these cards change rarely; unfurlers re-fetch often.
-    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', collection ? 'public, max-age=300, s-maxage=600' : 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
     res.statusCode = 200;
     res.end(buf);
   } catch (e) {
