@@ -969,13 +969,19 @@ function _loadAdmin(){
       if (!_pbEbayEligible()) { slot.innerHTML = ''; return; }
       if (!(await _pbEbayConnected())) { slot.innerHTML = ''; return; }
       var pushed = false;
+      var ebayItemId = null;
       try {
         var res = await sb.from('ebay_listing_links').select('ebay_item_id')
           .eq('listing_id', listingId).not('ebay_item_id', 'is', null).limit(1).maybeSingle();
-        pushed = !!(res && res.data && res.data.ebay_item_id);
+        ebayItemId = (res && res.data && res.data.ebay_item_id) ? String(res.data.ebay_item_id) : null;
+        pushed = !!ebayItemId;
       } catch (_) {}
       if (pushed) {
-        slot.innerHTML = '<span style="display:inline-block;margin-left:8px;padding:8px 20px;border:1px solid var(--green);color:var(--green);font-family:\'Space Mono\',\'Share Tech Mono\',monospace;font-size:.8rem">On eBay \u2713</span>';
+        // "On eBay" badge links straight to the live eBay listing (new tab).
+        var ebayUrl = 'https://www.ebay.com/itm/' + encodeURIComponent(ebayItemId);
+        slot.innerHTML = '<a href="' + _escHtml(ebayUrl) + '" target="_blank" rel="noopener noreferrer" '
+          + 'title="View this listing on eBay" '
+          + 'style="display:inline-block;margin-left:8px;padding:8px 20px;border:1px solid var(--green);color:var(--green);font-family:\'Space Mono\',\'Share Tech Mono\',monospace;font-size:.8rem;text-decoration:none;cursor:pointer">On eBay \u2713</a>';
         return;
       }
       slot.innerHTML = '<button id="ebayPushBtn_' + _escHtml(String(listingId)) + '" '
