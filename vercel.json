@@ -93,6 +93,10 @@
     {
       "path": "/api/resolve-calls-cron",
       "schedule": "0 18 * * *"
+    },
+    {
+      "path": "/api/ebay-reconcile-cron",
+      "schedule": "*/15 * * * *"
     }
   ]
 }
