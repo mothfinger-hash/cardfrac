@@ -558,8 +558,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     @media (min-width: 641px) {
       #pricingGrid { grid-template-columns: repeat(5,minmax(150px,1fr)) !important; gap: 12px !important; overflow-x: auto !important; }
     }</style>
-  <link rel="preload" href="/pb-styles.css?v=774" as="style" onload="this.onload=null;this.rel='stylesheet';window.__pbStylesLoaded=true">
-  <noscript><link rel="stylesheet" href="/pb-styles.css?v=774"></noscript>
+  <link rel="preload" href="/pb-styles.css?v=775" as="style" onload="this.onload=null;this.rel='stylesheet';window.__pbStylesLoaded=true">
+  <noscript><link rel="stylesheet" href="/pb-styles.css?v=775"></noscript>
 
   <!-- Appearance: apply saved accent + No-Frills BEFORE first paint so there's
        no flash of the default theme/backgrounds. Mirrors _pbApplyAccent /
@@ -634,7 +634,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 </style>
   <script defer src="/pb-night.js"></script>
   <!-- Keep this URL aligned with the service worker precache when new markup requires new JS. -->
-  <script defer src="/pb-app.js?v=774"></script>
+  <script defer src="/pb-app.js?v=775"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
   
@@ -993,11 +993,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
        Trade Analyzer → Dashboard widgets. Drives the real showPage/nav and
        highlights real controls; every step degrades gracefully (centered
        dialogue) if its target is not present, so it can never trap the user.
-       Auto-starts once for onboarding signups (pb-tour-pending set by the
-       front-door curtain, guarded by pb-tour-done). Manual replay:
-       window.startOnboardingTour(). Self-contained + inline (network-only,
-       no sw bump); the ONLY paired change is a maybeAutoStart() call at the
-       end of renderDashboard() in pb-app.js. ──────────────────────────── -->
+       Optional first-run tour. Signups queue a per-account invitation.
+       The dashboard also exposes manual replay. -->
   <style>
   #pbTourBlocker{position:fixed;inset:0;z-index:99997;background:transparent;cursor:default}
   #pbTourScrim{position:fixed;inset:0;z-index:99998;background:rgba(2,14,16,.72);opacity:0;transition:opacity .25s}
@@ -1014,7 +1011,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
   #pbTourBox .pbt-line{font-family:'Courier New',monospace;font-size:clamp(16px,1.9vw,20px);line-height:1.4;margin:8px 0 14px;min-height:2.6em}
   #pbTourBox .pbt-acts{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;justify-content:flex-end}
   #pbTourBox .pbt-acts .pbt-skip{margin-right:auto;color:#7fb7ac;font-size:13px}
-  #pbTourBox .pbt-acts button{min-height:40px;background:none;border:0;cursor:pointer;font:inherit;color:#ffac70;font-size:15px;padding:6px 2px;touch-action:manipulation}
+  #pbTourBox .pbt-acts button{min-height:44px;background:none;border:0;cursor:pointer;font:inherit;color:#ffac70;font-size:15px;padding:6px 2px;touch-action:manipulation}
   #pbTourBox .pbt-acts button.pbt-back{color:#d7edd5;font-size:14px}
   #pbTourBox .pbt-acts button:hover{color:#80dfbd}
   #pbTourBox .pbt-acts button:focus-visible{outline:3px solid #85dfbd;outline-offset:4px}
@@ -1031,27 +1028,25 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     // candidate selectors, first visible wins; omit for a centered step),
     // gate/finish (special action rows).
     var STEPS=[
-      {who:'MOTH',gate:true,text:'Welcome in! Want the quick tour — 90 seconds — or would you rather poke around on your own?'},
-      {nav:'collection',who:'DUFFALO',target:['.coll-empty button','#collectionPage .coll-empty','.nav-tab[data-page="collection"]'],
-        text:'This is your binder — and it is not just a checklist. Track what you own, rebuild the binders on your shelf, or set one up just to show off your grails. Tap the + to add your first card.'},
-      {who:'MOTH',target:['#binderOverflowBtn','#binderViewBtn','#collectionPage .pb-panel','#collectionPage'],
-        text:'Make each page your own. Drag cards to reorder them however you like — then try the Michi Method to set custom artwork behind a page and frame your best cards.'},
-      {who:'DUFFALO',target:['#shareBinderBtn','#shareStatsCardBtn','#binderOverflowBtn','#collectionPage'],
-        text:'Proud of a binder? Share it. One tap copies a link anyone can open to flip through your collection — no sign-up needed to look.'},
-      {who:'MOTH',target:['.coll-empty button','#collectionPage .coll-empty','.nav-tab[data-page="collection"]'],
-        text:'Chasing a card you don’t have yet? Save it as a Ghost Card. It joins your wishlist without counting toward your totals.'},
-      {nav:'sets',who:'DUFFALO',target:['#setsPage .set-tile','#setsPage [data-set-id]','#setsPage [class*="set-card"]','#setsPage'],
-        text:'Going for a full set? Sets tracks your completion — owned vs missing, right down to the reverse holos.'},
-      {nav:'browse',who:'MOTH',target:['#browseSearchInput','#browsePage'],
-        text:'The marketplace is where you find the cards you’re missing — and sell your spares to other collectors.'},
-      {nav:'fairTrade',who:'DUFFALO',target:['.ft-hero-title','#ftSearchA','#fairTradePage'],
-        text:'Before you shake on a trade, run it through the Trade Analyzer. It totals both sides so nobody gets lowballed.'},
-      {nav:'account',who:'MOTH',target:['[data-panel-id="binder"]','#dashboardContent [data-panel-id]','#dashboardContent'],
-        text:'And this is home — your dashboard. Grab a panel by its handle to reorder it, or drag its bottom edge to resize. Make it yours.'},
-      {who:'DUFFALO',finish:true,text:'That’s the grand tour. Your binder’s waiting — welcome to the crew!'}
+      {who:'MOTH',gate:true,text:'Want a quick look around before you add your first card? You can replay this tour from your dashboard.'},
+      {nav:'collection',who:'DUFFALO',target:['#collectionContent .coll-empty button','#allCardsSortBar .ac-mob-actions button','#binderControls'],
+        text:'Start in My Binder. Choose Add card to scan or search. For English Pokémon cards, try both printed numbers, like 47/165.'},
+      {who:'MOTH',target:['#acOverflowBtn','#binderOverflowBtn','#phoneBinders .switcher','#binderControls'],
+        text:'Found a card you want? Choose Wishlist on its details. It becomes a Ghost Card and stays out of your owned total.'},
+      {who:'DUFFALO',target:['#phoneBinders .switcher','#binderShelfRow','#allCardsSortBar','#binderControls'],
+        text:'Open a binder to arrange your cards. On a multi-pocket page, use Design to add artwork with the Michi Method.'},
+      {nav:'sets',who:'MOTH',target:['#setsSearch','#setsPage .sets-tile','#setsPageContent'],
+        text:'Search for a set, then open it to filter by Owned, Missing or Ghosts.'},
+      {nav:'browse',who:'DUFFALO',target:['#browseSearchInput','#browsePage'],
+        text:'Browse marketplace listings here. Watching a listing follows a particular offer. A Ghost Card tracks the card you want.'},
+      {nav:'fairTrade',who:'MOTH',target:['#fairTradePage .ft-pill-search','.ft-hero-title','#fairTradePage'],
+        text:'Use Trade Analyzer to compare both sides of a trade. You can include cash, too.'},
+      {nav:'account',who:'DUFFALO',finish:true,target:['.pb-start-add','#dashboardContent [data-panel-id]','#dashboardContent'],
+        text:'Your dashboard updates as you collect. Ready to add a card?'}
     ];
 
     var idx=0,active=false,timer=null,finishType=null,els=null,lastTarget=null,_placeTO=null;
+    var queued=null,owner=null,previousFocus=null;
 
     function build(){
       if(els) return els;
@@ -1111,7 +1106,10 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       e.acts.innerHTML='';
       function act(label,cls,fn){var b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.onclick=fn;e.acts.appendChild(b);return b}
       if(s.gate){act('START TOUR',null,function(){go(1)});act('I’LL EXPLORE','pbt-back',function(){finish()})}
-      else if(s.finish){act('FINISH',null,function(){finish()})}
+      else if(s.finish){
+        act('FINISH','pbt-back',finish);
+        act('ADD CARD',null,function(){finish();window.showPage('addCard')});
+      }
       else{
         act('SKIP TOUR','pbt-skip',function(){finish()});
         if(i>1)act('BACK','pbt-back',function(){go(i-1)});
@@ -1125,58 +1123,85 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       if(i<0)i=0;if(i>=STEPS.length)i=STEPS.length-1;idx=i;
       var s=STEPS[i];
       if(s.nav){try{if(window.showPage)window.showPage(s.nav);if(window.setMobileNav)window.setMobileNav(s.nav)}catch(_){}}
-      // wait briefly for the page/target to settle, then render
-      var tries=0,maxTries=22;
-      (function waitAndRender(){
-        if(idx!==i)return; // superseded
-        var t=s.target?resolveTarget(s.target):true;
-        if(t||tries>=maxTries){render(i,t===true?null:(t||null));return}
-        tries++;setTimeout(waitAndRender,80);
-      })();
+      // Let the collector advance immediately even when the target is
+      // still loading or unavailable on this screen size.
+      render(i, s.target ? resolveTarget(s.target) : null);
+      if(!s.target || lastTarget)return;
+      var tries=0, box=els;
+      function retry(){
+        if(!active || idx!==i || box!==els || lastTarget)return;
+        lastTarget=resolveTarget(s.target);
+        if(lastTarget)placeHole(lastTarget);
+        else if(++tries<22)setTimeout(retry,80);
+      }
+      setTimeout(retry,80);
     }
 
     var _rep=null;
     function reposition(){if(!active||!lastTarget)return;clearTimeout(_rep);_rep=setTimeout(function(){if(active&&lastTarget&&visible(lastTarget))placeHole(lastTarget)},60)}
 
     function teardown(){
-      active=false;clearInterval(timer);if(_placeTO){clearTimeout(_placeTO);_placeTO=null;}lastTarget=null;
+      active=false;finishType=null;clearInterval(timer);if(_placeTO){clearTimeout(_placeTO);_placeTO=null;}lastTarget=null;
       removeEventListener('scroll',reposition,true);removeEventListener('resize',reposition);
       document.removeEventListener('keydown',onKey,true);
       if(els){['blocker','scrim','hole','box'].forEach(function(k){try{els[k].remove()}catch(_){}});els=null}
     }
-    function finish(){try{localStorage.setItem('pb-tour-done','1')}catch(_){}teardown()}
+    function finish(){
+      if(!active)return;
+      try{
+        localStorage.setItem('pb-tour-done:'+owner,'1');
+        localStorage.removeItem('pb-tour-pending:'+owner);
+      }catch(_){}
+      teardown();
+      if(previousFocus && previousFocus.isConnected)previousFocus.focus({preventScroll:true});
+    }
 
     function onKey(e){
       if(!active)return;
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();return}
-      if((e.key==='Enter'||e.key===' ')&&e.target===document.body){e.preventDefault();var nb=els&&els.acts.querySelector('button:last-child');if(nb)nb.click()}
+      if(e.key==='Tab' && els){
+        var buttons=els.acts.querySelectorAll('button');
+        if(!buttons.length)return;
+        var n=Array.prototype.indexOf.call(buttons,document.activeElement);
+        e.preventDefault();
+        buttons[(n+(e.shiftKey?-1:1)+buttons.length)%buttons.length].focus();
+      }
     }
 
     function start(force){
-      if(active)return;
-      try{if(!force&&localStorage.getItem('pb-tour-done'))return}catch(_){}
+      if(active||typeof currentUser==='undefined'||!currentUser?.id)return;
+      owner=currentUser.id;
+      clearTimeout(queued);queued=null;
+      previousFocus=document.activeElement;
       active=true;idx=0;build();
-      requestAnimationFrame(function(){els.scrim.classList.add('on');els.box.classList.add('on')});
+      requestAnimationFrame(function(){if(active&&els){els.box.classList.add('on')}});
       addEventListener('scroll',reposition,true);addEventListener('resize',reposition);
       document.addEventListener('keydown',onKey,true);
-      go(0);
+      go(force?1:0);
     }
 
     function maybeAutoStart(){
-      try{
-        if(active)return;
-        if(localStorage.getItem('pb-tour-done'))return;
-        if(localStorage.getItem('pb-tour-pending')!=='1')return;
-        if(typeof currentUser==='undefined'||!currentUser)return;
-        var ap=document.getElementById('accountPage');
-        if(!ap||!ap.classList.contains('active'))return;
-        localStorage.removeItem('pb-tour-pending');
-        setTimeout(function(){start(false)},450);
-      }catch(_){}
+      if(active||queued||typeof currentUser==='undefined'||!currentUser?.id)return;
+      var uid=currentUser.id;
+      function pending(){
+        try{return localStorage.getItem('pb-tour-pending:'+uid)==='1' &&
+          localStorage.getItem('pb-tour-done:'+uid)!=='1'}catch(_){return false}
+      }
+      if(!pending())return;
+      queued=setTimeout(function(){
+        queued=null;
+        if(active||currentUser?.id!==uid||!pending())return;
+        if(!document.querySelector('#accountPage.active #dashboard.active') ||
+           document.querySelector('dialog[open],.modal-overlay.open,.modal-overlay.active,body.pb-addcard-overlay'))return;
+        try{localStorage.removeItem('pb-tour-pending:'+uid)}catch(_){}
+        start(false);
+      },450);
     }
 
-    return {start:start,finish:finish,maybeAutoStart:maybeAutoStart,go:go};
+    function cancelInvite(){clearTimeout(queued);queued=null}
+    return {start:start,finish:finish,maybeAutoStart:maybeAutoStart,cancelInvite:cancelInvite,go:go};
   })();
+  window.pbOpenCollectorHelp=function(){document.getElementById('pbCollectorHelp').showModal()};
   window.startOnboardingTour=function(){window.PBTour.start(true)};
   </script>
   <div id="binderSidebar"></div>
@@ -3131,7 +3156,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       </div>
       <div class="lp-footer-help">
         <div class="lp-footer-help-title">Questions?<br><span>We've got your back.</span></div>
-        <button class="lp-footer-help-btn" onclick="openAuthModal('signup')">Visit Help Center</button>
+        <button type="button" class="lp-footer-help-btn" onclick="pbOpenCollectorHelp()">Quick help</button>
       </div>
     </div>
 
@@ -3275,6 +3300,15 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     <div id="detailView"></div>
   </div>
 
+  <dialog id="pbCollectorHelp" aria-labelledby="pbHelpTitle">
+    <form method="dialog"><button aria-label="Close help">×</button></form>
+    <h2 id="pbHelpTitle">Collector guide</h2>
+    <details open><summary>What’s free?</summary><p>Track unlimited cards, scan 100 photos per month and keep five wishlist goals. Searching by name or number uses no scans.</p></details>
+    <details><summary>How do I find a specific card?</summary><p>In My Binder, choose Add card. Pick the game and language, then search by name. For English Pokémon cards, enter both numbers, like 47/165. Check the set and finish before saving.</p></details>
+    <details><summary>What’s a Ghost Card?</summary><p>Choose Wishlist on a card you want. It stays separate from your owned value. Open Ghost Cards to set a savings goal or mark it as owned.</p></details>
+    <details><summary>Where is my confirmation email?</summary><p>Check your spam folder and the address you entered. Use Resend confirmation email on the signup form if needed.</p></details>
+  </dialog>
+
   <div id="accountPage" class="page" data-tab="dashboard">
     <div class="pb-page-hdr">
       <div class="pb-page-hdr-main">
@@ -3314,6 +3348,10 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
     <div id="dashboard" class="account-content active">
       <div id="dashboardContent"></div>
+      <div class="pb-guide-links">
+        <button type="button" onclick="startOnboardingTour()">Replay tour</button>
+        <button type="button" onclick="pbOpenCollectorHelp()">Quick help</button>
+      </div>
     </div>
 
     <div id="myListings" class="account-content">
@@ -3554,9 +3592,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       <div id="binderShelfRow" class="binder-shelf-row"></div>
     </div>
 
-    <!-- Free-plan "x/200 cards added" status line. Renders ABOVE the
-         binder controls so the limit is visible before users start
-         searching/sorting. Hidden for paid tiers (renderer empties it). -->
+    <!-- Binder summary and active filters -->
     <div id="collectionSummary" class="coll-summary"></div>
 
     <!-- Binder controls panel -->

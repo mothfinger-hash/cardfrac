@@ -2128,7 +2128,9 @@ function _loadAdmin(){
         // page's own START FREE / Join buttons). Persisted in localStorage so
         // it survives the email-confirm round-trip too; maybeAutoStart() at the
         // end of renderDashboard() consumes it once, guarded by pb-tour-done.
-        try { localStorage.setItem('pb-tour-pending', '1'); } catch (_) {}
+        try {
+          if (data.user?.id) localStorage.setItem('pb-tour-pending:'+data.user.id, '1');
+        } catch (_) {}
 
         if (referralCode) {
           const { data: referrerId } = await sb.rpc('resolve_referral_code', { p_code: referralCode }).catch(() => ({ data: null }));
@@ -2537,7 +2539,25 @@ function _loadAdmin(){
       });
     }
 
+    // Add Card lives in the lazy scanner bundle. A first tap can precede idle prefetch.
+    let pbAddTicket = 0;
+    async function pbLaunchAddCard(ticket) {
+      window.PBTour?.cancelInvite?.();
+      const uid = currentUser?.id;
+      if (typeof openAddCardOverlay !== 'function') {
+        try { await _ensureScanner(); }
+        catch (_) {
+          if (ticket === pbAddTicket) showToast('Could not load Add Card. Check your connection and try again.');
+          return;
+        }
+      }
+      if (ticket !== pbAddTicket || !uid || uid !== currentUser?.id) return;
+      if (typeof openAddCardOverlay !== 'function') return showToast('Add Card unavailable. Refresh and try again.');
+      openAddCardOverlay();
+    }
+
     function showPage(pageId) {
+      const ticket = ++pbAddTicket;
       // Clear any active bulk-select mode so its floating bar doesn't linger
       // when navigating away from Sets / Collection.
       try { if (pageId !== 'sets' && pageId !== 'addCard' && typeof _setMaReset === 'function') _setMaReset(); } catch (_) {}
@@ -2548,8 +2568,7 @@ function _loadAdmin(){
       // need a binder to save into.
       if (pageId === 'addCard') {
         if (!currentUser) { openModal('loginModal'); return; }
-        openAddCardOverlay();
-        return;
+        return pbLaunchAddCard(ticket);
       }
       // SPA 404 fallback — if the requested page id doesn't map to a
       // <div id="<id>Page"> element, route to landing (signed-out) or
@@ -6631,19 +6650,38 @@ function _loadAdmin(){
       }
     }
 
-    // Tiny helper for the dashboard first-run welcome card. Builds one
-    // CTA tile with a title, sub-copy, and a single primary button that
-    // fires `onclick`. Returns an HTML string (not a node) so the caller
-    // can concatenate multiples.
-    function _firstRunCard(title, body, onclick, btnLabel) {
-      return ''
-        + '<div style="padding:14px 16px;border:1px solid var(--border);background:var(--surface2);display:flex;flex-direction:column;justify-content:space-between;min-height:140px">'
-        +   '<div>'
-        +     '<div style="font-family:\'Orbitron\',monospace;font-size:.78rem;color:var(--accent);font-weight:700;margin-bottom:6px;letter-spacing:.04em">' + title + '</div>'
-        +     '<div style="font-size:.74rem;color:var(--muted);line-height:1.5">' + body + '</div>'
-        +   '</div>'
-        +   '<button type="button" onclick="' + onclick + '" style="margin-top:12px;padding:8px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:\'Space Mono\',monospace;font-size:.72rem;font-weight:700;cursor:pointer;letter-spacing:.04em;align-self:flex-start">' + btnLabel + '</button>'
-        + '</div>';
+    function pbWelcomeDashboard(content, ready, failed, hasListings) {
+      if (!ready || failed || !currentUser || collectionItems.length || hasListings ||
+          orders.length || binders.length) return false;
+      const name = (currentUser.name || currentUser.username || '').trim().split(/\s+/)[0];
+      const seller = tierAtLeast('enthusiast');
+      content.innerHTML = _giveawayWinBanner() + _giveawayBanner() + `
+        <section class="pb-start" aria-labelledby="pbStartTitle">
+          <header>
+            <div><small>PATHBINDER / FIRST CARD</small>
+              <h2 id="pbStartTitle">Welcome${name ? ', '+_escHtml(name) : ''}!</h2>
+            </div>
+            <img src="/sprites/duffalo-wave.webp" alt="" width="84" height="84">
+          </header>
+          <div class="pb-start-main">
+            <h3>What’s in your binder?</h3>
+            <p>Scan a card or search by name. For Pokémon, try the small numbers at the bottom, like <strong>47/165</strong>.</p>
+            <button type="button" class="pb-start-add" onclick="showPage('addCard')">Add your first card →</button>
+            ${seller ? '' : '<p class="pb-start-plan">Free plan · Unlimited cards · '+scannerLimit()+' scans per month · 5 wishlist goals</p>'}
+          </div>
+          <div class="pb-start-options">
+            <button type="button" onclick="openGhostCards()"><b>Ghost Cards</b><span>Save cards you want without counting them as owned.</span></button>
+            <button type="button" onclick="showPage('sets');setMobileNav('sets')"><b>Explore sets</b><span>See every card in a set and track what’s missing.</span></button>
+            <button type="button" onclick="showPage('collection');setMobileNav('collection')"><b>My Binder</b><span>Organize your collection and design pages.</span></button>
+            <button type="button" onclick="showPage('browse');setMobileNav('browse')"><b>Marketplace</b><span>Find listings and watch prices.</span></button>
+          </div>
+          <footer><button type="button" onclick="startOnboardingTour()">Take the quick tour</button>
+            ${seller ? '<button type="button" onclick="openListCardModal()">List a card</button>' :
+              '<button type="button" onclick="pbOpenCollectorHelp()">Quick help</button>'}
+          </footer>
+        </section>`;
+      window.PBTour?.maybeAutoStart();
+      return true;
     }
 
     // ── Subsidiary beta invites ─────────────────────────────────────
@@ -7932,81 +7970,9 @@ function _loadAdmin(){
       const content = document.getElementById('dashboardContent');
       if (!content) return;
 
-      // First-run welcome card. Triggers when the user has zero cards,
-      // zero listings, zero orders, and zero binders — i.e. nothing to
-      // surface on the dashboard yet. Shows a copper-bordered panel with
-      // three clear next-actions instead of dumping a wall of $0/0/0.
-      // Once the user has ANY data, the regular dashboard renders.
-      const _bindersLen = (typeof binders !== 'undefined' && Array.isArray(binders)) ? binders.length : 0;
-      // Gate the welcome card on actual data hydration. Without this,
-      // returning users briefly flash the "Welcome to PathBinder"
-      // empty-state during the async loadUserDataOnce() window — every
-      // array is technically empty for ~200-800ms before the fetches
-      // resolve. _initialUserDataLoaded flips true once loadCollection
-      // / loadOrders / loadPortfolioSnapshots / loadBinders settle, at
-      // which point the brand-new check is meaningful. While it's still
-      // false we fall through to the normal dashboard render which
-      // shows skeleton/zero rows that get filled in as data arrives.
-      const _isBrandNew = (typeof _initialUserDataLoaded === 'undefined' || _initialUserDataLoaded)
-                       && collectionItems.length === 0
-                       && myListingItems.length === 0
-                       && orders.length === 0
-                       && _bindersLen === 0;
-      // Readiness signals (shared with the hero from item 2) so lower widgets
-      // can show placeholders while loading and a Retry on failure, instead of
-      // flashing an empty "No cards yet" state mid-load.
-      const _dashReady  = (typeof _initialUserDataLoaded === 'undefined' || _initialUserDataLoaded);
-      const _dashFailed = (typeof _dashCollectionLoadFailed !== 'undefined' && _dashCollectionLoadFailed);
-      if (_isBrandNew) {
-        const firstName = (currentUser && (currentUser.name || currentUser.username) || '').split(' ')[0];
-        const greeting  = firstName ? ('Welcome to PathBinder, ' + firstName + '.') : 'Welcome to PathBinder.';
-        content.innerHTML = ''
-          // Brand-new users ARE the giveaway audience — surface it at the very
-          // top of the welcome screen. Previously the onboarding branch
-          // returned before the dashboard's giveaway banner, so new users
-          // literally couldn't find the giveaway (IG: "can't find the giveaway").
-          + _giveawayWinBanner()
-          + _giveawayBanner()
-          + '<div style="max-width:720px;margin:24px auto;padding:24px 22px;border:1px solid var(--copper-dim);background:var(--surface);border-left:3px solid var(--copper);font-family:\'Space Mono\',monospace">'
-          +   '<div style="font-family:\'Orbitron\',monospace;font-size:.72rem;font-weight:800;letter-spacing:.14em;color:var(--copper);margin-bottom:6px;text-transform:uppercase">Getting Started</div>'
-          +   '<h2 style="font-family:\'Orbitron\',monospace;font-size:1.3rem;color:var(--text);margin:0 0 10px;letter-spacing:.04em">' + greeting + '</h2>'
-          +   '<p style="font-size:.85rem;color:var(--muted);line-height:1.6;margin-bottom:22px">'
-          +     'Your dashboard fills in as you add cards, list on the marketplace, or organize a binder. Pick a starting point below &mdash; you can always come back to this page from the nav.'
-          +   '</p>'
-          +   '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">'
-          + _firstRunCard(
-              'Scan or add a card',
-              'Use the phone scanner to import cards from a binder, or type one in manually.',
-              'showPage(\'addCard\')',
-              'Add Card &rarr;'
-            )
-          + _firstRunCard(
-              'Browse the marketplace',
-              'See what other collectors are selling. Watch listings or buy outright.',
-              'showPage(\'browse\')',
-              'Browse &rarr;'
-            )
-          + _firstRunCard(
-              'Organize with a binder',
-              'Create a digital binder to track sets, builds, or trade piles.',
-              'showPage(\'collection\')',
-              'Open Binders &rarr;'
-            )
-          + (tierAtLeast('enthusiast')
-              ? _firstRunCard(
-                  'Start selling',
-                  'Connect Stripe to receive payouts, then list your first card.',
-                  'openListCardModal()',
-                  'List a Card &rarr;')
-              : _firstRunCard(
-                  'Unlock more features',
-                  'Enthusiast+ tiers add bulk CSV import, multi-binder organization, and marketplace selling.',
-                  'openPricingModalWithPromo(\'enthusiast\')',
-                  'See Plans &rarr;'))
-          + '</div>'
-          + '</div>';
-        return;
-      }
+      const _dashReady = typeof _initialUserDataLoaded === 'undefined' || _initialUserDataLoaded;
+      const _dashFailed = typeof _dashCollectionLoadFailed !== 'undefined' && _dashCollectionLoadFailed;
+      if (pbWelcomeDashboard(content,_dashReady,_dashFailed,myListingItems.length)) return;
 
       content.innerHTML = `<div class="ndash-wrap">
 
@@ -8389,10 +8355,7 @@ function _loadAdmin(){
       // doesn't disturb the draggable dashboard layout. Self-contained
       // small panel — handles its own state via _renderDiscordConnect.
       _renderDiscordConnect();
-      // First-run guided tour (Phase 2): auto-starts ONCE for onboarding
-      // signups (pb-tour-pending set by the front-door curtain; guarded by
-      // pb-tour-done). The engine + gating live inline in index.html.
-      try { if (window.PBTour) window.PBTour.maybeAutoStart(); } catch (_) {}
+      if (_dashReady && !_dashFailed) window.PBTour?.maybeAutoStart();
     }
 
     // ── Discord link card on the Account dashboard ──────────────────
@@ -26250,7 +26213,7 @@ function _loadAdmin(){
       const cardData = window._searchCardDetailData;
       if (!cardData) return;
       if (!currentUser) { showToast('Sign in to add cards'); return; }
-      if (!canAddMoreCards()) { showToast('Free plan limit: 200 cards reached'); openPricingModal('enthusiast'); return; }
+      if (!canAddMoreCards()) { showToast('Unable to add a card right now. Please retry.'); return; }
 
       const b = document.getElementById('searchCardBinderSelect')?.value || null;
       const lang = cardData.language || (window._pendingJpCard ? 'JA' : 'EN');
@@ -26334,10 +26297,8 @@ function _loadAdmin(){
 
     function openAddToCollectionModal(cardData) {
       if (!currentUser) { showToast('Sign in to add cards to your collection'); return; }
-      // Free tier: hard cap at 200 cards
       if (!canAddMoreCards()) {
-        showToast('Free plan limit: 200 cards reached');
-        openPricingModal('enthusiast');
+        showToast('Unable to add a card right now. Please retry.');
         return;
       }
       pendingCollectionCard = cardData;
@@ -36449,7 +36410,7 @@ function _loadAdmin(){
     async function addJpSetCardToCollection(idx) {
       const card = (window._jpSetDetailCards || [])[idx];
       if (!card || !currentUser) { showToast('Sign in to add cards'); return; }
-      if (!canAddMoreCards()) { showToast('Free plan limit: 200 cards reached'); openPricingModal('enthusiast'); return; }
+      if (!canAddMoreCards()) { showToast('Unable to add a card right now. Please retry.'); return; }
 
       const binderId = document.getElementById('jpSetCardBinderSelect')?.value || null;
       document.getElementById('setCardDetailSheet')?.remove();
@@ -37609,7 +37570,7 @@ function _loadAdmin(){
       const card = window._setsDetailCards && window._setsDetailCards[idx];
       if (!card) return;
       if (!currentUser) { showToast('Sign in to add cards'); return; }
-      if (!canAddMoreCards()) { showToast('Free plan limit: 200 cards reached'); openPricingModal('enthusiast'); return; }
+      if (!canAddMoreCards()) { showToast('Unable to add a card right now. Please retry.'); return; }
 
       const b = document.getElementById('setCardBinderSelect')?.value || null;
       document.getElementById('setCardDetailSheet')?.remove();

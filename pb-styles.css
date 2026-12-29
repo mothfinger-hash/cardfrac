@@ -7439,3 +7439,49 @@ dialog.ft-hologram-modal{margin:0;bottom:auto;right:auto;color:var(--text)}
   .binder-frame.all-cards-wide #allCardsSortBar .ac-sort-mobile{min-width:48px!important;flex-basis:48px!important}
   #allCardsSortBar #acSortBtn{padding-inline:3px!important;gap:2px!important}
 }
+
+/* First collection and replayable collector guide */
+.pb-start, #pbCollectorHelp {
+  box-sizing:border-box; margin:auto; width:min(100%,680px);
+  border:1px solid #245957; border-radius:15px; background:#091019;
+  color:#eff9fa; overflow-wrap:anywhere;
+}
+.pb-start {overflow:hidden; --inset:clamp(14px,4vw,26px)}
+.pb-start header {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:12px var(--inset); border-bottom:1px solid #234545;
+  background:linear-gradient(90deg,#0c252a,transparent),
+    repeating-linear-gradient(0deg,#24dcb710 0 1px,transparent 1px 20px),
+    repeating-linear-gradient(90deg,#24dcb710 0 1px,transparent 1px 20px),#0c1922;
+}
+.pb-start header img {image-rendering:pixelated;object-fit:contain;width:clamp(60px,18vw,84px);height:auto}
+.pb-start small {color:#ffb87c;font:700 11px/1.5 monospace;letter-spacing:.08em}
+.pb-start h2, #pbCollectorHelp h2 {font:700 clamp(19px,4vw,26px)/1.3 Orbitron,sans-serif;margin:5px 0;color:#eefcfa}
+.pb-start-main {padding:var(--inset)}
+.pb-start h3 {margin:0;font:inherit;font-weight:700;font-size:18px;line-height:1.35}
+.pb-start p, #pbCollectorHelp p {color:#bcccd9;font-size:15px;line-height:1.55;margin:8px 0 16px}
+.pb-start strong {color:#fff;white-space:nowrap}
+.pb-start button,.pb-guide-links button,#pbCollectorHelp button {
+  min-height:44px;border:0;background:none;color:#68e6d1;cursor:pointer;font:inherit;font-size:14px;
+}
+.pb-start .pb-start-add {width:100%;border-radius:8px;background:#32dbbc;color:#061216;font-size:16px;font-weight:800;min-height:50px;padding:8px}
+.pb-start .pb-start-plan {text-align:center;font-size:13px;margin:10px 0 0}
+.pb-start-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0 var(--inset)}
+.pb-start-options button {text-align:left;border:1px solid #273d50;border-radius:9px;padding:13px;background:#101b29;align-content:start}
+.pb-start-options span {display:block;margin-top:6px;color:#bcccd9;font-size:13px;line-height:1.45}
+.pb-start footer,.pb-guide-links {display:flex;justify-content:center;gap:0 18px;flex-wrap:wrap;padding:10px;background:none}
+.pb-guide-links {display:none}
+#dashboardContent:has(.ndash-wrap)+.pb-guide-links {display:flex}
+.pb-start button:hover,.pb-guide-links button:hover {color:white;background:#14413f}
+:is(.pb-start,.pb-guide-links,#pbCollectorHelp) :focus-visible {outline:2px solid #ffb87c;outline-offset:2px}
+#pbCollectorHelp {width:min(92vw,510px);max-height:80dvh;padding:20px;overscroll-behavior:contain}
+#pbCollectorHelp::backdrop {background:#02060dde}
+#pbCollectorHelp form {float:right}
+#pbCollectorHelp button {width:44px;font-size:24px}
+#pbCollectorHelp details {clear:both;border-top:1px solid #284051}
+#pbCollectorHelp summary {padding:14px 0;line-height:1.4;cursor:pointer;color:#74e6cf}
+#pbTourBox {max-height:85dvh;overflow:auto;overscroll-behavior:contain}
+@media(max-width:380px){
+  .pb-start-options {grid-template-columns:1fr}
+  .pb-start-options button {padding:10px}
+}
