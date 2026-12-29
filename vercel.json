@@ -59,6 +59,8 @@
     { "source": "/sets/:game", "destination": "/api/sets?game=:game" },
     { "source": "/sets/:game/:set", "destination": "/api/sets?game=:game&set=:set" },
     { "source": "/sitemap-sets.xml", "destination": "/api/sitemap-sets" },
+    { "source": "/cards/:game/:set/:card", "destination": "/api/cards?game=:game&set=:set&card=:card" },
+    { "source": "/sitemap-cards.xml", "destination": "/api/sitemap-cards" },
     { "source": "/b/:username", "destination": "/api/share?type=collection&u=:username" },
     { "source": "/i/:code", "destination": "/api/share?type=invite&code=:code" }
   ],
