@@ -196,6 +196,47 @@ function ebayConditionId(grade) {
   return isGraded(grade) ? '2750' : '4000';
 }
 
+// eBay Condition Descriptor value IDs (Trading API: numeric IDs passed as strings).
+// Trading-card categories require a <ConditionDescriptors> container: ungraded cards need
+// Card Condition (name 40001); graded cards need Grader (27501) + Grade (27502).
+// Card Condition values below are the set VALID for category 183454 (CCG Individual Cards) —
+// eBay rejects the 400011/400012/400013 values used by the sports/non-sport card categories.
+function ebayCardConditionValue(grade) {
+  const g = String(grade || '').trim().toLowerCase();
+  if (g === 'lp' || g === 'ex' || g === 'excellent' || g.indexOf('light') === 0) return '400015'; // Lightly Played (Excellent)
+  if (g === 'mp' || g === 'vg' || g === 'good' || g.indexOf('moder') === 0)      return '400016'; // Moderately Played (Very Good)
+  if (g === 'hp' || g === 'dmg' || g === 'damaged' || g === 'poor' || g === 'played'
+      || g.indexOf('heav') === 0)                                                return '400017'; // Heavily Played (Poor) — 183454 has no "Damaged"
+  return '400010';                                                                                 // Near Mint or Better (NM/M/Mint + safe default)
+}
+// eBay "Professional Grader" (27501) value IDs for 183454.
+function ebayGraderValue(grade) {
+  const g = String(grade || '').toUpperCase();
+  if (g.indexOf('PSA') >= 0) return '275010';
+  if (g.indexOf('BCCG') >= 0) return '275011';
+  if (g.indexOf('BVG') >= 0) return '275012';
+  if (g.indexOf('BGS') >= 0 || g.indexOf('BECKETT') >= 0) return '275013';
+  if (g.indexOf('CGC') >= 0) return '275015';
+  if (g.indexOf('SGC') >= 0) return '275016';
+  if (g.indexOf('CGA') >= 0) return '2750120';
+  if (g.indexOf('TAG') >= 0) return '2750115';
+  if (g.indexOf('ACE') >= 0) return '2750119';
+  return '2750123'; // Other
+}
+// eBay "Grade" (27502) value IDs for 183454 — parse the numeric score out of e.g. "PSA 10".
+function ebayGradeValue(grade) {
+  const m = String(grade || '').match(/(\d+(?:\.\d+)?)/);
+  const MAP = {
+    '10':'275020','9.5':'275021','9':'275022','8.5':'275023','8':'275024',
+    '7.5':'275025','7':'275026','6.5':'275027','6':'275028','5.5':'275029',
+    '5':'2750210','4.5':'2750211','4':'2750212','3.5':'2750213','3':'2750214',
+    '2.5':'2750215','2':'2750216','1.5':'2750217','1':'2750218',
+  };
+  if (m && MAP[m[1]]) return MAP[m[1]];
+  if (/auth/i.test(String(grade || ''))) return '2750219'; // Authentic
+  return null;
+}
+
 // Build the AddFixedPriceItem inner XML (ErrorLanguage + WarningLevel + Item)
 // from a normalized card. tradingCall() adds the request wrapper.
 //   card = { title, description, game, cardName, setName, cardNumber, rarity,
@@ -225,14 +266,23 @@ function buildAddFixedPriceItemXml(card) {
   spec('Set', c.setName);
   spec('Card Number', c.cardNumber);
   spec('Rarity', c.rarity);
-  if (graded) {
-    spec('Grade', c.grade);
-    spec('Professional Grader', String(c.grade).trim().split(/\s+/)[0]);
-    spec('Graded', 'Yes');
-  } else {
-    spec('Graded', 'No');
-  }
   const specXml = specifics.length ? '<ItemSpecifics>' + specifics.join('') + '</ItemSpecifics>' : '';
+
+  // eBay Condition Descriptors (required for trading-card categories; numeric name/value
+  // IDs, NOT item specifics). Graded -> Grader (27501) + Grade (27502); ungraded -> Card
+  // Condition (40001). Omitting these fails with "<field> is a required field".
+  const condDesc = [];
+  function cdesc(name, value) {
+    if (!value) return;
+    condDesc.push('<ConditionDescriptor><Name>' + name + '</Name><Value>' + value + '</Value></ConditionDescriptor>');
+  }
+  if (graded) {
+    cdesc('27501', ebayGraderValue(c.grade));
+    cdesc('27502', ebayGradeValue(c.grade));
+  } else {
+    cdesc('40001', ebayCardConditionValue(c.grade));
+  }
+  const condDescXml = condDesc.length ? '<ConditionDescriptors>' + condDesc.join('') + '</ConditionDescriptors>' : '';
 
   const shipCost = Number(c.shippingPrice);
   const shipXml = '<ShippingDetails>'
@@ -264,6 +314,7 @@ function buildAddFixedPriceItemXml(card) {
     +   '<PrimaryCategory><CategoryID>' + _xmlEscape(ebayCategoryForGame(c.game)) + '</CategoryID></PrimaryCategory>'
     +   '<StartPrice>' + (Number.isFinite(price) ? price.toFixed(2) : '0.00') + '</StartPrice>'
     +   '<ConditionID>' + ebayConditionId(c.grade) + '</ConditionID>'
+    +   condDescXml
     +   '<Country>US</Country>'
     +   '<Currency>USD</Currency>'
     +   '<DispatchTimeMax>3</DispatchTimeMax>'
@@ -342,5 +393,6 @@ module.exports = {
   reviseListingQuantity,
   // push + reconcile
   collectTradingErrors, ebayCategoryForGame, ebayConditionId, isGraded,
+  ebayCardConditionValue, ebayGraderValue, ebayGradeValue,
   buildAddFixedPriceItemXml, addFixedPriceItem, getActiveListingQuantities,
 };
