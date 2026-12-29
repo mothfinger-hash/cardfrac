@@ -75,7 +75,7 @@ async function scene(){
   const art=fs.readFileSync(path.join(process.cwd(),'pb-night.webp'));
   const city=await sharp(art).extract({left:0,top:500,width:941,height:650}).resize(1200,630,{position:'top'}).png().toBuffer();
   const logo=await sharp(art).extract({left:6,top:250,width:929,height:250}).resize(358).png().toBuffer();
-  const moth=await sharp(path.join(process.cwd(),'sprites/moth-rare-pull.webp')).trim().resize(217,228,{fit:'inside'}).png().toBuffer();
+  const moth=await sharp(fs.readFileSync(path.join(process.cwd(),'sprites/moth-rare-pull.webp'))).trim().resize(217,228,{fit:'inside'}).png().toBuffer();
   const shade=svg(1200,630,`<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#002127"/><stop offset=".58" stop-color="#001218" stop-opacity=".8"/><stop offset="1" stop-color="#001218" stop-opacity=".1"/></linearGradient></defs>
     <rect width="1200" height="630" fill="url(#fade)"/>
     <path fill="#ffb874" d="M569 76h5v8h8v5h-8v8h-5v-8h-8v-5h8zM493 146h5v5h-5zM443 60h4v4h-4z"/>
