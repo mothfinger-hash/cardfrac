@@ -57,6 +57,19 @@ async function run(){
   global.fetch=async()=>{throw Error('offline')};
   assert((await page(query)).includes('/?binder=moth&b='+id+'&view=3x3'));
   const src=fs.readFileSync(require.resolve('../pb-app.js'),'utf8');
+  for(const variable of ['SUPABASE_ANON_KEY','SUPABASE_PUBLISHABLE_KEY','VITE_SUPABASE_ANON_KEY'])delete process.env[variable];
+  let requests=0;
+  global.fetch=async(url,{headers})=>{
+    requests++;
+    assert.equal(headers.apikey,src.match(/const SUPABASE_ANON_KEY = '(sb_publishable_[^']+)'/)[1]);
+    assert(src.includes(new URL(url).origin));
+    return {ok:false};
+  };
+  await preview('moth',id,'3x3');
+  assert.equal(requests,0); // Never forward the public fallback to a different project.
+  delete process.env.SUPABASE_URL;
+  await preview('moth',id,'3x3');
+  assert.equal(requests,1);
   const start=src.indexOf('function getShareUsername()');
   const ctx={window:{location:{origin:'capacitor://localhost'}},currentUser:{username:'moth'},
     binders:[{id,name:'Found'}],currentBinderId:id,binderView:'3x3',_isNativeApp:()=>true,

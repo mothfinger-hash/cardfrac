@@ -83,7 +83,7 @@ module.exports = async (req, res) => {
         description: data ? [count!=null ? count.toLocaleString('en-US')+(count===1?' card':' cards') : null,
           data.paged ? data.cols+' × '+data.cols+' binder' : 'Collection','Open on PathBinder'].filter(Boolean).join(' · ') :
           'Open the shared collection on PathBinder.',
-        image: ORIGIN+'/api/og?'+new URLSearchParams({type:'collection',u,...Object.fromEntries(params),v:'2'}),
+        image: ORIGIN+'/api/og?'+new URLSearchParams({type:'collection',u,...Object.fromEntries(params),v:'3'}),
         canonical, redirect
       });
     }
