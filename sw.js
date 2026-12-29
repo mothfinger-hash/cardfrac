@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v777';
+const CACHE = 'pathbinder-v779';
 
 const PRECACHE = [
   '/offline.html',
@@ -619,7 +619,7 @@ const PRECACHE = [
   // /pb-app.js — the externalized inline-scripts bundle (~1.8 MB).
   // Precaching keeps repeat-visit FCP fast (no network round-trip
   // after first install). Cache invalidates when CACHE version bumps.
-  '/pb-app.js?v=777',
+  '/pb-app.js?v=779',
   '/pb-night.js',
   '/pb-night.webp',
   '/pb-pull.webp',

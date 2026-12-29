@@ -39442,7 +39442,7 @@ let pbAddSession;
       if (m) {
         const confidence=m._exact?'Exact':m._ocr?'OCR':Math.round((m.similarity||0)*100)+'% visual';
         label.append(node('small',[m.set_name||m.set_code,m.card_number && '#'+m.card_number].filter(Boolean).join(' · ')),
-          node('small',shared?d.source:confidence+' · Change match'));
+          node('small',shared?d.source:(batch[i]?.reviewReason || confidence)+' · Change match'));
       } else label.append(node('small','Tap to search'));
       pick.append(label);
       head.append(pick);
