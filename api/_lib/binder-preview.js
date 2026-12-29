@@ -2,9 +2,14 @@
 // must never fall back to the owner's entire collection.
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
+// Same public, RLS-limited credentials as the browser. Never use a service key.
+const publicOrigin = 'https://xjamytrhxeaynywcwfun.supabase.co';
+const publishable = 'sb_publishable_HeBrC8k5nKaBmqA9qMn6-Q_YqL8OEBV';
+
 async function read(table, query, count = false) {
-  const key = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  const base = process.env.SUPABASE_URL;
+  const base = (process.env.SUPABASE_URL || publicOrigin).replace(/\/+$/, '');
+  const key = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY ||
+    (base === publicOrigin ? publishable : null);
   if (!base || !key) return null;
   const headers = {apikey:key, Authorization:'Bearer '+key};
   if (count) headers.Prefer = 'count=exact';
