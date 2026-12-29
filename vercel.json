@@ -46,6 +46,7 @@
     { "source": "/tcgplayer-alternative", "destination": "/tcgplayer-alternative.html" },
     { "source": "/collx-alternative", "destination": "/collx-alternative.html" },
     { "source": "/best-collection-tracker", "destination": "/best-collection-tracker.html" },
+    { "source": "/digital-card-binder", "destination": "/digital-card-binder.html" },
     { "source": "/sell-trading-cards-online", "destination": "/sell-trading-cards-online.html" },
     { "source": "/how-to-price-trading-cards", "destination": "/how-to-price-trading-cards.html" },
     { "source": "/giveaway", "destination": "/giveaway.html" },
