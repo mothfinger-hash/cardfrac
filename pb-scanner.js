@@ -5402,26 +5402,94 @@
       });
     }
 
-    // Crop an image dataURL into rows*cols sub-images using canvas
-    function cropImageGrid(dataURL, rows, cols) {
-      return new Promise(function(resolve) {
-        var img = new Image();
-        img.onload = function() {
-          var cw = Math.floor(img.width  / cols);
-          var ch = Math.floor(img.height / rows);
-          var crops = [];
-          for (var r = 0; r < rows; r++) {
-            for (var c = 0; c < cols; c++) {
-              var cv = document.createElement('canvas');
-              cv.width = cw; cv.height = ch;
-              cv.getContext('2d').drawImage(img, c*cw, r*ch, cw, ch, 0, 0, cw, ch);
-              crops.push(cv.toDataURL('image/jpeg', 0.88));
-            }
+    // Detect a repeated gold frame on vintage cards using a small preview.
+    // Only trust complete, similarly sized frames. Otherwise keep equal tiles.
+    function spreadFrames(pixels, width, height, rows, cols) {
+      const cw = width / cols, ch = height / rows;
+      if (rows !== 3 || cols !== 3 || cw < 70 || ch < 90) return null;
+      function gold(x, y) {
+        const i = (y * width + x) * 4;
+        const r = pixels[i], g = pixels[i+1], b = pixels[i+2];
+        return r > 85 && r >= g && g >= r * .63 && g - b > 22 && r - b > 45;
+      }
+      function edges(horizontal, center, across, step, span, target) {
+        const lo = Math.max(0, Math.round(center - .655 * step));
+        const hi = Math.min(horizontal ? height : width, Math.round(center + .655 * step));
+        const a = Math.round(across - .26 * span), b = Math.round(across + .26 * span);
+        const bands = [];
+        for (let i=lo; i<hi; i++) {
+          if (Math.abs(i-center) < step*(horizontal ? .24 : .14)) continue;
+          let hits=0;
+          for (let j=a; j<b; j++) if (horizontal ? gold(j,i) : gold(i,j)) hits++;
+          if (hits < (b-a)*(horizontal ? .42 : .32)) continue;
+          const last=bands[bands.length-1];
+          if (last && last.end+2>=i) { last.end=i; last.hits+=hits; }
+          else bands.push({start:i,end:i,hits});
+        }
+        let best=0, pair=null;
+        for(const left of bands) for(const right of bands) {
+          const size = (right.end+1-left.start)/step;
+          if(size < .64 || size > 1.03 || left.start >= center || right.end <= center) continue;
+          const strength = Math.min(left.hits,right.hits)/(b-a);
+          const score = Math.min(strength/(step*(horizontal ? .025 : .012)),1) - (horizontal ? 1 : 4)*Math.abs(size-target)
+            - Math.abs((left.start+right.end)/2-center)/step;
+          if(strength >= step*.008 && score>best) {
+            best=score; pair=[left.start,right.end+1];
           }
-          resolve(crops);
-        };
-        img.src = dataURL;
-      });
+        }
+        return pair;
+      }
+      const frames=[];
+      for(let row=0; row<rows; row++) for(let col=0; col<cols; col++) {
+        const x=(col+.5)*cw, y=(row+.5)*ch;
+        const ys=edges(true,y,x,ch,cw,.86);
+        const xs=ys && edges(false,x,(ys[0]+ys[1])/2,cw,ch,(ys[1]-ys[0])*.715/cw);
+        if (!xs || !ys) return null;
+        frames.push([xs[0],ys[0],xs[1],ys[1]]);
+      }
+      // Reject overlapping frames, irregular spacing and implausible aspect
+      // ratios before committing the whole spread to a new crop layout.
+      for (let i=0; i<frames.length; i++) {
+        const [l,t,r,b]=frames[i], ratio=(r-l)/(b-t);
+        if (ratio < .63 || ratio > .8) return null;
+        if (i%cols && (frames[i-1][2]>l || Math.abs(frames[i-1][1]-t)>.08*ch)) return null;
+        if (i>=cols && (frames[i-cols][3]>t || Math.abs(frames[i-cols][0]-l)>.1*cw)) return null;
+      }
+      // Preserve the corners of slightly angled cards and account for glare.
+      return frames.map(([l,t,r,b]) => [
+        Math.max(0,l-.023*cw),Math.max(0,t-.02*ch),
+        Math.min(width,r+.023*cw),Math.min(height,b+.02*ch)
+      ]);
+    }
+
+    async function cropImageGrid(dataURL, rows, cols) {
+      const img=new Image();
+      img.src=dataURL;
+      await img.decode();
+      const cw=Math.floor(img.width/cols), ch=Math.floor(img.height/rows);
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d');
+      const scale=Math.min(1,960/Math.max(img.width,img.height));
+      let frames=null;
+      if (rows===3 && cols===3) {
+        canvas.width=Math.round(img.width*scale);
+        canvas.height=Math.round(img.height*scale);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        frames=spreadFrames(pixels,canvas.width,canvas.height,rows,cols);
+      }
+      const crops=[];
+      for(let i=0; i<rows*cols; i++) {
+        let x=(i%cols)*cw, y=Math.floor(i/cols)*ch, w=cw, h=ch;
+        if(frames) {
+          const [l,t,r,b]=frames[i].map(v=>Math.round(v/scale));
+          x=l; y=t; w=r-l; h=b-t;
+        }
+        canvas.width=w; canvas.height=h;
+        ctx.drawImage(img,x,y,w,h,0,0,w,h);
+        crops.push(canvas.toDataURL('image/jpeg',.88));
+      }
+      return crops;
     }
 
     // Called when user picks one spread photo — show grid size picker
@@ -5439,8 +5507,27 @@
       if (!_msSpreadDataURL) return;
       // Hard cap: max 3×3 grid to keep OCR reliable
       if (rows > 3 || cols > 3) { showToast('Max grid size is 3 × 3'); return; }
-      var crops = await cropImageGrid(_msSpreadDataURL, rows, cols);
-      startMultiScanProcessing(crops);
+      const source=_msSpreadDataURL;
+      _msSpreadDataURL=null; // prevent a second tap from spending another session
+      const picker=document.getElementById('msSpreadPicker');
+      const progress=document.getElementById('msProgressView');
+      picker.style.display='none';
+      progress.style.display='block';
+      document.getElementById('msProgressStatus').textContent='Preparing cards…';
+      document.getElementById('msProgressBar').style.width='0%';
+      document.getElementById('msProgressList').replaceChildren();
+      const session=_multiScanResults;
+      let crops;
+      try { crops=await cropImageGrid(source,rows,cols); }
+      catch (_) {
+        if(session!==_multiScanResults)return;
+        _msSpreadDataURL=source;
+        progress.style.display='none';
+        picker.style.display='block';
+        showToast('Could not read this photo. Try a different image.');
+        return;
+      }
+      if(session===_multiScanResults) return startMultiScanProcessing(crops);
     }
 
     // Called when user picks multiple photos
@@ -5479,35 +5566,29 @@
           + '</div>';
       }).join('');
 
-      // Process in batches of 3 to avoid GCV rate limits
-      var done = 0;
-      for (var i = 0; i < dataURLs.length; i += 3) {
-        var batch = dataURLs.slice(i, i + 3);
-        // Mark as scanning
-        batch.forEach(function(_, j) {
-          var el = document.getElementById('msprog-s-' + (i+j));
-          if (el) el.textContent = 'Scanning…';
-        });
-        var batchMatches = await Promise.all(
-          batch.map(function(url) { return runMatch(url, { silent: true }).catch(function() { return []; }); })
-        );
-        batchMatches.forEach(function(matches, j) {
-          var idx = i + j;
-          _multiScanResults[idx].matches       = matches || [];
-          _multiScanResults[idx].selectedMatch = (matches && matches.length > 0) ? matches[0] : null;
-          _multiScanResults[idx].status        = 'done';
-          // Each photo is a real scan — runMatch was called with silent=true
-          // so its internal scanner-badge increment was skipped. Tally it
-          // here so the SCANNER.EXE badge progresses through multi-scan too.
+      // Keep three lanes busy without waiting on the slowest card in each
+      // row. Store results by original slot even if they finish out of order.
+      const results = _multiScanResults;
+      let next=0, done=0;
+      async function worker() {
+        while (results===_multiScanResults && next<dataURLs.length) {
+          const idx=next++;
+          const el=document.getElementById('msprog-s-'+idx);
+          if(el) el.textContent='Scanning…';
+          let matches=[];
+          try { matches=await runMatch(dataURLs[idx],{silent:true}) || []; }
+          catch (_) { /* leave this slot available for manual lookup */ }
+          if(results!==_multiScanResults) return;
+          Object.assign(results[idx],{matches,selectedMatch:matches[0] || null,status:'done'});
           try { checkBadge_scanner(); } catch(_) {}
           done++;
-          var pct = Math.round(done / dataURLs.length * 100);
-          document.getElementById('msProgressBar').style.width   = pct + '%';
-          document.getElementById('msProgressStatus').textContent = 'Processing ' + done + ' of ' + dataURLs.length + '…';
-          var el = document.getElementById('msprog-s-' + idx);
-          if (el) el.textContent = matches && matches.length > 0 ? '✓ ' + matches[0].name : '— no match';
-        });
+          document.getElementById('msProgressBar').style.width=Math.round(done/results.length*100)+'%';
+          document.getElementById('msProgressStatus').textContent='Processing '+done+' of '+results.length+'…';
+          if(el) el.textContent=matches.length ? '✓ '+matches[0].name : '— no match';
+        }
       }
+      await Promise.all([worker(),worker(),worker()]);
+      if(results!==_multiScanResults) return;
       renderMultiScanReview();
     }
 
