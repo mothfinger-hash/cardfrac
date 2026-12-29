@@ -133,14 +133,27 @@ async function tradingCall(accessToken, callName, innerXml) {
   return { ok: r.ok, status: r.status, text };
 }
 
+// End a fixed-price listing outright (Trading EndFixedPriceItem). eBay's
+// ReviseInventoryStatus rejects a Quantity of 0 with "Quantity is not valid", so a
+// sold-out / removed listing must be ENDED, not revised to zero.
+async function endListing(accessToken, itemId, reason) {
+  const inner = '<ErrorLanguage>en_US</ErrorLanguage><WarningLevel>High</WarningLevel>'
+    + '<ItemID>' + itemId + '</ItemID>'
+    + '<EndingReason>' + (reason || 'NotAvailable') + '</EndingReason>';
+  return tradingCall(accessToken, 'EndFixedPriceItem', inner);
+}
+
 // Set a listing's absolute available quantity (Trading ReviseInventoryStatus).
-// eBay ends the listing automatically when quantity reaches 0. Up to 4 listings
-// per call, but we do one at a time keyed on ItemID.
+// A target of 0 means "end the listing", but eBay rejects ReviseInventoryStatus with
+// Quantity 0 ("Quantity is not valid"), so that case is routed to EndFixedPriceItem.
+// Keyed on ItemID.
 async function reviseListingQuantity(accessToken, itemId, newQty) {
+  const q = Math.max(0, parseInt(newQty, 10) || 0);
+  if (q === 0) return endListing(accessToken, itemId, 'NotAvailable');
   const inner = '<ErrorLanguage>en_US</ErrorLanguage><WarningLevel>High</WarningLevel>'
     + '<InventoryStatus>'
     +   '<ItemID>' + itemId + '</ItemID>'
-    +   '<Quantity>' + Math.max(0, parseInt(newQty, 10) || 0) + '</Quantity>'
+    +   '<Quantity>' + q + '</Quantity>'
     + '</InventoryStatus>';
   return tradingCall(accessToken, 'ReviseInventoryStatus', inner);
 }
@@ -390,7 +403,7 @@ async function getActiveListingQuantities(accessToken) {
 module.exports = {
   HOSTS, SCOPES, config, isConfigured, authorizeUrl,
   exchangeCodeForToken, refreshUserToken, getValidAccessToken, tradingCall,
-  reviseListingQuantity,
+  reviseListingQuantity, endListing,
   // push + reconcile
   collectTradingErrors, ebayCategoryForGame, ebayConditionId, isGraded,
   ebayCardConditionValue, ebayGraderValue, ebayGradeValue,
