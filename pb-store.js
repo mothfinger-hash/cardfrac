@@ -232,9 +232,13 @@
     const listingMap = {};
     if (typeof listings !== 'undefined' && Array.isArray(listings)) {
       listings.forEach(function(l) {
-        if (!l || l.status === 'inactive' || l.status === 'sold') return;
-        if (!l.api_card_id) return;
-        const key = String(l.api_card_id) + '|' + (l.variant || 'normal');
+        if (!l || !['active','available'].includes(l.status)) return;
+        if (!currentUser?.id || (l.seller_id || l.sellerId) !== currentUser.id) return;
+        // mapListing exposes catalog IDs as apiCardId. Inventory and raw
+        // listings retain api_card_id. Neither is the POS sale's row ID.
+        const catalogId = l.apiCardId || l.api_card_id;
+        if (!catalogId || Number(l.quantity ?? 1) <= 0) return;
+        const key = String(catalogId) + '|' + (l.variant || 'normal');
         if (!listingMap[key]) listingMap[key] = [];
         listingMap[key].push(l);
       });
@@ -246,18 +250,19 @@
       .map(function(c) {
         const key = String(c.api_card_id || '') + '|' + (c.variant || 'normal');
         const matchingListings = listingMap[key] || [];
-        // Use the first listing's value for the displayed price; sum
-        // their quantities to get total listed.
-        let listedQty = 0, listedValue = null, listingId = null;
+        let listedQty = 0, listedValue = null, listingId = null, listedAt = 0;
         matchingListings.forEach(function(l) {
-          listedQty += (l.quantity || 1);
-          if (listedValue == null) {
-            listedValue = Number(l.value) || 0;
+          listedQty += Number(l.quantity ?? 1);
+          const price = Number(l.list_price ?? l.value);
+          if (price > 0 && (listedValue == null || price < listedValue)) {
+            listedValue = price;
             listingId = l.id;
           }
+          listedAt = Math.max(listedAt, Date.parse(l.created_at) || 0);
         });
-        const totalQty   = c.quantity || 0;
-        const onShelfQty = (c.on_shelf_qty != null) ? c.on_shelf_qty : totalQty;
+        const totalQty = Number(c.quantity) || 0;
+        const onShelfQty = Number(c.on_shelf_qty ?? totalQty);
+        const estimate = Number(c.current_value || c._compEstimate);
         return {
           collection_item_id: c.id,
           api_card_id:        c.api_card_id,
@@ -270,10 +275,41 @@
           onShelfQty:         onShelfQty,
           listedQty:          listedQty,
           listedValue:        listedValue,
-          listingId:          listingId,
+          listingId, listedAt, matchingListings,
+          sortPrice: listedValue ?? (listedQty === 0 && estimate > 0 ? estimate : null),
           _raw:               c,
         };
       });
+  }
+
+  function sortStoreRows(rows, sort) {
+    const names = new Intl.Collator(undefined, {numeric:true,sensitivity:'base'});
+    return rows.slice().sort((a,b) => {
+      const name = names.compare(a.name,b.name);
+      if (sort === 'name_asc') return name;
+      if (sort === 'recent') return b.listedAt - a.listedAt || name;
+      if (sort === 'stock') return b.onShelfQty - a.onShelfQty || name;
+      if (a.sortPrice == null || b.sortPrice == null)
+        return Number(a.sortPrice == null) - Number(b.sortPrice == null) || name;
+      return (a.sortPrice - b.sortPrice) * (sort === 'value_asc' ? 1 : -1) || name;
+    });
+  }
+
+  function storeTotals(rows) {
+    const seen = new Set();
+    let units=0, shelf=0, listed=0, value=0;
+    for (const row of rows) {
+      units += row.totalQty;
+      shelf += row.onShelfQty;
+      for (const l of row.matchingListings) {
+        if (seen.has(l.id)) continue;
+        seen.add(l.id);
+        const count = Number(l.quantity ?? 1);
+        listed += count;
+        value += count * (Number(l.list_price ?? l.value) || 0);
+      }
+    }
+    return {units,shelf,listed,value};
   }
 
   // ── Renderer ────────────────────────────────────────────────────
@@ -287,9 +323,10 @@
   const PAGE_SIZE = 120;
   let _renderedCount = PAGE_SIZE;
 
+  let renderGeneration = 0;
   async function renderMyStore(forceRefresh) {
     try {
-      return await _renderMyStoreImpl(forceRefresh);
+      return await _renderMyStoreImpl(forceRefresh, ++renderGeneration);
     } catch (err) {
       // Visible error instead of the silent "Loading store…" hang.
       // The global error handler still fires, but this also paints
@@ -311,7 +348,7 @@
     }
   }
 
-  async function _renderMyStoreImpl(forceRefresh) {
+  async function _renderMyStoreImpl(forceRefresh, generation) {
     _injectStoreStyles();
     const wrap = document.getElementById('myStoreContent');
     if (!wrap) return;
@@ -352,32 +389,20 @@
       try { if (typeof loadCollection === 'function') await loadCollection(); } catch(_) {}
     }
 
+    if (generation !== renderGeneration) return;
     const entries = _buildStoreEntries();
     const term = (document.getElementById('storeSearch')?.value || '').trim().toLowerCase();
     const sort = document.getElementById('storeSort')?.value || 'value_desc';
 
-    let filtered = entries;
-    if (term) {
-      filtered = entries.filter(function(e) {
-        const hay = (e.name + ' ' + e.set_name + ' ' + e.card_number).toLowerCase();
-        return hay.indexOf(term) >= 0;
-      });
-    }
-    filtered = filtered.slice().sort(function(a, b) {
-      if (sort === 'value_asc')  return (a.listedValue || 0) - (b.listedValue || 0);
-      if (sort === 'name_asc')   return String(a.name).localeCompare(String(b.name));
-      if (sort === 'recent')     return String(b._raw && b._raw.created_at || '').localeCompare(String(a._raw && a._raw.created_at || ''));
-      return (b.listedValue || 0) - (a.listedValue || 0);
+    const scope = document.getElementById('storeScope')?.value || 'all';
+    const matches = entries.filter(e => {
+      if (scope === 'shelf' && e.onShelfQty <= 0) return false;
+      if (scope === 'listed' && !e.listedQty) return false;
+      if (scope === 'unlisted' && e.listedQty) return false;
+      return !term || [e.name,e.set_name,e.card_number,e.variant].join(' ').toLowerCase().includes(term);
     });
-
-    // Summary
-    let totalUnits = 0, totalOnShelf = 0, totalListed = 0, totalValue = 0;
-    filtered.forEach(function(e) {
-      totalUnits   += e.totalQty;
-      totalOnShelf += e.onShelfQty;
-      totalListed  += e.listedQty;
-      if (e.listedValue) totalValue += e.listedValue * e.listedQty;
-    });
+    const filtered = sortStoreRows(matches, sort);
+    const {units:totalUnits,shelf:totalOnShelf,listed:totalListed,value:totalValue} = storeTotals(filtered);
     const summary = ''
       + '<div class="pbs-summary">'
       +   _summaryTile('Cards',     String(filtered.length),  'var(--text)')
@@ -390,7 +415,7 @@
     if (filtered.length === 0) {
       wrap.innerHTML = summary
         + '<div style="padding:40px;text-align:center;color:var(--muted);font-size:.78rem">'
-        + (term
+        + (term || scope !== 'all'
             ? 'No matching cards.'
             : 'No inventory yet. Add cards via the binder to start your store.')
         + '</div>';
@@ -410,6 +435,7 @@
       + '</div>';
     await new Promise(function(r) { setTimeout(r, 0); });
 
+    if (generation !== renderGeneration) return;
     const visible = filtered.slice(0, _renderedCount);
     const tiles   = visible.map(_tileHtml).join('');
     // Infinite-scroll sentinel — a 1px-tall <div id="pbs-sentinel"> at
@@ -478,6 +504,11 @@
   // 180ms debounce coalesces the keystrokes; sort changes go through
   // immediately since they're discrete clicks.
   let _storeRenderTimer = null;
+  window._storeChangeFilter = function() {
+    clearTimeout(_storeRenderTimer);
+    _renderedCount = PAGE_SIZE;
+    renderMyStore();
+  };
   window._storeRenderDebounced = function() {
     _renderedCount = PAGE_SIZE; // reset on every new search
     if (_storeRenderTimer) clearTimeout(_storeRenderTimer);
@@ -513,32 +544,33 @@
     const placeholder = '<div class="pbs-img-placeholder"'
       + (photo ? ' style="display:none"' : '') + '>?</div>';
     const priceOrUnlisted = isListed
-      ? '<span class="pbs-price">$' + (e.listedValue || 0).toFixed(2) + '</span>'
-      : '<span class="pbs-unlisted">UNLISTED</span>';
+      ? '<span class="pbs-price">' + (e.listedValue == null ? 'Listed' :
+        (e.matchingListings.length > 1 ? 'From ' : '') + '$' + e.listedValue.toFixed(2)) + '</span>'
+      : '<span class="pbs-unlisted">' + (e.sortPrice ? 'Est. $' + e.sortPrice.toFixed(2) : 'Unlisted') + '</span>';
     const itemId = _escJsAttr(e.collection_item_id);
     // SOLD always available (disabled when nothing on shelf).
     // LIST shown only when the card isn't already listed. Plain text
     // labels — no $/+ glyphs — to keep the tile overlay clean.
     const soldBtn = '<button class="pbs-action-btn" title="Record in-store sale"'
       + (e.onShelfQty <= 0 ? ' disabled' : '')
-      + ' onclick="event.stopPropagation();openMarkSoldModal(\'' + itemId + '\')">SOLD</button>';
+      + ' onclick="event.stopPropagation();openMarkSoldModal(\'' + itemId + '\')">Sell</button>';
     const listBtn = !isListed
       ? '<button class="pbs-action-btn is-list" title="List on marketplace" '
-        + 'onclick="event.stopPropagation();_storeOpenListFor(\'' + itemId + '\')">LIST</button>'
+        + 'onclick="event.stopPropagation();_storeOpenListFor(\'' + itemId + '\')">List</button>'
       : '';
     return ''
       + '<div class="pbs-tile" onclick="openStoreCardDetail(\'' + itemId + '\')">'
       +   '<div class="pbs-tile-img-wrap">'
       +     imgEl + placeholder
       +     '<span class="pbs-stock' + stockClass + '">' + e.onShelfQty + '/' + e.totalQty + '</span>'
-      +     priceOrUnlisted
       +     variantTag
-      +     '<div class="pbs-actions">' + soldBtn + listBtn + '</div>'
       +   '</div>'
       +   '<div class="pbs-tile-body">'
+      +     '<div class="pbs-row">' + priceOrUnlisted + (isListed ? '<small>Listed</small>' : '') + '</div>'
       +     '<div class="pbs-tile-name">' + _esc(e.name) + '</div>'
       +     (setLine ? '<div class="pbs-tile-meta">' + _esc(setLine) + '</div>' : '')
       +   '</div>'
+      +   '<div class="pbs-actions">' + soldBtn + listBtn + '</div>'
       + '</div>';
   }
 
