@@ -3346,7 +3346,7 @@
     //
     // One OCR call total — strictly cheaper than the old full-image
     // pass, and reliably catches MEP EN 023 / OP12-108 / SVP EN 212.
-    async function _stitchForOcr(dataURL, topRatio, bottomRatio, bottomUpscale) {
+    async function _stitchForOcr(dataURL, topRatio, bottomRatio, bottomUpscale, wholePocket=false) {
       topRatio      = topRatio      || 0.38;
       bottomRatio   = bottomRatio   || 0.30;
       bottomUpscale = bottomUpscale || 2;
@@ -3356,6 +3356,18 @@
           try {
             var W    = img.naturalWidth;
             var H    = img.naturalHeight;
+            if (wholePocket) {
+              // A spread can contain bottom titles, center set codes and slab
+              // labels. Keep the entire pocket in the same single OCR request.
+              const scale=Math.min(3,1400/Math.max(W,H),Math.max(1,700/W));
+              const cv=document.createElement('canvas');
+              cv.width=Math.round(W*scale);cv.height=Math.round(H*scale);
+              const ctx=cv.getContext('2d');
+              ctx.imageSmoothingQuality='high';
+              ctx.drawImage(img,0,0,cv.width,cv.height);
+              resolve(cv.toDataURL('image/jpeg',.93));
+              return;
+            }
             var topH = Math.round(H * topRatio);
             var botH = Math.round(H * bottomRatio);
             var botY = H - botH;
@@ -4580,7 +4592,7 @@
         // before this change. The stitched composite is already OCR-ready
         // (≤1500px / q0.9), so pass alreadyResized=true to skip a
         // redundant second resize; the raw-image fallback still resizes.
-        const _stitchedP = _stitchForOcr(dataURL).then(function(stitchedUrl) {
+        const _stitchedP = _stitchForOcr(dataURL,undefined,undefined,undefined,!!pipeline).then(function(stitchedUrl) {
           _tmark.stitchMs = Math.round(_now());
           return ocrCardText(stitchedUrl, true);
         }).catch(function(e) {
@@ -4636,30 +4648,31 @@
         // a SET-LANG### card-number format (not Pokemon's ###/### fraction).
         // MTG tokens also print names in solid caps. Both cases need a
         // game hint passed into parseCardName/parseCardNumber.
-        const ocrLang     = detectOcrLanguage(fullText);    // 'JA' | 'ZH' | 'KO' | 'EN'
+        const identity = pipeline ? spreadIdentity(fullText) : {};
+        const ocrLang = identity.game ? 'EN' : identity.lang || detectOcrLanguage(fullText);    // 'JA' | 'ZH' | 'KO' | 'EN'
         const isJpOcr     = ocrLang === 'JA';                // back-compat alias
         // Non-EN routes to Pokemon (only Pokemon has multi-lang catalog).
-        const scanTcg = (ocrLang === 'EN') ? detectScanTcg(fullText) : 'pokemon';
+        const scanTcg = identity.game || ((ocrLang === 'EN') ? detectScanTcg(fullText) : 'pokemon');
 
         // parseCardNumber now returns { full, num, numRaw, total, setCode? }
-        const parsed     = parseCardNumber(fullText, scanTcg);
+        const parsed = parseCardNumber(identity.full || identity.fraction || fullText, scanTcg);
         let numStripped = parsed ? parsed.num    : null;  // "94"
         let numRaw      = parsed ? parsed.numRaw : null;  // "094"
         const numTotal    = parsed ? parsed.total  : null;  // "165" — set base size fingerprint
-        const parsedSetCode = parsed ? parsed.setCode || null : null;  // YGO: "RA05", "LDS3", etc.
+        const parsedSetCode = identity.jpSet || parsed?.setCode || null;  // YGO: "RA05", "LDS3", etc.
 
         // Topps layout detection — when a card has the #NN / Pokemon /
         // ALL-CAPS NAME signature, restrict the catalog search to
         // topps- id rows so we don't surface unrelated Pokemon TCG
         // cards that happen to share the same collector number.
-        const _toppsHit = detectToppsLayout(fullText);
+        const _toppsHit = identity.game || identity.slab ? null : detectToppsLayout(fullText);
         const isTopps   = !!(_toppsHit && _toppsHit.num);
         // If parseCardNumber missed (no fraction), use the Topps num.
         if (isTopps && !numStripped) {
           numStripped = _toppsHit.num;
           numRaw = _toppsHit.num;
         }
-        const cardName    = parseCardName(fullText, scanTcg);
+        const cardName = identity.name || parseCardName(fullText, scanTcg);
 
         // Derive extra name variants for trainer-card mismatches:
         //   "N'Zekrom" → expandedName="N's Zekrom", pokemonBase="Zekrom"
@@ -4800,12 +4813,17 @@
         // 0.18 (was 0.0) to cut bottom-of-the-barrel noise; count
         // dropped to 10 (was 15) since we don't need as many candidates
         // when the search is properly scoped.
+        // Without a recognizable game cue the existing fallback is Pokémon.
+        // In a mixed spread keep the visual query open across games instead.
+        const openVisual=!!pipeline && _scanGameType==='pokemon' && ocrLang==='EN' &&
+          !numTotal && !identity.slab && !isTopps &&
+          !/pok[eé]mon|\b(?:weakness|retreat|resistance)\b|\bHP\s*\d+|\d+\s*HP\b/i.test(fullText);
         async function _runClipMatch() {
           const v2 = await sb.rpc('match_cards_v2', {
             query_embedding: fullEmbedding,
             match_threshold: 0.18,
             match_count:     10,
-            p_game_type:     _scanGameType,
+            p_game_type:     openVisual ? null : _scanGameType,
             p_id_prefixes:   _scanPrefixes,
           });
           if (!v2.error) return v2;
@@ -4830,6 +4848,8 @@
         // tier and get out-scored by name-mismatch setTotal hits.
         const _cardNumVariants = (function() {
           var out = new Set();
+          if (identity.full) out.add(identity.full);
+          if (pipeline && numStripped && /^\d{1,2}$/.test(numStripped))out.add(numStripped.padStart(3,'0'));
           if (numStripped) out.add(numStripped);
           if (numRaw)      out.add(numRaw);
           if (numTotal) {
@@ -4915,7 +4935,7 @@
           Promise.resolve({ data: [] }),
           // E
           _timeLeg('eNameMs', cardName
-            ? q().ilike('name', '%' + cardName + '%').limit(12)
+            ? q().ilike('name', '%' + cardName + '%').limit(pipeline && scanTcg==='pokemon' && cardName.length>=4 ? 96 : 12)
             : Promise.resolve({ data: [] })),
           // F
           baseName
@@ -4927,7 +4947,7 @@
             : Promise.resolve({ data: [] })),
           // H — client-side set confirmation: which set_codes contain a card numbered exactly numTotal?
           //     No extra SQL needed — query the existing catalog table directly.
-          _timeLeg('hSetConfirmMs', numTotal
+          _timeLeg('hSetConfirmMs', !pipeline && numTotal
             ? q().select('set_code').eq('card_number', numTotal).limit(100)
             : Promise.resolve({ data: [] })),
           // I — expanded trainer name: "N's Zekrom" (when OCR produced "N'Zekrom")
@@ -4969,12 +4989,13 @@
           //     Peronas across sets with no way to disambiguate.
           //     YGO set codes can include a trailing letter ("045b") that
           //     gets folded into the padded form via numRaw.
-          ((scanTcg === 'yugioh' || scanTcg === 'onepiece' || scanTcg === 'gundam' || scanTcg === 'dbsccg' || scanTcg === 'dbfusion') && parsedSetCode && numStripped)
+          ((identity.jpSet || scanTcg === 'yugioh' || scanTcg === 'onepiece' || scanTcg === 'gundam' || scanTcg === 'dbsccg' || scanTcg === 'dbfusion') && parsedSetCode && numStripped)
             ? (() => {
                 // Reuse the full _cardNumVariants set so this query covers
                 // both bare-number storage ('108') AND full SETCODE-NUMBER
                 // storage ('OP12-108'). The OP catalog uses the latter.
-                return q().eq('set_code', parsedSetCode).in('card_number', _cardNumVariants).limit(10)
+                const setQuery=identity.jpSet ? q().ilike('set_code',parsedSetCode).or('id.like.jp-%,id.like.pd-%') : q().eq('set_code',parsedSetCode);
+                return setQuery.in('card_number', _cardNumVariants).limit(10)
                   .then(r => r || { data: [] }).catch(() => ({ data: [] }));
               })()
             : Promise.resolve({ data: [] })
@@ -5170,6 +5191,7 @@
             seen.add(m.id);
           });
         }
+        if (pipeline) addHits(ygoSetHits,'nameNum');
         addHits(setTotalHits,   'setTotal');    // number + RPC set fingerprint
         addHits(nameNumHits,    'nameNum');      // name + number (+ set-confirm boost)
         addHits(jpNumHits,      'jpNum');        // JP catalog: jp- cards by card number
@@ -5312,6 +5334,16 @@
           if (filtered.length === 0) filtered = merged; // never strand the user
         }
         let final = filtered.slice(0, 10);
+        if (pipeline && opts.evidence) {
+          const e=opts.evidence;
+          Object.assign(e,identity,{parsed,game:scanTcg,lang:ocrLang,name:cardName,pos:!!_posIdSet,
+            visual:new Map(clipMatches.map(m=>[m.id,m.similarity]))});
+          let resolver;
+          if (numTotal && scanTcg==='pokemon' && ocrLang==='EN') {
+            try {resolver=await pipeline.printed();} catch (_) { /* no inferred set size */ }
+          }
+          final=rankPocket(openVisual ? merged : filtered,e,resolver);
+        }
 
         // POS-mode product/sealed fallback. If card-scan returned no
         // matches and we're in POS mode, fall through to OCR-text
@@ -5653,12 +5685,196 @@
       };
     }
 
+    // Spread evidence belongs to a single pocket. Never infer a game from
+    // another pocket or treat the OCR query's ranking weight as confidence.
+    function spreadIdentity(text) {
+      const s=(text || '').normalize('NFKC').replace(/[‐‑−]/g,'-').replace(/\n\s*\n/g,'\n');
+      const code=s.match(/\b(GD|OP|ST|EB|PRB?)\s*([O0-9]{2})\s*[-–—]\s*([O0-9]{3})(?!\d)/i);
+      const ygo=s.match(/\b([A-Z]{2,5}\d{0,3})\s*-\s*(EN|FR|DE|JP|IT|SP|KR)\s*(\d{3,4})\b/i);
+      const slab=/\b(?:GEM\s*(?:MT|MINT)|PSA|BGS|CGC)\b/i.test(s) ||
+        /\b(?:19|20)\d\d\s+POK[EÉ]MON\b.*\bJPN\b/i.test(s);
+      let game, full, name;
+      if (ygo) {
+        game='yugioh'; full=(ygo[1]+'-'+ygo[2]+ygo[3]).toUpperCase();
+      } else if (code) {
+        const prefix=code[1].toUpperCase();
+        // Both games have ST starter decks. Require independent game text.
+        const mech=/\b(?:UNIT|PILOT|GUNDAM|MOBILE SUIT|DURING LINK)\b/i.test(s);
+        if(prefix==='ST' && !mech && !/\b(?:CHARACTER|LEADER|COUNTER|DON!!|ON PLAY)\b/i.test(s))return {slab};
+        game=prefix==='GD' || (prefix==='ST' && mech)?'gundam':'onepiece';
+        full=code[1].toUpperCase()+(code[2]+'-'+code[3]).replace(/o/ig,'0');
+      } else if (/\bATK\s*[/ :]\s*\d+/i.test(s) && /\bDEF\s*[/ :]\s*\d+/i.test(s)) {
+        game='yugioh';
+      } else if (/\bCHARACTER\b/i.test(s) && /\b(?:COUNTER|ON PLAY|TRIGGER|[1-9]000)\b/i.test(s)) {
+        game='onepiece';
+      } else if (/\bUNIT\b/i.test(s) && /\b(?:LV|PILOT|DURING LINK|FIRST STRIKE)\b/i.test(s)) {
+        game='gundam';
+      }
+      if (game==='onepiece') name=s.match(/(?:^|\n)\s*(?:CHARACTER|LEADER|EVENT)\s*\n\s*([A-Za-z][A-Za-z .'’&-]{1,44})(?:\n|$)/i)?.[1];
+      if (game==='gundam') name=s.match(/(?:^|\n)([A-Za-z][A-Za-z .'-]{2,38})\n\s*[A-Z]{1,5}-?\d{2,}/)?.[1];
+      if (slab) name=s.match(/(?:^|\n)\s*([A-Z][A-Z .-]{1,18}'S [A-Z][A-Z .-]{1,24})\s*(?:\n|$)/i)?.[1];
+      const jp=s.match(/\b([A-Z]{1,3}\d{1,2}[a-z]?)\s+(?:[A-Z]\s+)?(\d{1,3}\s*\/\s*\d{2,3})\b/i);
+      const japanese=/[ぁ-ゖァ-ヶ]{2,}|\bJPN\b/i.test(s);
+      const jpSet=!game && japanese && jp ? jp[1] : null;
+      return {game,full,name:name?.trim(),slab,jpSet,lang:jpSet || (slab && japanese) ? 'JA' : null,
+        fraction:jpSet ? jp[2].replace(/\s/g,'') : null,sample:/\bSAMPLE\b/i.test(s)};
+    }
+
+    function spreadName(s) {
+      return String(s||'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+    }
+
+    function rankPocket(rows,info,resolveSet) {
+      const {name,parsed,game,lang}=info;
+      const printed=game==='pokemon' && lang==='EN' && parsed?.total &&
+        /^\d+\s*\/\s*\d+$/.test(parsed.full) && Number(parsed.total)>=20;
+      if(info.slab && !name)return [];
+      if(info.slab && name){
+        const label=spreadName(name);
+        rows=rows.filter(m=>spreadName(m.name).startsWith(label));
+      }
+      const ranked=rows.map(m=>{
+        const sameName=!!name && spreadName(m.name)===spreadName(name);
+        const code=String(m.card_number||'').toUpperCase().replace(/\s/g,'');
+        const parts=code.match(/^(\d+)(?:\/(\d+))?$/);
+        const number=!!parts && !!parsed && Number(parts[1])===Number(parsed.num);
+        const english=!/^(jp|pd|cn|kr)-/i.test(m.id);
+        const total=parts?.[2] || (printed && number && english ? resolveSet?.(m)?.printed_total : null);
+        const fraction=!!(printed && number && english && Number(total)===Number(parsed.total));
+        const exact=(!!info.jpSet && number && /^(jp|pd)-/i.test(m.id) &&
+          String(m.set_code).toUpperCase()===info.jpSet.toUpperCase()) || !!info.full && (code===info.full ||
+          (number && String(m.set_code).toUpperCase()===parsed.setCode && game!=='yugioh'));
+        const visual=info.visual.get(m.id)||0;
+        const supported=sameName || (!name && visual>=.90);
+        const languageMatch=game!=='pokemon' || (lang==='EN' ? english :
+          lang==='JA' ? /^(jp|pd)-/i.test(m.id) : lang==='ZH' ? /^cn-/i.test(m.id) : /^kr-/i.test(m.id));
+        const priority=exact?6:fraction && supported?5:!languageMatch ? -1 :
+          sameName && number?4:sameName?3:fraction?2:visual>=.82?1:0;
+        return {m,priority,exact,fraction,supported,visual,sameName};
+      });
+      ranked.sort((a,b)=>b.priority-a.priority || (a.priority?b.visual-a.visual:0));
+      const top=ranked[0];
+      if(!top)return [];
+      const ties=ranked.filter(r=>r.priority===top.priority);
+      const conflict=info.name && !spreadName(top.m.name).startsWith(spreadName(info.name));
+      const certain=!conflict && (top.exact || (top.fraction && top.supported));
+      info.topId=top.m.id;
+      info.verified=!!(certain && ties.length===1 && !info.slab && !info.sample);
+      info.reason=info.slab?'Check slab label':info.sample?'Check sample printing':
+        info.verified?'Printed number':ties.length>1 && certain?'Check variant':
+        top.sameName?'Check printing':'Check match';
+      // Keep the wider candidate pool only until the page has settled.
+      if(game==='pokemon' && lang==='EN' && !info.slab && !info.sample)
+        info.names=ranked.filter(r=>r.sameName && !/^(jp|pd|cn|kr)-/.test(r.m.id)).map(r=>r.m);
+      return ranked.slice(0,10).map(r=>r.m);
+    }
+
+    // A numbered run is a hint for reprints, never permission to save.
+    // Require three different recognized names supporting one unambiguous
+    // sequence. Do not override a conflicting printed number or a manual pick.
+    function spreadRun(rows) {
+      const runs=new Map();
+      rows.forEach(({evidence:e},i)=>{
+        if(e?.parsed?.total && !e.verified)return;
+        for(const card of e?.names||[]){
+          const n=String(card.card_number).match(/^(\d+)(?:\/\d+)?$/);
+          if(!n || !card.set_code || (card.game_type && card.game_type!=='pokemon') || (e.verified && card.id!==e.topId) || (e.parsed && Number(e.parsed.num)!==Number(n[1])))continue;
+          const start=Number(n[1])-i;
+          if(start<1)continue;
+          const key=card.set_code+'|'+start;
+          if(!runs.has(key))runs.set(key,{code:card.set_code,start,votes:new Set(),slots:new Map()});
+          const run=runs.get(key);
+          run.votes.add(spreadName(card.name));
+          run.slots.set(i,card);
+        }
+      });
+      const [best,next]=[...runs.values()].sort((a,b)=>b.votes.size-a.votes.size);
+      if(!best || best.votes.size<3 || best.votes.size===next?.votes.size)return null;
+      return best;
+    }
+
+    function suggestPocket(row,card,reason){
+      row.matches=[card,...row.matches.filter(m=>m.id!==card.id)].slice(0,10);
+      row.selectedMatch=card;
+      row.included=false;
+      row.evidence.reason=reason;
+    }
+
+    async function refineSpread(rows,isCurrent) {
+      const run=spreadRun(rows);
+      if(!run)return;
+      const missing=[];
+      rows.forEach((row,i)=>{
+        const e=row.evidence;
+        if(!e?.names || e.verified || e.parsed?.total || e.parsed?.setCode ||
+           (e.parsed && Number(e.parsed.num)!==run.start+i))return;
+        const card=run.slots.get(i);
+        if(card) suggestPocket(row,card,'Check set order');
+        else if(!e.names.length && !e.pos)missing.push(i);
+      });
+      if(!missing.length || !isCurrent())return;
+      // A gap in a run is never filled by position alone. Compare the
+      // expected artwork to the actual scan before suggesting it.
+      const nums=missing.flatMap(i=>[String(run.start+i),String(run.start+i).padStart(3,'0')]);
+      const {data}=await sb.from('catalog').select('id,name,set_name,set_code,card_number,rarity,image_url,game_type')
+        .eq('game_type','pokemon').eq('set_code',run.code).in('card_number',nums).limit(24);
+      if(!data || !isCurrent())return;
+      await Promise.allSettled(missing.map(async i=>{
+        const row=rows[i], card=data.find(m=>Number(m.card_number)===run.start+i && !/^(jp|pd|cn|kr)-/.test(m.id));
+        if(!card?.image_url || !isCurrent())return;
+        const score=await spreadCompare(row.thumb,card.image_url);
+        if(isCurrent() && score>=.50)suggestPocket(row,card,'Check artwork & set');
+      }));
+    }
+    function spreadArtScore(scan,ref){
+      // Sample the illustration and nearby layout, allowing for sleeve margins.
+      let best=0;
+      for(const scale of [1.02,.98,.94,.90,.86,.82,.78,.74]){
+        for(const dx of [-3,-2,-1,0,1,2,3]) for(const dy of [-4,-3,-2,-1,0,1,2,3,4]){
+          let xy=0,xx=0,yy=0;
+          for(let y=10;y<=36;y+=2)for(let x=8;x<=40;x+=2){
+            const sx=Math.round(24+(x-24)*scale+dx), sy=Math.round(33+(y-33)*scale+dy);
+            const a=sy*48+sx,b=y*48+x;
+            for(const d of [2,96]){
+              const av=scan[a+d]-scan[a-d], bv=ref[b+d]-ref[b-d];
+              xy+=av*bv; xx+=av*av; yy+=bv*bv;
+            }
+          }
+          best=Math.max(best,xy/Math.sqrt(xx*yy||1));
+        }
+      }
+      return best;
+    }
+
+    async function spreadCompare(scan,url){
+      const host=new URL(url).origin;
+      if(host!=='https://images.pokemontcg.io' && host!==new URL(SUPABASE_URL).origin)return 0;
+      async function sample(src){
+        const img=new Image();
+        img.crossOrigin='anonymous';
+        img.src=src;
+        await img.decode();
+        const cv=document.createElement('canvas');
+        cv.width=48; cv.height=66;
+        const ctx=cv.getContext('2d');
+        ctx.drawImage(img,0,0,48,66);
+        const rgb=ctx.getImageData(0,0,48,66).data;
+        const gray=new Uint8Array(48*66);
+        for(let i=0;i<gray.length;i++) gray[i]=.3*rgb[i*4]+.59*rgb[i*4+1]+.11*rgb[i*4+2];
+        return gray;
+      }
+      const [a,b]=await Promise.all([sample(scan),sample(_pickThumbVariant(url,200))]);
+      return spreadArtScore(a,b);
+    }
+
     function spreadPipeline(isCurrent){
       const cores=navigator.hardwareConcurrency || 4;
+      let printed;
       const images=scanGate(cores>=8 ? 3 : cores>=4 ? 2 : 1);
       return {
         isCurrent,
         catalog:scanGate(3),
+        printed(){return printed ||= pbPrintedSets().then(pbPrintedResolver);},
         async embed(url){
           const release=await images();
           try {
@@ -5706,11 +5922,16 @@
           const el=document.getElementById('msprog-s-'+idx);
           if(el) el.textContent='Scanning…';
           let matches=[];
-          try { matches=await runMatch(dataURLs[idx],{silent:true,pipeline}) || []; }
+          const evidence=pipeline ? {} : null;
+          try { matches=await runMatch(dataURLs[idx],{silent:true,pipeline,evidence}) || []; }
           catch (_) { /* leave this slot available for manual lookup */ }
           if(!isCurrent()) return;
           if(matches.length && firstMatchMs===null)firstMatchMs=Date.now()-started;
           Object.assign(results[idx],{matches,selectedMatch:matches[0] || null,status:'done'});
+          if(evidence){
+            results[idx].evidence=evidence;
+            results[idx].included=!!evidence.verified;
+          }
           try { checkBadge_scanner(); } catch(_) {}
           done++;
           document.getElementById('msProgressBar').style.width=Math.round(done/results.length*100)+'%';
@@ -5720,6 +5941,21 @@
       }
       await Promise.all(Array.from({length:pipeline ? 9 : 3},worker));
       if(!isCurrent()) return;
+      if(pipeline){
+        let active=true, timer;
+        try {
+          await Promise.race([refineSpread(results,()=>active && isCurrent()),
+            new Promise(resolve=>{timer=setTimeout(resolve,1200)})]);
+        }catch(_){ /* retain the individual suggestions */ }
+        active=false;
+        clearTimeout(timer);
+        if(!isCurrent())return;
+        for(const r of results){
+          r.reviewReason=r.evidence.reason || 'Check match';
+          if(!r.selectedMatch && r.evidence.slab)r.reviewReason='Scan slab separately';
+          delete r.evidence;
+        }
+      }
       if(pipeline)window._lastSpreadTimings={firstMatchMs,totalMs:Date.now()-started,
         candidates:results.filter(r=>r.selectedMatch).length};
       renderMultiScanReview();
@@ -5893,6 +6129,7 @@
       var list = source === 'search' ? r._searchResults : r.matches;
       if (!list || matchIdx >= list.length) return;
       r.selectedMatch = list[matchIdx];
+      if(r.reviewReason)r.reviewReason='Your selection';
       r.included      = true;
       closeMsCandidateSheet();
       renderMultiScanReview();   // re-render review with updated selection
@@ -5911,7 +6148,7 @@
           return '<div onclick="openMsCandidateSheet(' + i + ')" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer">'
             + thumbHTML
             + '<div style="flex:1;min-width:0">'
-            + '<div style="font-size:.75rem;color:var(--muted)">No match found</div>'
+            + '<div style="font-size:.75rem;color:var(--muted)">'+ (r.reviewReason==='Scan slab separately' ? 'Scan slab separately' : 'No match found') +'</div>'
             + '<div style="font-size:.65rem;color:var(--accent2);margin-top:2px">Tap to search →</div>'
             + '</div>'
             + '<span style="color:var(--muted);font-size:.9rem;flex-shrink:0">›</span>'
@@ -5919,7 +6156,7 @@
         }
 
         // Matched card — show result, tap to change
-        var conf = m._exact ? 'EXACT' : m._ocr ? 'OCR' : Math.round((m.similarity||0)*100)+'% visual';
+        var conf = r.reviewReason || (m._exact ? 'EXACT' : m._ocr ? 'OCR' : Math.round((m.similarity||0)*100)+'% visual');
         return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">'
           + '<div onclick="openMsCandidateSheet(' + i + ')" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer">'
           + thumbHTML
@@ -5935,7 +6172,9 @@
       });
 
       container.innerHTML = '<div style="font-size:.72rem;color:var(--muted);margin-bottom:14px">'
-        + matched.length + ' of ' + _multiScanResults.length + ' cards matched. Tap any card to change its match.'
+        + (_multiScanResults.some(r=>r.reviewReason)
+          ? matched.length+' suggestions. Check the set and number before adding. Tap a card to change it.'
+          : matched.length + ' of ' + _multiScanResults.length + ' cards matched. Tap any card to change its match.')
         + '</div>'
         + rows.join('');
 
@@ -5949,7 +6188,7 @@
     function updateMsAddBtn() {
       var n = _multiScanResults.filter(function(r) { return r.included && r.selectedMatch; }).length;
       var btn = document.getElementById('msAddBtn');
-      if (btn) btn.textContent = 'ADD ' + n + ' CARD' + (n !== 1 ? 'S' : '') + ' →';
+      if (btn) btn.textContent = n ? 'ADD ' + n + ' CARD' + (n !== 1 ? 'S' : '') + ' →' : 'SELECT CARDS';
     }
 
     async function bulkAddMultiScan() {
