@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js';
+  s.src = '/pb-admin.js?v=783';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -3040,6 +3040,16 @@ function _loadAdmin(){
       });
     };
 
+    function publicSellerScore(listing) {
+      const profile = window._browseSellerCache?.[listing.seller_id || listing.sellerId];
+      const score = Number(profile?.seller_rating ?? listing.sellerRating ?? listing.seller_rating);
+      return score >= 1 && score <= 5 ? score : 0;
+    }
+
+    function sellerScoreBadge(score) {
+      return score ? '<strong class="seller-score" aria-label="Seller rating '+score.toFixed(1)+' out of 5">★ '+score.toFixed(1)+'</strong>' : '';
+    }
+
     function renderBrowse() {
       const grid = document.getElementById('browseGrid');
       if (!grid) return;
@@ -3138,13 +3148,10 @@ function _loadAdmin(){
         // process has populated them. Otherwise look up the seller's
         // profile from whatever cache we have.
         var tier = String(listing.seller_tier || '').toLowerCase();
-        var rating = Number(listing.seller_rating || 0);
-        if (!tier || !rating) {
-          var prof = (window._browseSellerCache || {})[listing.seller_id];
-          if (prof) {
-            if (!tier)   tier   = String(prof.subscription_tier || '').toLowerCase();
-            if (!rating) rating = Number(prof.seller_rating || 0);
-          }
+        var rating = publicSellerScore(listing);
+        if (!tier) {
+          var prof = (window._browseSellerCache || {})[listing.seller_id || listing.sellerId];
+          if (prof) tier = String(prof.subscription_tier || '').toLowerCase();
         }
         return { tierRank: TIER_RANK[tier] || 0, rating: rating };
       }
@@ -3307,7 +3314,7 @@ function _loadAdmin(){
             </div>
           </div>
           ${listing.sellerName && (listing.seller_id || listing.sellerId) ?
-            `<button type="button" class="market-by" data-seller="${_escHtml(listing.seller_id || listing.sellerId)}" onclick="openSellerProfile(this.dataset.seller)"><span>${_escHtml(listing.sellerName)}</span> <b aria-hidden="true">↗</b></button>` : ''}
+            `<button type="button" class="market-by" data-seller="${_escHtml(listing.seller_id || listing.sellerId)}" onclick="openSellerProfile(this.dataset.seller)"><span>${_escHtml(listing.sellerName)}</span> ${sellerScoreBadge(publicSellerScore(listing))} <b aria-hidden="true">↗</b></button>` : ''}
           ${marketPriceHtml}
           ${!isSold && !isOwn ? `<button class="lc-buy" onclick="event.stopPropagation();buyCard('${listing.id}')">Buy Now →</button>` : ''}
         </div>`;
@@ -3538,7 +3545,7 @@ function _loadAdmin(){
 
       // Seller info
       const sellerName = listing.sellerName || 'Seller';
-      const sellerRating = listing.sellerRating;
+      const sellerRating = publicSellerScore(listing);
 
       detail.innerHTML = `
         <a class="detail-back" onclick="showPage('browse')" style="cursor:pointer">← Back to Marketplace</a>
@@ -12277,7 +12284,7 @@ function _loadAdmin(){
         ? purchases.map(o => {
             const listing = listings.find(l => String(l.id) === String(o.listing_id));
             return `<tr>
-              <td style="color:var(--text)">${receipt(o,listing,'buying')}</td>
+              <td style="color:var(--text)">${receipt(o,listing,'buying')}${canRateOrder(o) ? `<button type="button" class="rate-later" data-order="${_escHtml(String(o.id))}" onclick="openRatingFromPurchase(this.dataset.order)">★ Rate seller</button>` : ''}</td>
               <td style="color:var(--muted);font-size:.8rem">${salesDateLabel(o.created_at)}</td>
               <td style="color:var(--teal)">${amount(o.amount)}</td>
               <td><span class="badge badge-open" style="font-size:.6rem">${_escHtml((o.status||'—').replaceAll('_',' '))}</span></td>
@@ -12973,11 +12980,21 @@ function _loadAdmin(){
     }
 
     // ─── Seller Ratings ────────────────────────────────────────────────
+    function openRatingFromPurchase(id) {
+      const o = orders.find(row => String(row.id) === id);
+      if (canRateOrder(o)) openRateSellerModal(o.id, o.seller_id, o.seller_name || 'the seller');
+    }
+
+    function canRateOrder(o) {
+      return !!(o && currentUser && o.buyer_id === currentUser.id && o.seller_id &&
+        o.seller_id !== currentUser.id && o.status === 'completed' && !o.rating_submitted);
+    }
+
     function openRateSellerModal(orderId, sellerId, sellerName) {
       const o = orders.find(x => x.id === orderId);
-      if (o && o.rating_submitted) return; // already rated
+      if (!canRateOrder(o)) return;
       document.getElementById('rateOrderId').value = orderId;
-      document.getElementById('rateSellerId').value = sellerId || '';
+      document.getElementById('rateSellerId').value = o.seller_id;
       document.getElementById('rateSellerName').textContent = `Rate your experience with ${sellerName}`;
       document.getElementById('ratingComment').value = '';
       selectedRating = 0;
@@ -13001,22 +13018,29 @@ function _loadAdmin(){
       const sellerId = document.getElementById('rateSellerId').value;
       const comment = document.getElementById('ratingComment').value.trim();
 
-      const { error } = await sb.from('seller_ratings').insert({
-        order_id: orderId,
-        seller_id: sellerId || null,
-        buyer_id: currentUser.id,
-        rating: selectedRating,
-        comment: comment || null
-      });
-      if (error) { showToast('Error submitting rating: ' + error.message); return; }
+      const o = orders.find(row => String(row.id) === orderId);
+      const submit = document.getElementById('submitSellerRating');
+      if (!canRateOrder(o) || o.seller_id !== sellerId || submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const { error } = await sb.from('seller_ratings').insert({
+          order_id: orderId,
+          seller_id: sellerId || null,
+          buyer_id: currentUser.id,
+          rating: selectedRating,
+          comment: comment || null
+        });
+        if (error) { showToast('Error submitting rating: ' + error.message); return; }
 
-      // Mark order as rated
-      await sb.from('orders').update({ rating_submitted: true }).eq('id', orderId);
-      const o = orders.find(x => x.id === orderId);
-      if (o) o.rating_submitted = true;
-
-      closeModal('rateSellerModal');
-      showToast('Rating submitted — thanks!');
+        // Prevent another submission even if the order flag fails to sync.
+        o.rating_submitted = true;
+        document.querySelectorAll('.rate-later').forEach(btn => {
+          if (btn.dataset.order === orderId) btn.remove();
+        });
+        closeModal('rateSellerModal');
+        const { error: flagError } = await sb.from('orders').update({ rating_submitted: true }).eq('id', orderId);
+        showToast(flagError ? 'Rating saved. Purchase history could not sync.' : 'Rating submitted — thanks!');
+      } finally { submit.disabled = false; }
     }
 
     // ── Ship Order modal (Shippo labels + manual fallback) ──────────────────
@@ -28918,7 +28942,7 @@ function _loadAdmin(){
       const tier   = (profile.subscription_tier || 'free').toLowerCase();
       const isVS   = tier === 'vendor' || tier === 'shop';
       const name   = profile.shop_name || profile.username || 'Seller';
-      const rating = Number(profile.seller_rating) || 0;
+      const rating = publicSellerScore({seller_rating:profile.seller_rating});
       const paused = profile.vacation_mode_until && new Date(profile.vacation_mode_until) > new Date();
       const blocked = window._blockedUserIds && window._blockedUserIds.has(sellerId);
       const isSelf = currentUser && currentUser.id === sellerId;
@@ -28991,7 +29015,7 @@ function _loadAdmin(){
         </div>
         <div class="seller-stats">
           <div><strong>${activeListings ?? '—'}</strong> active listing${activeListings === 1 ? '' : 's'}</div>
-          ${rating > 0 ? '<div>★ '+rating.toFixed(1)+' seller rating</div>' : ''}`
+          ${rating ? '<div>'+sellerScoreBadge(rating)+' / 5 seller rating</div>' : profile.seller_rating != null && Number(profile.seller_rating) === 0 ? '<div>No ratings yet</div>' : ''}`
         +   '<div id="profileContribStat_' + sellerId + '" style="display:none"></div>'
         +   '<div id="profileCallItStat_' + sellerId + '" style="display:none"></div>'
         + '</div>'

@@ -558,8 +558,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     @media (min-width: 641px) {
       #pricingGrid { grid-template-columns: repeat(5,minmax(150px,1fr)) !important; gap: 12px !important; overflow-x: auto !important; }
     }</style>
-  <link rel="preload" href="/pb-styles.css?v=782" as="style" onload="this.onload=null;this.rel='stylesheet';window.__pbStylesLoaded=true">
-  <noscript><link rel="stylesheet" href="/pb-styles.css?v=782"></noscript>
+  <link rel="preload" href="/pb-styles.css?v=783" as="style" onload="this.onload=null;this.rel='stylesheet';window.__pbStylesLoaded=true">
+  <noscript><link rel="stylesheet" href="/pb-styles.css?v=783"></noscript>
 
   <!-- Appearance: apply saved accent + No-Frills BEFORE first paint so there's
        no flash of the default theme/backgrounds. Mirrors _pbApplyAccent /
@@ -634,7 +634,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 </style>
   <script defer src="/pb-night.js"></script>
   <!-- Keep this URL aligned with the service worker precache when new markup requires new JS. -->
-  <script defer src="/pb-app.js?v=782"></script>
+  <script defer src="/pb-app.js?v=783"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
   
@@ -2953,18 +2953,18 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       <input type="hidden" id="rateOrderId" />
       <input type="hidden" id="rateSellerId" />
       <div style="display:flex;justify-content:center;gap:12px;margin:20px 0" id="ratingStars">
-        <button onclick="selectRating(1)" class="star-btn" data-v="1">★</button>
-        <button onclick="selectRating(2)" class="star-btn" data-v="2">★</button>
-        <button onclick="selectRating(3)" class="star-btn" data-v="3">★</button>
-        <button onclick="selectRating(4)" class="star-btn" data-v="4">★</button>
-        <button onclick="selectRating(5)" class="star-btn" data-v="5">★</button>
+        <button aria-label="1 out of 5 stars" onclick="selectRating(1)" class="star-btn" data-v="1">★</button>
+        <button aria-label="2 out of 5 stars" onclick="selectRating(2)" class="star-btn" data-v="2">★</button>
+        <button aria-label="3 out of 5 stars" onclick="selectRating(3)" class="star-btn" data-v="3">★</button>
+        <button aria-label="4 out of 5 stars" onclick="selectRating(4)" class="star-btn" data-v="4">★</button>
+        <button aria-label="5 out of 5 stars" onclick="selectRating(5)" class="star-btn" data-v="5">★</button>
       </div>
       <div id="ratingLabel" style="text-align:center;color:var(--muted);font-size:.82rem;margin-bottom:14px">Select a rating</div>
       <div class="form-group" style="margin-bottom:16px">
         <label>Comment (optional)</label>
         <textarea class="atc-input" id="ratingComment" rows="2" placeholder="Describe your experience..." style="width:100%;resize:vertical"></textarea>
       </div>
-      <button onclick="submitRating()" style="width:100%;padding:12px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.88rem;font-weight:700;cursor:pointer">Submit Rating</button>
+      <button id="submitSellerRating" onclick="submitRating()" style="width:100%;padding:12px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.88rem;font-weight:700;cursor:pointer">Submit Rating</button>
     </div>
   </div>
 
