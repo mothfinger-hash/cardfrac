@@ -113,12 +113,34 @@ precached; HTML/robots network-only). Verified with a Node harness against the
 live API (28 assertions) + visual preview. **Next: watch GSC indexation of
 `/sets/*` the same way as the P0 pages.**
 
-## P2 — programmatic CARD pages + authority
+## P2 — programmatic CARD pages (PILOT SHIPPED, branch `feat/card-pages`)
 
-- `/cards/:game/:set/:card` — price + history (`catalog_price_history`),
-  variants, your listings. The ~100K long-tail; ship in waves, highest
-  value/search first. Doubles as the GEO/AI-SEO surface (AI crawlers don't
-  render JS, so these server-rendered price pages are what they cite).
+`/cards/:game/:set/:card` — single-card price pages, server-rendered under the
+set pages. `api/cards.js` reuses `api/sets.js` `fetchSetDetail` (card +
+value-rank-in-set + siblings + listings from one tested query). `api/sitemap-cards.js`
+-> `/sitemap-cards.xml` (robots.txt 3rd Sitemap). Set pages now **link** their
+>$50 cards to the card pages, and each card page cross-links the set's other
+valuable cards -> crawl path home -> /sets -> game -> set -> card -> siblings is
+fully closed (no orphans). NO migration, NO sw bump.
+
+**Deliberately a PILOT, not the 100K long tail:** scope = singles with
+`current_value > $50` whose set already has a set page (game in GAME_MAP, catalog
+id on the game's spine prefix `en-/mtg-/op-/...`, URL-safe set_code). ~3,353 cards,
+6 games. This tests whether *linked* programmatic card pages index before betting
+on scale. **Do not widen scope until GSC shows /cards/* indexing** (watch Index ->
+Pages the same as /sets/*). Only then drop the $50 floor / add the deferred
+Japanese + promo spines (`jp-/cn-/ex-/pokemon_topps/dbfusion/dbz`), which need
+their *set* pages built first.
+
+Decisions baked in: slug = `slugify(number + '-' + name)`, resolver MATCHES
+regenerated slugs (never parses) so `106/160`, `OP05-119` and (number,name)
+reprints round-trip; value used only to pick which cards get a page + the "rank
+in set" line, never as a fabricated claim. **Price history deferred** — many
+>$50 cards are `market_price_source != tcgplayer`, exactly where the
+source-splicing trap (see CLAUDE.md movers) fabricates spikes; add it in v2 with
+the same-source filter. Product JSON-LD emits `offers` ONLY when a real active
+listing exists (0 right now, so none do).
+
 - Start light backlink / brand work in parallel — position ~17 won't lift
   on content alone.
 

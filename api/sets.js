@@ -175,6 +175,15 @@ table.cards td.v{font-family:'Orbitron',sans-serif;text-align:right;white-space:
 footer.site{border-top:1px solid var(--border);margin-top:40px;padding:26px 0;color:var(--muted);font-size:.78rem}
 footer.site a{color:var(--muted);margin-right:16px}
 @media(max-width:640px){.setlist{columns:2}h1{font-size:1.5rem}}
+.hero{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0 20px}
+.hero .img{flex:0 0 240px;max-width:240px;width:100%}
+.hero .img img,.hero .img .ph{width:100%;aspect-ratio:245/342;object-fit:contain;background:var(--surface2);border:1px solid var(--border);border-radius:12px;display:block}
+.hero .info{flex:1 1 300px;min-width:260px}
+.pricebig{font-family:'Orbitron',sans-serif;font-weight:900;font-size:2.1rem;color:var(--accent);margin:2px 0}
+.pricesub{color:var(--muted);font-size:.78rem;margin:0 0 14px}
+.kv .row{display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:7px 0;font-size:.84rem}
+.kv .row .k{color:var(--muted)}
+@media(max-width:560px){.hero .img{flex-basis:160px;max-width:160px}.pricebig{font-size:1.7rem}}
 `;
 
 function layout({ title, desc, canonical, ogImage, jsonLd, body }) {
@@ -268,6 +277,11 @@ function renderSetDetail(d, siblings) {
   const base = '/sets/' + d.gameKey + '/' + d.slug;
   const canonical = ORIGIN + base;
   const listedNums = new Set(d.listings.map((l) => String(l.card_number || '')));
+  // Link each >$50 card to its own /cards/ detail page. Same slug rule as
+  // api/cards.js: slugify(number + '-' + name). Cheaper cards stay plain text so
+  // every emitted link matches a sitemap'd, crawlable card page (no orphan links).
+  const cSlug = (c) => slugify((c.card_number || '') + '-' + (c.name || ''));
+  const cHref = (c) => (Number(c.current_value) > 50 && cSlug(c)) ? ('/cards/' + d.gameKey + '/' + d.slug + '/' + cSlug(c)) : null;
   const topCard = d.cards[0];
   const ogImage = (topCard && topCard.image_url) || null;
 
@@ -275,7 +289,7 @@ function renderSetDetail(d, siblings) {
   const topGrid = topN.map((c) => {
     const pr = fmtUSD(c.current_value);
     const img = c.image_url ? `<img class="ph" loading="lazy" alt="${esc(c.name)}" src="${esc(c.image_url)}">` : `<span class="ph"></span>`;
-    return `<a class="cc" href="/">${img}<div class="m"><div class="nm">${esc(c.name)}</div><div class="pr${pr ? '' : ' na'}">${pr || 'No price yet'}</div></div></a>`;
+    return `<a class="cc" href="${cHref(c) || '/'}">${img}<div class="m"><div class="nm">${esc(c.name)}</div><div class="pr${pr ? '' : ' na'}">${pr || 'No price yet'}</div></div></a>`;
   }).join('');
 
   // Full list reads best in card-number order (natural sort: "2" before "10"),
@@ -285,7 +299,9 @@ function renderSetDetail(d, siblings) {
   const rows = byNumber.map((c) => {
     const pr = fmtUSD(c.current_value);
     const listed = listedNums.has(String(c.card_number || '')) ? '<span class="badge">For sale</span>' : '';
-    return `<tr><td class="n">${esc(c.card_number || '')}</td><td>${esc(c.name)}${c.has_reverse_holo ? ' <span class="ct" style="color:var(--muted);font-size:.7rem">+ reverse holo</span>' : ''}${listed}</td><td class="v">${pr || '&mdash;'}</td></tr>`;
+    const _h = cHref(c);
+    const nm = _h ? `<a href="${_h}">${esc(c.name)}</a>` : esc(c.name);
+    return `<tr><td class="n">${esc(c.card_number || '')}</td><td>${nm}${c.has_reverse_holo ? ' <span class="ct" style="color:var(--muted);font-size:.7rem">+ reverse holo</span>' : ''}${listed}</td><td class="v">${pr || '&mdash;'}</td></tr>`;
   }).join('');
 
   let listingsBlock = '';
@@ -409,4 +425,4 @@ module.exports = async (req, res) => {
 };
 
 // exported for the local test harness (not used by Vercel)
-module.exports._internal = { fetchSetDetail, fetchGameSets, renderHub, renderGameIndex, renderSetDetail, GAME_MAP, GAME_ORDER, slugify };
+module.exports._internal = { fetchSetDetail, fetchGameSets, renderHub, renderGameIndex, renderSetDetail, GAME_MAP, GAME_ORDER, slugify, esc, fmtUSD, STYLE, layout, breadcrumbLd, sbGet, ORIGIN };
