@@ -21,7 +21,7 @@ async function simulate(spread,cores,fail=false){
     return id;
   }
   const ctx=vm.createContext({
-    document:{getElementById:()=>({style:{}})},navigator:{onLine:true,hardwareConcurrency:cores},
+    setTimeout,clearTimeout,document:{getElementById:()=>({style:{}})},navigator:{onLine:true,hardwareConcurrency:cores},
     currentUser:{id:'test'},window:{_getClipEmbedding:id=>service(1,id,35)},
     _stitchForOcr:async id=>id,ocrCardText:id=>service(0,id,id%3===0?300:100),
     async lookup(id){await service(2,id,50);return [{id,name:'Test '+id}]},
