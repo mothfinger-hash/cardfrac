@@ -145,8 +145,191 @@ async function reviseListingQuantity(accessToken, itemId, newQty) {
   return tradingCall(accessToken, 'ReviseInventoryStatus', inner);
 }
 
+// ---------------------------------------------------------------------------
+// PathBinder -> eBay push (listing creation) + reverse-sync reconciliation.
+// ---------------------------------------------------------------------------
+
+function _xmlEscape(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+// Pull human-readable error messages out of a Trading API XML response.
+function collectTradingErrors(xml) {
+  const out = [];
+  const re = /<Errors>([\s\S]*?)<\/Errors>/g;
+  let m;
+  while ((m = re.exec(xml || '')) !== null) {
+    const shortMsg = (m[1].match(/<ShortMessage>([^<]*)<\/ShortMessage>/) || [])[1];
+    const longMsg  = (m[1].match(/<LongMessage>([^<]*)<\/LongMessage>/) || [])[1];
+    const sev      = (m[1].match(/<SeverityCode>([^<]*)<\/SeverityCode>/) || [])[1];
+    if (shortMsg || longMsg) out.push((sev ? sev + ': ' : '') + (longMsg || shortMsg));
+  }
+  return out;
+}
+
+// eBay leaf category for a PathBinder game_type. 183454 = "CCG Individual Cards",
+// a valid catch-all for TCG singles (proven by the sandbox test listing). Per-game
+// leaves are refined during the production tuning loop via GetCategorySpecifics.
+const EBAY_CATEGORY_BY_GAME = { default: '183454' };
+function ebayCategoryForGame(game) {
+  const k = String(game || '').toLowerCase();
+  return EBAY_CATEGORY_BY_GAME[k] || EBAY_CATEGORY_BY_GAME.default;
+}
+
+// A grade string present (and not a "raw" sentinel) means the card is graded.
+function isGraded(grade) {
+  const g = String(grade || '').trim().toLowerCase();
+  return !!g && g !== 'raw' && g !== 'ungraded' && g !== 'none' && g !== 'n/a';
+}
+// eBay ConditionID: graded -> 2750 ("Graded"), raw -> 4000 ("Ungraded").
+function ebayConditionId(grade) {
+  return isGraded(grade) ? '2750' : '4000';
+}
+
+// Build the AddFixedPriceItem inner XML (ErrorLanguage + WarningLevel + Item)
+// from a normalized card. tradingCall() adds the request wrapper.
+//   card = { title, description, game, cardName, setName, cardNumber, rarity,
+//            grade, price, quantity, sku, pictureUrls[], shippingPrice,
+//            location, postalCode }
+function buildAddFixedPriceItemXml(card) {
+  const c = card || {};
+  const title  = _xmlEscape(String(c.title || c.cardName || 'Trading Card').slice(0, 80));
+  const price  = Number(c.price);
+  const qty    = Math.max(1, parseInt(c.quantity, 10) || 1);
+  const graded = isGraded(c.grade);
+
+  const pics = (Array.isArray(c.pictureUrls) ? c.pictureUrls : [])
+    .filter(function (u) { return u && /^https:\/\//i.test(u); })
+    .slice(0, 24);
+  const picXml = pics.length
+    ? '<PictureDetails>' + pics.map(function (u) { return '<PictureURL>' + _xmlEscape(u) + '</PictureURL>'; }).join('') + '</PictureDetails>'
+    : '';
+
+  const specifics = [];
+  function spec(name, value) {
+    if (value == null || value === '') return;
+    specifics.push('<NameValueList><Name>' + _xmlEscape(name) + '</Name><Value>' + _xmlEscape(value) + '</Value></NameValueList>');
+  }
+  spec('Game', c.game);
+  spec('Card Name', c.cardName);
+  spec('Set', c.setName);
+  spec('Card Number', c.cardNumber);
+  spec('Rarity', c.rarity);
+  if (graded) {
+    spec('Grade', c.grade);
+    spec('Professional Grader', String(c.grade).trim().split(/\s+/)[0]);
+    spec('Graded', 'Yes');
+  } else {
+    spec('Graded', 'No');
+  }
+  const specXml = specifics.length ? '<ItemSpecifics>' + specifics.join('') + '</ItemSpecifics>' : '';
+
+  const shipCost = Number(c.shippingPrice);
+  const shipXml = '<ShippingDetails>'
+    + '<ShippingType>Flat</ShippingType>'
+    + '<ShippingServiceOptions>'
+    +   '<ShippingServicePriority>1</ShippingServicePriority>'
+    +   '<ShippingService>USPSFirstClass</ShippingService>'
+    +   '<ShippingServiceCost>' + (Number.isFinite(shipCost) ? shipCost.toFixed(2) : '0.00') + '</ShippingServiceCost>'
+    + '</ShippingServiceOptions>'
+    + '</ShippingDetails>';
+
+  const locXml = (c.postalCode ? '<PostalCode>' + _xmlEscape(c.postalCode) + '</PostalCode>' : '')
+    + (c.location ? '<Location>' + _xmlEscape(c.location) + '</Location>' : '');
+
+  const desc = _xmlEscape(c.description || (c.cardName ? (c.cardName + (c.setName ? ' - ' + c.setName : '')) : String(c.title || 'Trading card')));
+
+  return ''
+    + '<ErrorLanguage>en_US</ErrorLanguage>'
+    + '<WarningLevel>High</WarningLevel>'
+    + '<Item>'
+    +   '<Title>' + title + '</Title>'
+    +   '<Description>' + desc + '</Description>'
+    +   '<PrimaryCategory><CategoryID>' + _xmlEscape(ebayCategoryForGame(c.game)) + '</CategoryID></PrimaryCategory>'
+    +   '<StartPrice>' + (Number.isFinite(price) ? price.toFixed(2) : '0.00') + '</StartPrice>'
+    +   '<ConditionID>' + ebayConditionId(c.grade) + '</ConditionID>'
+    +   '<Country>US</Country>'
+    +   '<Currency>USD</Currency>'
+    +   '<DispatchTimeMax>3</DispatchTimeMax>'
+    +   '<ListingDuration>GTC</ListingDuration>'
+    +   '<ListingType>FixedPriceItem</ListingType>'
+    +   '<Quantity>' + qty + '</Quantity>'
+    +   (c.sku ? '<SKU>' + _xmlEscape(c.sku) + '</SKU>' : '')
+    +   locXml
+    +   picXml
+    +   specXml
+    +   '<ReturnPolicy>'
+    +     '<ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption>'
+    +     '<RefundOption>MoneyBack</RefundOption>'
+    +     '<ReturnsWithinOption>Days_30</ReturnsWithinOption>'
+    +     '<ShippingCostPaidByOption>Buyer</ShippingCostPaidByOption>'
+    +   '</ReturnPolicy>'
+    +   shipXml
+    + '</Item>';
+}
+
+// Create one fixed-price listing. Returns { ok, ack, itemId, errors, raw }.
+async function addFixedPriceItem(accessToken, card) {
+  const inner  = buildAddFixedPriceItemXml(card);
+  const call   = await tradingCall(accessToken, 'AddFixedPriceItem', inner);
+  const ack    = (call.text.match(/<Ack>([^<]*)<\/Ack>/) || [])[1] || 'Unknown';
+  const itemId = (call.text.match(/<ItemID>([^<]*)<\/ItemID>/) || [])[1] || null;
+  const errors = collectTradingErrors(call.text);
+  return {
+    ok: call.ok && ack !== 'Failure' && !!itemId,
+    ack, itemId, errors, raw: (call.text || '').slice(0, 2000),
+  };
+}
+
+// Snapshot the seller's ACTIVE eBay listings as { itemId: availableQty }, for the
+// reverse-sync reconciler. Idempotent by construction (a snapshot, not a delta).
+// `complete` is false only if paging exceeded the cap OR a page errored — the
+// caller must then NOT infer "ended" (sold out) from an item's absence.
+async function getActiveListingQuantities(accessToken) {
+  const out = {};
+  const MAX_PAGES = 10;
+  let page = 1, complete = false;
+  while (page <= MAX_PAGES) {
+    const inner = '<ActiveList><Include>true</Include>'
+      + '<Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>' + page + '</PageNumber></Pagination>'
+      + '</ActiveList>';
+    const call = await tradingCall(accessToken, 'GetMyeBaySelling', inner);
+    const ack  = (call.text.match(/<Ack>([^<]*)<\/Ack>/) || [])[1] || 'Unknown';
+    if (!call.ok || ack === 'Failure') {
+      return { ok: false, ack, error: (call.text.match(/<ShortMessage>([^<]*)<\/ShortMessage>/) || [])[1] || 'error', quantities: out, complete: false };
+    }
+    const active = call.text.match(/<ActiveList>[\s\S]*?<\/ActiveList>/);
+    const scope  = active ? active[0] : call.text;
+    const re = /<Item>([\s\S]*?)<\/Item>/g;
+    let m, found = 0;
+    while ((m = re.exec(scope)) !== null) {
+      const b = m[1];
+      const idm = b.match(/<ItemID>([^<]*)<\/ItemID>/);
+      if (!idm) continue;
+      const qa = b.match(/<QuantityAvailable>([^<]*)<\/QuantityAvailable>/);
+      const q  = b.match(/<Quantity>([^<]*)<\/Quantity>/);
+      const qty = qa ? parseInt(qa[1], 10) : (q ? parseInt(q[1], 10) : null);
+      out[idm[1]] = Number.isFinite(qty) ? qty : null;
+      found++;
+    }
+    const tp = call.text.match(/<TotalNumberOfPages>([^<]*)<\/TotalNumberOfPages>/);
+    const totalPages = tp ? parseInt(tp[1], 10) : 1;
+    if (found === 0 || page >= totalPages) { complete = true; break; }
+    page++;
+  }
+  return { ok: true, quantities: out, complete };
+}
+
 module.exports = {
   HOSTS, SCOPES, config, isConfigured, authorizeUrl,
   exchangeCodeForToken, refreshUserToken, getValidAccessToken, tradingCall,
   reviseListingQuantity,
+  // push + reconcile
+  collectTradingErrors, ebayCategoryForGame, ebayConditionId, isGraded,
+  buildAddFixedPriceItemXml, addFixedPriceItem, getActiveListingQuantities,
 };

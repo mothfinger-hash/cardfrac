@@ -808,13 +808,13 @@ function _loadAdmin(){
       try {
         var r = await sb.rpc('my_ebay_connection');
         var row = (r && r.data && r.data[0]) || null;
+        _pbEbayConnCache = !!(row && row.connected);   // keep the push-eligibility cache fresh
         if (row && row.connected) {
           var who = row.ebay_username
             ? (' as <span style="color:var(--text)">' + _escHtml(row.ebay_username) + '</span>') : '';
           el.innerHTML = '<span style="color:var(--green)">eBay connected</span>' + who
             + ' &middot; <a href="#" onclick="syncEbayListings(this);return false" style="color:var(--accent);text-decoration:none">Sync listings</a>'
             + ' &middot; <a href="#" onclick="openEbayListingsReview();return false" style="color:var(--accent);text-decoration:none">Review listings</a>'
-            + ' &middot; <a href="#" onclick="createEbayTestListing(this);return false" title="Sandbox seeding aid — remove before production" style="color:var(--muted);text-decoration:none">+ test listing</a>'
             + ' &middot; <a href="#" onclick="disconnectEbay();return false" style="color:var(--copper);text-decoration:none">Disconnect</a>';
         } else {
           el.innerHTML = '<button type="button" onclick="connectEbay(this)" '
@@ -859,6 +859,7 @@ function _loadAdmin(){
       try {
         var r = await sb.rpc('disconnect_ebay');
         if (r.error) { showToast('Could not disconnect: ' + r.error.message); return; }
+        _pbEbayConnCache = false;   // push eligibility off until reconnected
         showToast('eBay disconnected');
         _renderEbayConnectRow();
       } catch (_) { showToast('Could not disconnect'); }
@@ -890,32 +891,123 @@ function _loadAdmin(){
     }
     window.syncEbayListings = syncEbayListings;
 
-    // TEMPORARY sandbox seeding aid — creates one test listing on the connected
-    // account via /api/ebay-create-test-listing so we can test the pull without
-    // the (often-broken) sandbox web UI. Remove this + the endpoint before prod.
-    async function createEbayTestListing(el) {
-      var link = (el && el.tagName === 'A') ? el : null;
-      if (link) link.textContent = 'Creating…';
+    // ── eBay PUSH — cross-list a PathBinder listing to eBay ─────────────────
+    // Forward half of the bidirectional sync (reverse half = the reconcile cron).
+    // Gated to vendor+ AND a live eBay connection; only the seller's own active,
+    // photo-bearing, catalog-linked single can be pushed (the server enforces it
+    // too). When it sells on either side the two offers are kept in step.
+    var _pbEbayConnCache = null;   // null = unknown; true/false after first check
+    function _pbEbayEligible() { return (typeof tierAtLeast === 'function') && tierAtLeast('vendor'); }
+    async function _pbEbayConnected() {
+      if (_pbEbayConnCache !== null) return _pbEbayConnCache;
+      try {
+        var r = await sb.rpc('my_ebay_connection');
+        var row = (r && r.data && r.data[0]) || null;
+        _pbEbayConnCache = !!(row && row.connected);
+      } catch (_) { _pbEbayConnCache = false; }
+      return _pbEbayConnCache;
+    }
+    window._pbEbayResetConnCache = function () { _pbEbayConnCache = null; };
+
+    // Shared push call. Returns { ok, itemId, already }.
+    async function pushListingToEbay(listingId) {
       try {
         var sess = await sb.auth.getSession();
         var tok = sess && sess.data && sess.data.session && sess.data.session.access_token;
-        if (!tok) { showToast('Sign in first'); return; }
-        var r = await fetch('/api/ebay-create-test-listing', {
+        if (!tok) { showToast('Sign in first'); return { ok: false }; }
+        var r = await fetch('/api/ebay-push-listing', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+          body: JSON.stringify({ listingId: listingId }),
         });
         var j = await r.json().catch(function () { return {}; });
-        if (!r.ok || !j.itemId) {
-          var allErrs = (j.errors && j.errors.length) ? j.errors.join(' | ') : (j.error || 'unknown');
-          showToast('Test listing failed: ' + allErrs);
-          console.warn('[ebay-test-listing] full response →', j);   // expand this for ack + all errors + raw XML
-        } else {
-          showToast('Test listing created — ItemID ' + j.itemId + '. Now hit Sync listings.');
+        if (r.ok && j.ok) {
+          showToast(j.already ? ('Already on eBay (ItemID ' + j.itemId + ')') : ('Listed on eBay — ItemID ' + j.itemId));
+          return { ok: true, itemId: j.itemId, already: !!j.already };
         }
-      } catch (e) { showToast('Test listing failed'); }
-      finally { if (link) link.textContent = '+ test listing'; }
+        var msg;
+        if (j.code === 'NOT_CONFIGURED')       msg = 'eBay cross-listing is not enabled yet';
+        else if (j.code === 'NO_PHOTO')        msg = 'Add a photo to this listing before pushing to eBay';
+        else if (j.code === 'NO_CATALOG_LINK') msg = 'Only catalog-linked TCG singles can go to eBay right now';
+        else if (j.errors && j.errors.length)  msg = 'eBay: ' + j.errors.join(' | ');
+        else                                   msg = j.error || 'Could not list on eBay';
+        showToast(msg);
+        console.warn('[ebay-push] response →', j);
+        return { ok: false };
+      } catch (e) { showToast('Could not list on eBay'); return { ok: false }; }
     }
-    window.createEbayTestListing = createEbayTestListing;
+    window.pushListingToEbay = pushListingToEbay;
+
+    // Confirm + push from the listing-detail "Your Listing" block.
+    async function confirmPushListingToEbay(listingId) {
+      var nm = 'This card', pr = '', qt = '';
+      try {
+        var res = await sb.from('listings').select('name, value, quantity').eq('id', listingId).maybeSingle();
+        if (res && res.data) { nm = res.data.name || nm; pr = res.data.value; qt = res.data.quantity; }
+      } catch (_) {}
+      var msg = 'List this on eBay too?\n\n' + nm
+        + (pr ? ('  \u00b7  $' + Number(pr).toFixed(2)) : '')
+        + (qt ? ('  \u00b7  qty ' + qt) : '')
+        + '\n\nThis creates a REAL listing on your connected eBay account (eBay fees apply on eBay sales). When it sells on either side, PathBinder keeps the two listings in sync.';
+      var ok = await (typeof pbConfirm === 'function'
+        ? pbConfirm(msg, { confirmText: 'LIST ON EBAY', cancelText: 'CANCEL' })
+        : Promise.resolve(confirm(msg)));
+      if (!ok) return;
+      var btn = document.getElementById('ebayPushBtn_' + listingId);
+      if (btn) { btn.disabled = true; btn.textContent = 'Listing on eBay…'; }
+      var r = await pushListingToEbay(listingId);
+      if (r.ok) { _ebayFillPushSlot(listingId); }
+      else if (btn) { btn.disabled = false; btn.textContent = 'List on eBay'; }
+    }
+    window.confirmPushListingToEbay = confirmPushListingToEbay;
+
+    // Async-fill the push slot in the listing-detail modal. No-ops if the slot
+    // isn't present (not the owner's active listing) or the seller isn't eligible.
+    async function _ebayFillPushSlot(listingId) {
+      var slot = document.getElementById('ebayPushSlot_' + listingId);
+      if (!slot) return;
+      if (!_pbEbayEligible()) { slot.innerHTML = ''; return; }
+      if (!(await _pbEbayConnected())) { slot.innerHTML = ''; return; }
+      var pushed = false;
+      try {
+        var res = await sb.from('ebay_listing_links').select('ebay_item_id')
+          .eq('listing_id', listingId).not('ebay_item_id', 'is', null).limit(1).maybeSingle();
+        pushed = !!(res && res.data && res.data.ebay_item_id);
+      } catch (_) {}
+      if (pushed) {
+        slot.innerHTML = '<span style="display:inline-block;margin-left:8px;padding:8px 20px;border:1px solid var(--green);color:var(--green);font-family:\'Space Mono\',\'Share Tech Mono\',monospace;font-size:.8rem">On eBay \u2713</span>';
+        return;
+      }
+      slot.innerHTML = '<button id="ebayPushBtn_' + _escHtml(String(listingId)) + '" '
+        + 'onclick="confirmPushListingToEbay(\'' + _escJsAttr(String(listingId)) + '\')" '
+        + 'style="margin-left:8px;padding:8px 20px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:\'Space Mono\',\'Share Tech Mono\',monospace;font-size:.8rem;cursor:pointer">List on eBay</button>';
+    }
+    window._ebayFillPushSlot = _ebayFillPushSlot;
+
+    // Inject the "Also list on eBay" opt-in into the Create Listing modal for
+    // eligible+connected sellers listing a single. Dynamic, so the static modal
+    // markup stays untouched and the box never shows for ineligible users.
+    async function _ebayMaybeInjectListCheckbox() {
+      var modal = document.getElementById('listCardModal');
+      if (!modal) return;
+      var existing = document.getElementById('lcAlsoEbayRow');
+      var pt = (typeof lcProductType !== 'undefined') ? lcProductType : 'single';
+      var singleMode = (pt === 'single' || pt === 'tcg_single');
+      if (!singleMode || !_pbEbayEligible() || !(await _pbEbayConnected())) {
+        if (existing) existing.remove();
+        return;
+      }
+      if (existing) { var c0 = document.getElementById('lcAlsoEbay'); if (c0) c0.checked = false; return; }
+      var saveBtn = modal.querySelector('.lc-save-btn');
+      if (!saveBtn || !saveBtn.parentNode) return;
+      var row = document.createElement('label');
+      row.id = 'lcAlsoEbayRow';
+      row.style.cssText = 'display:flex;align-items:flex-start;gap:8px;margin:10px 0;font-size:.72rem;color:var(--muted);cursor:pointer;line-height:1.5';
+      row.innerHTML = '<input type="checkbox" id="lcAlsoEbay" style="width:16px;height:16px;margin-top:1px;accent-color:var(--accent);flex-shrink:0">'
+        + '<span>Also list on eBay &mdash; creates a real eBay listing (eBay fees apply). A sale on either side auto-syncs so you never oversell.</span>';
+      saveBtn.parentNode.insertBefore(row, saveBtn);
+    }
+    window._ebayMaybeInjectListCheckbox = _ebayMaybeInjectListCheckbox;
 
     // ── eBay listing review + manual matching (Phase 2b) ────────────────────
     // Shows the pulled listings and their match status. SKU auto-matches happen
@@ -3479,7 +3571,7 @@ function _loadAdmin(){
               <button onclick="deactivateListing('${listingId}')"
                 style="padding:8px 20px;border:1px solid var(--copper);background:transparent;color:var(--copper);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.8rem;cursor:pointer">
                 Remove Listing
-              </button>
+              </button><span id="ebayPushSlot_${listingId}"></span>
             </div>` : ''}
 
             ${listing.notes ? `<div style="margin:16px 0;padding:14px;background:var(--surface2);border-left:2px solid var(--border);font-size:.85rem;color:var(--muted);line-height:1.6">${listing.notes}</div>` : ''}
@@ -3513,6 +3605,7 @@ function _loadAdmin(){
       // listing's own stored priceHistory array if no catalog match.
       setTimeout(() => _loadListingPriceHistory(listing), 80);
       setTimeout(() => _renderListingPriceComps(listing), 80);
+      setTimeout(() => { if (typeof _ebayFillPushSlot === 'function') _ebayFillPushSlot(listing.id); }, 90);
     }
 
     // ── Marketplace listing: real price history loader ───────────────────
@@ -13789,6 +13882,7 @@ function _loadAdmin(){
       }
 
       openModal('listCardModal');
+      _ebayMaybeInjectListCheckbox();   // vendor+ & connected: offer "Also list on eBay"
     }
 
     async function saveMarketplaceListing() {
@@ -14030,6 +14124,10 @@ function _loadAdmin(){
           product_type: data.product_type || productType
         });
       }
+      // Capture the eBay cross-list opt-in BEFORE the modal closes (the checkbox
+      // lives inside it). The actual push runs in the background after success.
+      var _ebayOptIn = !!(document.getElementById('lcAlsoEbay') && document.getElementById('lcAlsoEbay').checked);
+      var _ebayListingId = (data && data.id) ? data.id : null;
       lcPhotos = [];
       lcExistingPhotos = [];
       // Reset product type back to single so the next open of the modal
@@ -14044,6 +14142,8 @@ function _loadAdmin(){
       // charges enabled — the gate above blocks listing otherwise — so nothing
       // is ever held by the platform.) Non-blocking.
       _maybePromptConnectSetup();
+      // Cross-list to eBay in the background if the seller opted in (its own toast).
+      if (_ebayOptIn && _ebayListingId && _pbEbayEligible()) { pushListingToEbay(_ebayListingId); }
     }
 
     // ─── Edit Marketplace Listing ──────────────────────────────────────
