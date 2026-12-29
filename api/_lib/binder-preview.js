@@ -14,7 +14,7 @@ async function read(table, query, count = false) {
   const headers = {apikey:key, Authorization:'Bearer '+key};
   if (count) headers.Prefer = 'count=exact';
   const res = await fetch(base+'/rest/v1/'+table+'?'+new URLSearchParams(query), {
-    headers, signal:AbortSignal.timeout(3500)
+    headers, signal:AbortSignal.timeout(7000)
   });
   if (!res.ok) return null;
   const total = res.headers.get('content-range')?.split('/')[1];

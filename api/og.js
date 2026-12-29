@@ -156,6 +156,13 @@ module.exports = async function handler(req, res) {
     else if (type === 'invite')     image = inviteCard(url.searchParams.get('by'));
     else                            image = await giveawayCard();
   } catch (e) {
+    if (collection) {
+      console.error('Binder preview failed', e.name, e.code);
+      res.setHeader('X-Binder-Preview', 'fallback');
+      collection = false;
+      // Avoid persisting temporary rendering failures in the CDN.
+      res.setHeader('Cache-Control', 'no-store');
+    }
     image = errImage('PathBinder');
   }
 
@@ -163,7 +170,7 @@ module.exports = async function handler(req, res) {
     const buf = Buffer.from(await image.arrayBuffer());
     res.setHeader('Content-Type', 'image/png');
     // Cache hard at the CDN — these cards change rarely; unfurlers re-fetch often.
-    res.setHeader('Cache-Control', collection ? 'public, max-age=300, s-maxage=600' : 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    if (!res.hasHeader?.('Cache-Control')) res.setHeader('Cache-Control', collection ? 'public, max-age=300, s-maxage=600' : 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
     res.statusCode = 200;
     res.end(buf);
   } catch (e) {
