@@ -181,10 +181,15 @@ function ebayCategoryForGame(game) {
   return EBAY_CATEGORY_BY_GAME[k] || EBAY_CATEGORY_BY_GAME.default;
 }
 
-// A grade string present (and not a "raw" sentinel) means the card is graded.
+// Does this grade denote a PROFESSIONAL grade (PSA/BGS/CGC...) vs a raw condition?
+// Professional grades always carry a numeric score ("PSA 10", "BGS 9.5", "10"); raw
+// condition codes (NM, LP, MP, HP, DMG, ...) do not. Treating a raw condition as graded
+// makes eBay's card category demand Professional Grader / Grade specifics it can't satisfy
+// ("NM" is not a valid grader or grade) and rejects the listing with a "required field" error.
 function isGraded(grade) {
   const g = String(grade || '').trim().toLowerCase();
-  return !!g && g !== 'raw' && g !== 'ungraded' && g !== 'none' && g !== 'n/a';
+  if (!g || g === 'raw' || g === 'ungraded' || g === 'none' || g === 'n/a') return false;
+  return /\d/.test(g);
 }
 // eBay ConditionID: graded -> 2750 ("Graded"), raw -> 4000 ("Ungraded").
 function ebayConditionId(grade) {
@@ -239,8 +244,14 @@ function buildAddFixedPriceItemXml(card) {
     + '</ShippingServiceOptions>'
     + '</ShippingDetails>';
 
-  const locXml = (c.postalCode ? '<PostalCode>' + _xmlEscape(c.postalCode) + '</PostalCode>' : '')
-    + (c.location ? '<Location>' + _xmlEscape(c.location) + '</Location>' : '');
+  // eBay requires an item location (PostalCode or Location). Prefer the seller's postal
+  // code (EBAY_DEFAULT_POSTAL) for accurate shipping estimates; otherwise always fall back
+  // to a textual Location so AddFixedPriceItem never fails with "Item.location was not filled in".
+  const locParts = [];
+  if (c.postalCode) locParts.push('<PostalCode>' + _xmlEscape(c.postalCode) + '</PostalCode>');
+  if (c.location)   locParts.push('<Location>' + _xmlEscape(c.location) + '</Location>');
+  if (!locParts.length) locParts.push('<Location>United States</Location>');
+  const locXml = locParts.join('');
 
   const desc = _xmlEscape(c.description || (c.cardName ? (c.cardName + (c.setName ? ' - ' + c.setName : '')) : String(c.title || 'Trading card')));
 
