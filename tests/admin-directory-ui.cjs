@@ -6,6 +6,7 @@ const doc=w.document,el=id=>doc.getElementById(id);
 const calls=[],user={id:'001',username:'<b>collector</b>',email:'fern@example.test'};
 let finish;
 Object.assign(w,{currentUser:{id:'admin',is_admin:true},confirm:()=>false,showToast(){},sb:{async rpc(name,args){
+ if(name==='pb_scan_allowance') return {error:{code:'PGRST202'}};
  calls.push([name,args]);
  if(args.p_query==='old')return new Promise(resolve=>{finish=resolve});
  if(args.p_query)return {data:[user]};

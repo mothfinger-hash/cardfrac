@@ -90,6 +90,13 @@ function _pbInjectAdminMarkup(){
     #staffDirectory summary span{color:var(--copper);margin-left:12px}
     #staffDirectory small{display:block;color:var(--muted);font-size:12px}
     #staffDirectory .staff-profile{padding-top:10px;line-height:1.6}
+    #staffDirectory .scan-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:10px;margin:10px 0 18px}
+    #staffDirectory .scan-pools>div{min-width:0;padding:12px;border-radius:10px;background:var(--surface2);border:1px solid var(--border)}
+    #staffDirectory .scan-pools strong{display:block;color:var(--accent);font-size:18px}
+    #staffDirectory .scan-pools progress{width:100%;accent-color:var(--accent)}
+    #staffDirectory .scan-pools .scan-high{color:var(--copper);accent-color:var(--copper)}
+    #staffDirectory .scan-pools form{display:grid;grid-template-columns:minmax(0,1fr);margin-top:10px}
+    #staffDirectory .scan-pools select{min-width:0;background:var(--surface2);color:var(--text);font:inherit;min-height:44px;border:1px solid var(--border);border-radius:8px}
     #staffDirectory .staff-entry{padding:9px 0;border-top:1px solid var(--border);white-space:pre-wrap}
     #staffDirectory .staff-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr));gap:6px;margin:10px 0}
     #staffDirectory .staff-stats div{background:var(--surface2);padding:8px;border-radius:8px}
@@ -930,6 +937,102 @@ function _pbInjectAdminMarkup(){
 
     // Staff directory. Keep private data out of browser storage and URL parameters.
     let directoryRequest=0;
+    async function loadStaffScans(host,user,name,request,add,refresh) {
+      const actor=currentUser.id;
+      const current=()=>host.isConnected && request===directoryRequest && currentUser?.id===actor && currentUser.is_admin;
+      host.textContent='Checking monthly usage…';
+      try {
+        const pools=await Promise.all(['scan','bulk'].map(async kind=>{
+          const {data,error}=await sb.rpc('pb_scan_allowance',{p_kind:kind,p_account:user.id});
+          if(error || data?.kind!==kind) throw error;
+          return data;
+        }));
+        if(!current()) return;
+        host.replaceChildren();
+        add(host,'h4','Scan allowances');
+        add(host,'small','Across devices · Resets '+pools[0].resets+' UTC');
+        const grid=add(host,'div','');
+        grid.className='scan-pools';
+        for(const pool of pools) {
+          const {kind,base,used,bonus,remaining,activity}=pool;
+          const card=add(grid,'div','');
+          const label=kind==='scan'?'Single scans':'Multi Scan sessions';
+          add(card,'small',label);
+          if(base===0) {add(card,'strong','Outside plan');continue;}
+          add(card,'strong',base===null?'Unlimited':remaining+' left');
+          if(base!==null) {
+            const meter=add(card,'progress','');
+            meter.max=base+bonus;
+            meter.value=Math.min(used,meter.max);
+            meter.setAttribute('aria-label',label+' used');
+            if(used>=meter.max*.8) {
+              meter.className='scan-high';
+              add(card,'small',remaining?'High usage · '+Math.floor(100*used/meter.max)+'%':'Limit reached').className='scan-high';
+            }
+          }
+          add(card,'small',used+' used'+(base!==null?' · '+base+' plan + '+bonus+' extra':''));
+          if(activity?.length) {
+            const log=add(card,'details','');
+            add(log,'summary','Recent activity');
+            add(log,'small','Last 7 active days this month, including usage before resets');
+            for(const row of activity) add(log,'div',row.day+' · '+row.scans);
+          }
+          if(base===null || actor===user.id) continue;
+          const box=add(card,'details','');
+          add(box,'summary','Adjust allowance');
+          const form=add(box,'form','');
+          const action=add(form,'select','');
+          action.setAttribute('aria-label',label+' action');
+          for(const [v,title] of [['bonus','Add credits'],['promo','Promo credits'],['reset','Reset usage']]) {
+            if(v==='reset' && !used) continue;
+            add(action,'option',title).value=v;
+          }
+          const qty=add(form,'input','');
+          qty.type='number';qty.min=1;qty.max=Math.min(1000,10000-bonus);qty.value=Math.min(25,qty.max);
+          qty.required=true;qty.setAttribute('aria-label',label+' credits');
+          const reason=add(form,'input','');
+          reason.placeholder='Staff reason';reason.setAttribute('aria-label',label+' reason');
+          reason.required=true;reason.maxLength=400;reason.minLength=5;
+          const hint=add(form,'small','');
+          const submit=add(form,'button','Review change');
+          const update=()=>{
+            const reset=action.value==='reset';
+            qty.disabled=qty.hidden=reset;
+            hint.textContent=reset?'Clear usage and keep extra credits.':
+              'Expires '+pool.resets+' UTC · 1–'+qty.max+' credits';
+            if(!reset && +qty.max<1) hint.textContent='Credit cap reached.';
+            submit.disabled=!reset && +qty.max<1;
+          };
+          action.onchange=update;update();
+          const feedback=add(form,'small','');
+          feedback.setAttribute('role','status');
+          form.onsubmit=async e=>{
+            e.preventDefault();
+            if(!current() || submit.disabled) return;
+            if(reason.value.trim().length<5) {feedback.textContent='Enter at least five characters.';return;}
+            const reset=action.value==='reset',amount=reset?0:Number(qty.value);
+            const detail=reset?'Reset '+used+' used to zero':action.selectedOptions[0].text+' +'+amount;
+            if(!confirm(name+' · '+label+'\n'+detail+'?\n'+reason.value.trim())) return;
+            submit.disabled=true;
+            try {
+              const {data,error}=await sb.rpc('pb_scan_allowance',{p_kind:kind,p_op:action.value,
+                p_account:user.id,p_request:pbReceiptId(),p_amount:amount,p_reason:reason.value.trim(),
+                p_period:pool.period,p_expected:used});
+              if(!current()) return;
+              if(error || !data?.accepted) throw error;
+              showToast('Allowance updated · '+data.remaining+' left');
+              refresh();
+            } catch(_) {
+              feedback.textContent='Change unconfirmed. Run the search again to check history before retrying.';
+            }
+          };
+        }
+      } catch(_) {
+        if(current()) host.textContent='Scan usage unavailable. Other directory tools are still available.';
+      }
+    }
+
+
     function resetDirectory() {
       const invite=document.getElementById('betaInviteEmailEnthusiast');
       if(invite && invite.dataset.fromDirectory===invite.value) invite.value='';
@@ -1031,6 +1134,10 @@ function _pbInjectAdminMarkup(){
           };
         }
         if(!basic) {
+          if(!user.is_deleted && !user.is_banned) {
+            const scans=add(panel,'section','');
+            loadStaffScans(scans,user,name,request,add,()=>loadStaffProfile(panel,user,name,request,basic));
+          }
           add(panel,'h4','Staff history · latest 25');
           if(!d.history.length) add(panel,'p','No directory actions yet.');
           for(const log of d.history) {

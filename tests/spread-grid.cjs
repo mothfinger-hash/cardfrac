@@ -11,7 +11,7 @@ let slots=0, peak=0, sessions=0, reviews=0, badges=0;
 const active=new Map();
 const ctx=vm.createContext({
   document,
-  incrementUsage(type){assert.equal(type,'bulk');sessions++},
+  currentUser:{id:'test'},showToast(){},async pbScanQuota(type,use){assert.equal(type,'bulk');if(use)sessions++;return true},
   checkBadge_scanner(){badges++},
   renderMultiScanReview(){reviews++},
   runMatch(i,opts){
@@ -50,6 +50,7 @@ rgba.fill(0,0,260*w*4);
 assert.equal(detect(),null);
 async function test(){
   const job=ctx.startMultiScanProcessing(boxes.map((_,i)=>i));
+  await new Promise(setImmediate);
   assert.deepEqual([...active.keys()],[0,1,2]);
   for(const i of [1,3,4,0,6,7,5,8,2]){
     assert(active.has(i),'next slot should start before slow peer completes');

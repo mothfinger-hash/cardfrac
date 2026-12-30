@@ -33,7 +33,7 @@ const ctx=vm.createContext({
   tierAtLeast:()=>allowed,bulkSessionLimit:()=>limit,getUsageCount:()=>bulk,
   openPricingModalWithPromo(){},openModal(id){assert.equal(id,'multiScanModal');opened++},openPricingModal(){},openShopIntake(){},showToast(){},populateBinderDropdown(){},
   applyOverrideToInsertRow:r=>r,checkBadge_scanner(){badges++},
-  incrementUsage(type){assert.equal(type,'bulk');bulk++;},
+  async pbScanQuota(type,use){assert.equal(type,'bulk');if(use)bulk++;return true;},
   async runMatch(index,opts){scans++;assert.equal(opts.silent,true);return outputs[index];},
   setTimeout,clearTimeout
 });

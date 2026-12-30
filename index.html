@@ -634,7 +634,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 </style>
   <script defer src="/pb-night.js"></script>
   <!-- Keep this URL aligned with the service worker precache when new markup requires new JS. -->
-  <script defer src="/pb-app.js?v=785"></script>
+  <script defer src="/pb-app.js?v=786"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
   
@@ -2577,6 +2577,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 
       <!-- Picker view: choose mode -->
       <div id="msPickerView" style="padding:20px;flex-shrink:0">
+            <small id="pbBulkBalance" style="display:block;color:var(--muted);font-size:.7rem"></small>
         <p style="font-size:.75rem;color:var(--muted);margin:0 0 18px">Scan up to 20 cards at once, or photograph a spread and let PathBinder split it into individual cards.</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px">
           <label style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;border:2px solid var(--accent2);border-radius:6px;cursor:pointer;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;font-weight:700;color:var(--accent2);text-align:center;transition:background .15s" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
@@ -4557,6 +4558,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           <div>
             <div style="font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;color:var(--accent2);letter-spacing:.06em">SCAN RESULTS</div>
             <div id="scannerStatus" style="font-family:'Space Mono','Share Tech Mono',monospace;font-size:.58rem;color:var(--muted);margin-top:2px">Scanning…</div>
+            <small id="pbSingleBalance" style="display:block;color:var(--muted);font-size:.7rem"></small>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">

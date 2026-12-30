@@ -608,7 +608,7 @@
 //   Dashboard mini thumbs:   width=160-200
 //  Lightbox + binder detail modal keep full resolution for zoom.
 //  Plus missing decoding="async" added to several sites for consistency.
-const CACHE = 'pathbinder-v785';
+const CACHE = 'pathbinder-v786';
 
 const PRECACHE = [
   '/offline.html',
@@ -619,7 +619,7 @@ const PRECACHE = [
   // /pb-app.js — the externalized inline-scripts bundle (~1.8 MB).
   // Precaching keeps repeat-visit FCP fast (no network round-trip
   // after first install). Cache invalidates when CACHE version bumps.
-  '/pb-app.js?v=785',
+  '/pb-app.js?v=786',
   '/pb-night.js',
   '/pb-night.webp',
   '/pb-pull.webp',
@@ -631,7 +631,7 @@ const PRECACHE = [
   // on first scanner-button click OR at browser idle (whichever first).
   // Precaching means even the first scanner click on a return visit
   // is instant — no network round-trip.
-  '/pb-scanner.js',
+  '/pb-scanner.js?v=786',
   // /pb-avatar.js — lazy-loaded avatar engine (~43 KB). Sprite-based
   // renderer + cyberpunk palette + hat mask. Loaded at idle for
   // PFP painting, or on demand if user opens the avatar editor.

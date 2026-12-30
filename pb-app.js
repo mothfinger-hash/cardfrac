@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js?v=785';
+  s.src = '/pb-admin.js?v=786';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -1595,17 +1595,46 @@ function _loadAdmin(){
       return activeListingCount() < cap;
     }
 
-    // ── Monthly usage tracking (localStorage, per-user per-month) ────────────
-    function _usageKey(prefix) {
-      var now = new Date();
-      return 'pb_' + prefix + '_' + (currentUser ? currentUser.id : 'guest')
-           + '_' + now.getFullYear() + '-' + (now.getMonth() + 1);
+    function pbReceiptId() {
+      if(crypto.randomUUID) return crypto.randomUUID();
+      const bytes=crypto.getRandomValues(new Uint8Array(16));
+      bytes[6]=(bytes[6]&15)|64;
+      bytes[8]=(bytes[8]&63)|128;
+      return Array.from(bytes,(b,i)=>([4,6,8,10].includes(i)?'-':'')+b.toString(16).padStart(2,'0')).join('');
     }
-    function getUsageCount(prefix) {
-      try { return parseInt(localStorage.getItem(_usageKey(prefix)) || '0', 10); } catch(_) { return 0; }
-    }
-    function incrementUsage(prefix) {
-      try { localStorage.setItem(_usageKey(prefix), String(getUsageCount(prefix) + 1)); } catch(_) {}
+
+    // A retry of an ambiguous network failure must reuse the original receipt.
+    async function pbScanQuota(kind,consume,owner,report) {
+      if (!owner || owner!==currentUser?.id) return false;
+      const unit=kind==='bulk'?'batch sessions':'scans';
+      const label=document.getElementById(kind==='bulk'?'pbBulkBalance':'pbSingleBalance');
+      const args={p_kind:kind,p_op:consume?'use':'status',p_account:owner};
+      if (consume) args.p_request=pbReceiptId();
+      for(let attempt=0;attempt<2;attempt++) {
+        if(owner!==currentUser?.id) return false;
+        try {
+          const {data,error}=await sb.rpc('pb_scan_allowance',args);
+          if(owner!==currentUser?.id) return false;
+          if(error || typeof data?.accepted!=='boolean' ||
+             !(data.remaining===null || Number.isInteger(data.remaining))) {
+            if(error?.code && !['502','503','504'].includes(error.code)) break;
+            continue;
+          }
+          const info=data.remaining===null?'Unlimited '+unit:
+            data.remaining+' '+unit+' left · resets '+data.resets+' UTC';
+          if(label) label.textContent=info;
+          if(!data.accepted || (!consume && data.remaining===0)) {
+            report('Monthly limit reached. '+info);
+            return false;
+          }
+          return true;
+        } catch(_) { /* retry once on transport failure */ }
+      }
+      if(owner===currentUser?.id) {
+        if(label) label.textContent='';
+        report('Could not verify your scan allowance. Check your connection and try again.');
+      }
+      return false;
     }
 
     // ── Per-tier limits ──────────────────────────────────────────────────────
@@ -2305,6 +2334,12 @@ function _loadAdmin(){
     var staffDirectoryOwner;
     function updateAuthUI() {
       if (staffDirectoryOwner !== currentUser?.id || !currentUser?.is_admin) window.resetDirectory?.();
+      if(staffDirectoryOwner!==currentUser?.id) {
+        for(const id of ['pbSingleBalance','pbBulkBalance']) {
+          const label=document.getElementById(id);
+          if(label) label.textContent='';
+        }
+      }
       staffDirectoryOwner = currentUser?.id;
       pbVisitDay();
       renderBinderSidebar();
@@ -31123,19 +31158,7 @@ function _loadAdmin(){
         return;
       }
 
-      // Logged-in: check monthly scan limit (same gate as main scanner)
-      var used  = getUsageCount('scan');
-      var limit = scannerLimit();
-      if (used >= limit) {
-        var nextTier = tierAtLeast('enthusiast') ? null : 'enthusiast';
-        showToast('Monthly scan limit reached (' + limit + '/month).');
-        setTimeout(function() {
-          if (nextTier) openPricingModalWithPromo(nextTier);
-          else { openPricingModal(); setTimeout(openShopIntake, 300); }
-        }, 600);
-        return;
-      }
-
+      // Keep the native picker inside the tap event. Check usage once a file is selected.
       var input = document.getElementById('ftScanInput' + side);
       if (input) { input.value = ''; input.click(); }
     }
@@ -31161,6 +31184,8 @@ function _loadAdmin(){
 
       setFtScanStatus('Reading image…');
       clearFtScanMatches();
+      const tradeOwner=currentUser?.id||null;
+      if(tradeOwner && !(await pbScanQuota('scan',false,tradeOwner,setFtScanStatus))) return;
 
       // Read file as dataURL
       var dataURL = await new Promise(function(resolve, reject) {
@@ -31170,16 +31195,12 @@ function _loadAdmin(){
         reader.readAsDataURL(file);
       });
 
-      // NOTE: the scan quota is consumed AFTER a successful match (below), not
-      // here. Charging up-front burned a free scan on offline / failed /
-      // no-match attempts the user never got a result from. The pre-scan limit
-      // gate already ran in ftScanTrigger, so reaching here means the user had
-      // a scan available to spend.
       setFtScanStatus('Scanning…');
 
       // Run match silently — no scanner modal, just get back the result array
       var results = [];
       try {
+        await _ensureScanner();
         results = await runMatch(dataURL, { silent: true }) || [];
       } catch(e) {
         setFtScanStatus('Scan failed — try a clearer photo');
@@ -31193,13 +31214,12 @@ function _loadAdmin(){
         return;
       }
 
-      // Successful scan (matches found) — consume one scan NOW. Charging here
-      // rather than up-front means a failed / offline / no-match scan never
-      // burns a free scan. Pre-scan limit gate already ran in ftScanTrigger.
-      if (!currentUser) {
+      // Trade Analyzer only charges when there is a match.
+      if((currentUser?.id||null)!==tradeOwner) return;
+      if (!tradeOwner) {
         ftIncrGuestScan();
       } else {
-        incrementUsage('scan');
+        if(!(await pbScanQuota('scan',true,tradeOwner,setFtScanStatus))) return;
         try { checkBadge_scanner(); } catch(_) {}
       }
 
@@ -38699,7 +38719,7 @@ function _loadAdmin(){
       if (_scannerLoadPromise) return _scannerLoadPromise;
       _scannerLoadPromise = new Promise(function(resolve, reject) {
         var s = document.createElement('script');
-        s.src = '/pb-scanner.js';
+        s.src = '/pb-scanner.js?v=786';
         s.onload  = function() { _scannerLoadedFlag = true; resolve(); };
         s.onerror = function(e) { _scannerLoadPromise = null; reject(e); };
         document.head.appendChild(s);
