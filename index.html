@@ -558,8 +558,8 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     @media (min-width: 641px) {
       #pricingGrid { grid-template-columns: repeat(5,minmax(150px,1fr)) !important; gap: 12px !important; overflow-x: auto !important; }
     }</style>
-  <link rel="preload" href="/pb-styles.css?v=775" as="style" onload="this.onload=null;this.rel='stylesheet';window.__pbStylesLoaded=true">
-  <noscript><link rel="stylesheet" href="/pb-styles.css?v=775"></noscript>
+  <link rel="preload" href="/pb-styles.css?v=784" as="style" onload="this.onload=null;this.rel='stylesheet';window.__pbStylesLoaded=true">
+  <noscript><link rel="stylesheet" href="/pb-styles.css?v=784"></noscript>
 
   <!-- Appearance: apply saved accent + No-Frills BEFORE first paint so there's
        no flash of the default theme/backgrounds. Mirrors _pbApplyAccent /
@@ -634,7 +634,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
 </style>
   <script defer src="/pb-night.js"></script>
   <!-- Keep this URL aligned with the service worker precache when new markup requires new JS. -->
-  <script defer src="/pb-app.js?v=779"></script>
+  <script defer src="/pb-app.js?v=784"></script>
   <!-- SheetJS and QRCodeJS loaded lazily on first use to keep initial page load fast -->
   
   
@@ -2953,18 +2953,18 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       <input type="hidden" id="rateOrderId" />
       <input type="hidden" id="rateSellerId" />
       <div style="display:flex;justify-content:center;gap:12px;margin:20px 0" id="ratingStars">
-        <button onclick="selectRating(1)" class="star-btn" data-v="1">★</button>
-        <button onclick="selectRating(2)" class="star-btn" data-v="2">★</button>
-        <button onclick="selectRating(3)" class="star-btn" data-v="3">★</button>
-        <button onclick="selectRating(4)" class="star-btn" data-v="4">★</button>
-        <button onclick="selectRating(5)" class="star-btn" data-v="5">★</button>
+        <button aria-label="1 out of 5 stars" onclick="selectRating(1)" class="star-btn" data-v="1">★</button>
+        <button aria-label="2 out of 5 stars" onclick="selectRating(2)" class="star-btn" data-v="2">★</button>
+        <button aria-label="3 out of 5 stars" onclick="selectRating(3)" class="star-btn" data-v="3">★</button>
+        <button aria-label="4 out of 5 stars" onclick="selectRating(4)" class="star-btn" data-v="4">★</button>
+        <button aria-label="5 out of 5 stars" onclick="selectRating(5)" class="star-btn" data-v="5">★</button>
       </div>
       <div id="ratingLabel" style="text-align:center;color:var(--muted);font-size:.82rem;margin-bottom:14px">Select a rating</div>
       <div class="form-group" style="margin-bottom:16px">
         <label>Comment (optional)</label>
         <textarea class="atc-input" id="ratingComment" rows="2" placeholder="Describe your experience..." style="width:100%;resize:vertical"></textarea>
       </div>
-      <button onclick="submitRating()" style="width:100%;padding:12px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.88rem;font-weight:700;cursor:pointer">Submit Rating</button>
+      <button id="submitSellerRating" onclick="submitRating()" style="width:100%;padding:12px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.88rem;font-weight:700;cursor:pointer">Submit Rating</button>
     </div>
   </div>
 
@@ -3233,16 +3233,12 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
     </div>
 
     <div id="browseRealContent">
-    <!-- Compact action row replaces the old hero header. Title + sub copy
-         removed per design pass — the panel below already says "Filter &
-         Search" which is enough orientation. Buttons stay so users can
-         still jump to their binder or open the list-a-card flow. -->
-    <div style="display:flex;justify-content:flex-end;gap:8px;align-items:center;padding:10px 0 14px;flex-wrap:wrap">
+    <header class="market-head">
+      <h2>Marketplace</h2>
       <button onclick="showPage('collection');setMobileNav('collection')" class="pb-panel-link" style="border-color:var(--border);color:var(--muted)" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">Binder</button>
       <button onclick="openListCardModal()" class="pb-panel-link" style="border-color:var(--accent);color:var(--accent)">+ List a Card</button>
-    </div>
-
-    <div class="pb-panel">
+    </header>
+    <div class="pb-panel market-filters">
       <div class="pb-panel-h">
         <div class="pb-panel-title">
           <span class="pb-panel-title-ico">⊟</span>
@@ -3250,9 +3246,9 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
         </div>
         <div class="pb-panel-actions">
           <div class="section-tabs" style="margin:0">
-            <button class="section-tab active" onclick="filterListings('all')">All</button>
-            <button class="section-tab" onclick="filterListings('available')">Available</button>
-            <button class="section-tab" onclick="filterListings('sold')">Sold</button>
+            <button class="section-tab active" data-status="all" onclick="filterListings('all')">All</button>
+            <button class="section-tab" data-status="available" onclick="filterListings('available')">Available</button>
+            <button class="section-tab" data-status="sold" onclick="filterListings('sold')">Sold</button>
           </div>
         </div>
       </div>
@@ -3272,19 +3268,19 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
             style="padding:5px 12px;font-size:.7rem;letter-spacing:.06em;border:1.5px solid var(--copper-dim);background:transparent;color:var(--copper);cursor:pointer;font-family:'Space Mono',monospace;text-transform:uppercase">Products</button>
         </div>
         <div class="search-and-filters" style="display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center">
-          <input type="text" id="browseSearchInput" placeholder="Search by name, type, or grade..." style="padding:8px 12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;width:100%;box-sizing:border-box;outline:none" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'" />
-          <select id="gameTypeFilter" onchange="applyBrowseFilters()" style="display:none">
+          <input type="text" id="browseSearchInput" aria-label="Search listings" placeholder="Card, set, seller or grade…" style="padding:8px 12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;width:100%;box-sizing:border-box;outline:none" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'" />
+          <select id="gameTypeFilter" aria-label="Game" onchange="applyBrowseFilters()" style="display:none">
             <option value="all">All Types</option>
           </select>
-          <select id="variantFilter" onchange="applyBrowseFilters()" style="padding:7px 10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.75rem;outline:none;cursor:pointer" title="Filter by card finish / variant">
+          <select id="variantFilter" aria-label="Finish" onchange="applyBrowseFilters()" style="padding:7px 10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.75rem;outline:none;cursor:pointer" title="Filter by card finish / variant">
             <option value="all">Any Finish</option>
             <option value="normal">Normal</option>
             <option value="reverse_holo">Reverse Holo</option>
             <option value="holo">Holo</option>
             <option value="1st_edition_holo">1st Edition Holo</option>
           </select>
-          <select id="sortByFilter" onchange="applyBrowseFilters()" style="padding:7px 10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.75rem;outline:none;cursor:pointer">
-            <option value="default">Featured (tier · rating)</option>
+          <select id="sortByFilter" aria-label="Sort listings" onchange="applyBrowseFilters()" style="padding:7px 10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.75rem;outline:none;cursor:pointer">
+            <option value="default">Featured</option>
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
             <option value="updated">Recently updated</option>
@@ -3297,6 +3293,10 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
       </div>
     </div>
 
+    <div class="market-summary">
+      <span id="marketCount" role="status"></span>
+      <button id="marketSeller" hidden onclick="browseSeller=null;renderBrowse()"></button>
+    </div>
     <div class="card-grid" id="browseGrid"></div>
     </div><!-- /#browseRealContent -->
   </div>
@@ -3386,14 +3386,19 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
             My Store
           </div>
           <div class="pb-panel-actions" style="flex-wrap:wrap;gap:6px">
-            <input id="storeSearch" type="text" placeholder="Search card / set…" oninput="_storeRenderDebounced && _storeRenderDebounced() || renderMyStore()"
-                   style="background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:.72rem;padding:5px 10px;outline:none;min-width:200px">
-            <select id="storeSort" onchange="renderMyStore()"
-                    style="background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:.72rem;padding:5px 8px;outline:none">
-              <option value="value_desc">Price: High → Low</option>
-              <option value="value_asc">Price: Low → High</option>
-              <option value="name_asc">Name A → Z</option>
-              <option value="recent">Recently Listed</option>
+            <input id="storeSearch" type="search" aria-label="Search inventory" placeholder="Card, set or number" oninput="window._storeRenderDebounced?.()">
+            <select id="storeScope" aria-label="Stock filter" onchange="window._storeChangeFilter?.()">
+              <option value="all">All stock</option>
+              <option value="shelf">On shelf</option>
+              <option value="listed">Listed</option>
+              <option value="unlisted">Unlisted</option>
+            </select>
+            <select id="storeSort" aria-label="Sort inventory" onchange="window._storeChangeFilter?.()">
+              <option value="value_desc">Price ↓</option>
+              <option value="value_asc">Price ↑</option>
+              <option value="name_asc">Name A–Z</option>
+              <option value="recent">Newest listed</option>
+              <option value="stock">Most stock</option>
             </select>
             <button class="pb-panel-link" onclick="renderMyStore(true)" title="Refresh">↻</button>
             <!-- POS SCAN — opens the camera scanner in POS sale mode
@@ -3404,6 +3409,7 @@ nav.sb-collapsed #registerBtn::after{content:'J';font-size:7px;display:block;fon
           </div>
         </div>
         <div class="pb-panel-body">
+          <p class="store-key">Stock shows shelf / total. Prices use the lowest active ask, or a market estimate for unlisted cards.</p>
           <div id="myStoreContent">
             <div style="text-align:center;padding:40px;color:var(--muted);font-size:.78rem">Loading store…</div>
           </div>

@@ -188,7 +188,7 @@
   //   smooth                run 3x3 box blur on grayscale before tinting
   //                         — kills the pixel-grain "grit" on dark colors
   //                         that quantization alone couldn't smooth out
-  function drawTinted(sprite, color, opts) {
+  function drawTinted(ctx, sprite, color, opts) {
     if (!sprite) return;
     opts = opts || {};
     tCtx.clearRect(0, 0, W, H);
@@ -325,7 +325,7 @@
   //      so interior skin stays solid against the dark stage
   //   2. fill pixels go through the gamma LUT before multiplying with
   //      the skin color, deepening shadows beyond plain multiply
-  function drawBodyTinted(sprite, color) {
+  function drawBodyTinted(ctx, sprite, color) {
     if (!sprite) return;
     tCtx.clearRect(0, 0, W, H);
     if (!color) {
@@ -381,7 +381,29 @@
   // mid-load — only the most recent render call actually paints.
   let renderToken = 0;
   async function render() {
-    const myToken = ++renderToken;
+    return paintAvatar(state, ctx, ++renderToken);
+  }
+
+  // Public portraits draw onto a detached canvas. Never overwrite the viewer's
+  // editor, saved PFP or render token when looking at another collector.
+  async function portrait(saved) {
+    if (!saved || !['m','f'].includes(saved.body)) return null;
+    const copy = { ...DEFAULT, body:saved.body };
+    for (const [key,max] of Object.entries(LIMITS)) {
+      const n = saved[key];
+      if (Number.isInteger(n) && n >= 0 && n <= max) copy[key] = n;
+    }
+    for (const key of ['skin','eye','hairColor','hatColor','topColor','bottomColor','shoesColor']) {
+      if (typeof saved[key] === 'string' && /^#[a-f0-9]{6}$/i.test(saved[key])) copy[key] = saved[key];
+    }
+    const output = document.createElement('canvas');
+    output.width = W;
+    output.height = H;
+    if (await paintAvatar(copy, output.getContext('2d'), null) === false) return null;
+    return output.toDataURL('image/png');
+  }
+
+  async function paintAvatar(state, ctx, myToken) {
     const body = state.body;
     // Each layer carries an options object so per-sprite tweaks stay
     // readable. Defaults shown in the helper below; only override what
@@ -429,7 +451,8 @@
     if (state.hat)    layers.push(layer(`hat${state.hat}_${body}`,       tintFor('hat',    state.hat,    state.hatColor),    { softShade: true, skipOutlines: true }));
 
     const sprites = await Promise.all(layers.map(l => loadSprite(l.name)));
-    if (myToken !== renderToken) return;
+    if (myToken !== null && myToken !== renderToken) return;
+    if (myToken === null && !sprites[0]) return false;
 
     // Build a per-column "hat bottom" array so the hair layer can hide
     // any pixel above where the hat sits. Without this, hair pokes
@@ -635,9 +658,9 @@
         ? Object.assign({}, opts, { hatMask: hatBottomCol })
         : opts;
       if (renderOpts.isBody) {
-        drawBodyTinted(sprites[i], color);
+        drawBodyTinted(ctx, sprites[i], color);
       } else {
-        drawTinted(sprites[i], color, renderOpts);
+        drawTinted(ctx, sprites[i], color, renderOpts);
       }
     }
   }
@@ -942,6 +965,7 @@
   // Public API — preserves the contract the rest of the app expects so
   // existing call sites (cloud sync, profile display) keep working.
   window.AvatarCreator = {
+    portrait,
     getState: () => ({ ...state }),
     setState: (s) => {
       // Only accept state matching the new schema. Cloud sync might

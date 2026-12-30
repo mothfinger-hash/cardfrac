@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js';
+  s.src = '/pb-admin.js?v=784';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -121,6 +121,7 @@ function _loadAdmin(){
     let listingTxCache = {}; // listingId -> [{type, userName, slotIdx, amount}]
     let mySlotSelection = new Set(); // "listingId:slotIdx" format
     let buyoutOffers = [];
+    let browseSeller = null;
     let browseSearchQuery = '';
     let browseGameTypeFilter = 'all';
     // Variant filter: 'all' | 'normal' | 'reverse_holo' | 'holo' | etc.
@@ -2271,7 +2272,38 @@ function _loadAdmin(){
       }
     }
 
+    // Aggregate telemetry only. Keep analytics failures off the application path.
+    var pbDayKey;
+    function pbVisitDay() {
+      if (!currentUser?.id || document.hidden) return;
+      const key = currentUser.id + ':' + new Date().toISOString().slice(0,10);
+      if (key === pbDayKey) return;
+      pbDayKey = key;
+      pbMeasure({p_mode:'visit'}, currentUser.id).then(ok => {
+        if (!ok && pbDayKey === key) pbDayKey = null;
+      });
+    }
+    document.addEventListener('visibilitychange', pbVisitDay);
+    async function pbMeasure(params, owner) {
+      try {
+        if (!owner || owner !== currentUser?.id) return false;
+        const {error} = await sb.rpc('pb_measure',params);
+        return !error;
+      } catch (_) { return false; }
+    }
+    function pbScanStats(mode, picks, elapsed, owner) {
+      try {
+        const chosen = picks.filter(Boolean);
+        pbMeasure({p_mode:mode, p_slots:picks.length, p_suggested:chosen.length,
+          p_elapsed:Math.max(0,elapsed),
+          p_ocr:chosen.filter(m=>m._ocr && !m._exact).length,
+          p_visual:chosen.filter(m=>!m._ocr && !m._exact && Number.isFinite(m.similarity)).length
+        }, owner);
+      } catch (_) { /* telemetry must never interfere with scanner review */ }
+    }
+
     function updateAuthUI() {
+      pbVisitDay();
       renderBinderSidebar();
       const authSection = document.getElementById('authSection');
       const userSection = document.getElementById('userSection');
@@ -2655,6 +2687,7 @@ function _loadAdmin(){
     }
 
     function showPage(pageId) {
+      pbVisitDay();
       const ticket = ++pbAddTicket;
       // Clear any active bulk-select mode so its floating bar doesn't linger
       // when navigating away from Sets / Collection.
@@ -2954,7 +2987,7 @@ function _loadAdmin(){
       // Do NOT interrupt a search. A query IS intent — someone hunting a
       // Blastoise does not want to hear about their set completion. Rails are
       // for browsing, which is what an unfiltered grid means.
-      const browsing = !browseSearchQuery && browseGameTypeFilter === 'all'
+      const browsing = !browseSeller && !browseSearchQuery && browseGameTypeFilter === 'all'
                     && browseProductTypeFilter === 'all' && browseTabFilter !== 'sold';
       if (!browsing || !_gapRails || !_gapRails.length) return tiles.join('');
 
@@ -3039,6 +3072,16 @@ function _loadAdmin(){
       });
     };
 
+    function publicSellerScore(listing) {
+      const profile = window._browseSellerCache?.[listing.seller_id || listing.sellerId];
+      const score = Number(profile?.seller_rating ?? listing.sellerRating ?? listing.seller_rating);
+      return score >= 1 && score <= 5 ? score : 0;
+    }
+
+    function sellerScoreBadge(score) {
+      return score ? '<strong class="seller-score" aria-label="Seller rating '+score.toFixed(1)+' out of 5">★ '+score.toFixed(1)+'</strong>' : '';
+    }
+
     function renderBrowse() {
       const grid = document.getElementById('browseGrid');
       if (!grid) return;
@@ -3055,6 +3098,11 @@ function _loadAdmin(){
       if (_realContent) _realContent.style.display = '';
       _populateGameTypeFilter();
 
+      const PRODUCT_TYPES = [
+          'funko_pop', 'manga', 'poster', 'art_print',
+          'plush', 'figure', 'statue', 'apparel',
+          'pin', 'accessory', 'other_product'
+        ];
       let filtered = listings.filter(listing => {
         const isSold = listing.status === 'sold';
         const isActive = listing.status === 'active' || listing.status === 'available';
@@ -3068,9 +3116,11 @@ function _loadAdmin(){
           (browseTabFilter === 'sold' && isSold);
         if (!shouldShowByTab) return false;
 
-        const search = browseSearchQuery.toLowerCase();
+        if (browseSeller && (listing.seller_id || listing.sellerId) !== browseSeller.id) return false;
+        const search = browseSearchQuery.trim().toLowerCase();
         const matchesSearch = search === '' ||
-          listing.name.toLowerCase().includes(search) ||
+          (listing.sellerName || '').toLowerCase().includes(search.replace(/^@(?=.)/, '')) ||
+          (listing.name || '').toLowerCase().includes(search) ||
           (listing.set_name || '').toLowerCase().includes(search) ||
           (listing.type || '').toLowerCase().includes(search) ||
           (listing.grade || '').toLowerCase().includes(search);
@@ -3097,11 +3147,6 @@ function _loadAdmin(){
         // Non-TCG product types (kept in sync with PRODUCT_CATEGORIES
         // + the product-mode listing dropdown). Any future category
         // added to either should be added here too.
-        const PRODUCT_TYPES = [
-          'funko_pop', 'manga', 'poster', 'art_print',
-          'plush', 'figure', 'statue', 'apparel',
-          'pin', 'accessory', 'other_product'
-        ];
         const isProduct = PRODUCT_TYPES.indexOf(pt) !== -1;
         if (browseProductTypeFilter === 'single'  && pt !== 'single') return false;
         if (browseProductTypeFilter === 'sealed'  && (pt === 'single' || isProduct)) return false;
@@ -3135,13 +3180,10 @@ function _loadAdmin(){
         // process has populated them. Otherwise look up the seller's
         // profile from whatever cache we have.
         var tier = String(listing.seller_tier || '').toLowerCase();
-        var rating = Number(listing.seller_rating || 0);
-        if (!tier || !rating) {
-          var prof = (window._browseSellerCache || {})[listing.seller_id];
-          if (prof) {
-            if (!tier)   tier   = String(prof.subscription_tier || '').toLowerCase();
-            if (!rating) rating = Number(prof.seller_rating || 0);
-          }
+        var rating = publicSellerScore(listing);
+        if (!tier) {
+          var prof = (window._browseSellerCache || {})[listing.seller_id || listing.sellerId];
+          if (prof) tier = String(prof.subscription_tier || '').toLowerCase();
         }
         return { tierRank: TIER_RANK[tier] || 0, rating: rating };
       }
@@ -3176,7 +3218,14 @@ function _loadAdmin(){
         _logMarketplaceSearch(browseSearchQuery.trim(), filtered.length);
       }
 
-      const showClearBtn = browseSearchQuery !== '' || browseGameTypeFilter !== 'all' || browseSortFilter !== 'default' || browseProductTypeFilter !== 'all';
+      document.getElementById('marketCount')?.replaceChildren(filtered.length + (filtered.length === 1 ? ' listing' : ' listings'));
+      const sellerChip = document.getElementById('marketSeller');
+      if (sellerChip) {
+        sellerChip.hidden = !browseSeller;
+        sellerChip.textContent = browseSeller ? browseSeller.name + '  ×' : '';
+        sellerChip.setAttribute('aria-label', 'Remove seller filter');
+      }
+      const showClearBtn = !!browseSeller || browseVariantFilter !== 'all' || browseTabFilter !== 'all' || browseSearchQuery !== '' || browseGameTypeFilter !== 'all' || browseSortFilter !== 'default' || browseProductTypeFilter !== 'all';
       const clearBtn = document.getElementById('clearFiltersBtn');
       if (clearBtn) clearBtn.style.display = showClearBtn ? 'block' : 'none';
 
@@ -3190,7 +3239,7 @@ function _loadAdmin(){
 
       if (filtered.length === 0) {
         grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted)">
-          <div style="font-size:2rem;margin-bottom:12px">[ CARD ]</div>
+          ${showClearBtn ? '<button class="pb-panel-link" style="margin-bottom:12px" onclick="clearBrowseFilters()">Clear filters</button>' : ''}
           <div style="font-size:.95rem;margin-bottom:8px">No listings found</div>
           <div style="font-size:.82rem">Try adjusting filters, or <button onclick="openListCardModal()" style="background:transparent;border:none;color:var(--accent);font-family:inherit;cursor:pointer;font-size:.82rem;text-decoration:underline">list your own card</button></div>
         </div>`;
@@ -3216,7 +3265,7 @@ function _loadAdmin(){
         // Sealed listings get a small copper "SEALED" chip next to the
         // condition pill so the grid can be skimmed visually.
         const _ptype = listing.product_type || 'single';
-        const sealedChip = _ptype !== 'single'
+        const sealedChip = _ptype !== 'single' && cond !== 'Sealed' && !PRODUCT_TYPES.includes(_ptype)
           ? `<span class="lc-chip lc-sealed">SEALED</span>`
           : '';
         // VENDOR badge removed — only shops can sell on the marketplace
@@ -3296,6 +3345,8 @@ function _loadAdmin(){
               </div>
             </div>
           </div>
+          ${listing.sellerName && (listing.seller_id || listing.sellerId) ?
+            `<button type="button" class="market-by" data-seller="${_escHtml(listing.seller_id || listing.sellerId)}" onclick="openSellerProfile(this.dataset.seller)"><span>${_escHtml(listing.sellerName)}</span> ${sellerScoreBadge(publicSellerScore(listing))} <b aria-hidden="true">↗</b></button>` : ''}
           ${marketPriceHtml}
           ${!isSold && !isOwn ? `<button class="lc-buy" onclick="event.stopPropagation();buyCard('${listing.id}')">Buy Now →</button>` : ''}
         </div>`;
@@ -3307,9 +3358,16 @@ function _loadAdmin(){
 
     function filterListings(filter) {
       browseTabFilter = filter;
-      document.querySelectorAll('.section-tab').forEach(t => t.classList.remove('active'));
-      event.target.classList.add('active');
+      syncMarketTabs();
       renderBrowse();
+    }
+
+    function syncMarketTabs() {
+      document.querySelectorAll('#browseRealContent .section-tab').forEach(tab => {
+        const selected = tab.dataset.status === browseTabFilter;
+        tab.classList.toggle('active', selected);
+        tab.setAttribute('aria-pressed', String(selected));
+      });
     }
 
     function applyBrowseFilters() {
@@ -3359,10 +3417,15 @@ function _loadAdmin(){
     }
     window.logEvent = logEvent;
 
-    function clearBrowseFilters() {
+    function clearBrowseFilters(seller = null) {
+      browseSeller = seller;
+      browseTabFilter = seller ? 'available' : 'all';
+      syncMarketTabs();
+      browseVariantFilter = 'all';
+      const vf = document.getElementById('variantFilter'); if (vf) vf.value = 'all';
       browseSearchQuery = '';
       browseGameTypeFilter = 'all';
-      browseSortFilter = 'newest';
+      browseSortFilter = 'default';
       browseProductTypeFilter = 'all';
       const si = document.getElementById('browseSearchInput'); if(si) si.value='';
       const gt = document.getElementById('gameTypeFilter'); if(gt) gt.value='all';
@@ -3514,7 +3577,7 @@ function _loadAdmin(){
 
       // Seller info
       const sellerName = listing.sellerName || 'Seller';
-      const sellerRating = listing.sellerRating;
+      const sellerRating = publicSellerScore(listing);
 
       detail.innerHTML = `
         <a class="detail-back" onclick="showPage('browse')" style="cursor:pointer">← Back to Marketplace</a>
@@ -12253,7 +12316,7 @@ function _loadAdmin(){
         ? purchases.map(o => {
             const listing = listings.find(l => String(l.id) === String(o.listing_id));
             return `<tr>
-              <td style="color:var(--text)">${receipt(o,listing,'buying')}</td>
+              <td style="color:var(--text)">${receipt(o,listing,'buying')}${canRateOrder(o) ? `<button type="button" class="rate-later" data-order="${_escHtml(String(o.id))}" onclick="openRatingFromPurchase(this.dataset.order)">★ Rate seller</button>` : ''}</td>
               <td style="color:var(--muted);font-size:.8rem">${salesDateLabel(o.created_at)}</td>
               <td style="color:var(--teal)">${amount(o.amount)}</td>
               <td><span class="badge badge-open" style="font-size:.6rem">${_escHtml((o.status||'—').replaceAll('_',' '))}</span></td>
@@ -12949,11 +13012,21 @@ function _loadAdmin(){
     }
 
     // ─── Seller Ratings ────────────────────────────────────────────────
+    function openRatingFromPurchase(id) {
+      const o = orders.find(row => String(row.id) === id);
+      if (canRateOrder(o)) openRateSellerModal(o.id, o.seller_id, o.seller_name || 'the seller');
+    }
+
+    function canRateOrder(o) {
+      return !!(o && currentUser && o.buyer_id === currentUser.id && o.seller_id &&
+        o.seller_id !== currentUser.id && o.status === 'completed' && !o.rating_submitted);
+    }
+
     function openRateSellerModal(orderId, sellerId, sellerName) {
       const o = orders.find(x => x.id === orderId);
-      if (o && o.rating_submitted) return; // already rated
+      if (!canRateOrder(o)) return;
       document.getElementById('rateOrderId').value = orderId;
-      document.getElementById('rateSellerId').value = sellerId || '';
+      document.getElementById('rateSellerId').value = o.seller_id;
       document.getElementById('rateSellerName').textContent = `Rate your experience with ${sellerName}`;
       document.getElementById('ratingComment').value = '';
       selectedRating = 0;
@@ -12977,22 +13050,29 @@ function _loadAdmin(){
       const sellerId = document.getElementById('rateSellerId').value;
       const comment = document.getElementById('ratingComment').value.trim();
 
-      const { error } = await sb.from('seller_ratings').insert({
-        order_id: orderId,
-        seller_id: sellerId || null,
-        buyer_id: currentUser.id,
-        rating: selectedRating,
-        comment: comment || null
-      });
-      if (error) { showToast('Error submitting rating: ' + error.message); return; }
+      const o = orders.find(row => String(row.id) === orderId);
+      const submit = document.getElementById('submitSellerRating');
+      if (!canRateOrder(o) || o.seller_id !== sellerId || submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const { error } = await sb.from('seller_ratings').insert({
+          order_id: orderId,
+          seller_id: sellerId || null,
+          buyer_id: currentUser.id,
+          rating: selectedRating,
+          comment: comment || null
+        });
+        if (error) { showToast('Error submitting rating: ' + error.message); return; }
 
-      // Mark order as rated
-      await sb.from('orders').update({ rating_submitted: true }).eq('id', orderId);
-      const o = orders.find(x => x.id === orderId);
-      if (o) o.rating_submitted = true;
-
-      closeModal('rateSellerModal');
-      showToast('Rating submitted — thanks!');
+        // Prevent another submission even if the order flag fails to sync.
+        o.rating_submitted = true;
+        document.querySelectorAll('.rate-later').forEach(btn => {
+          if (btn.dataset.order === orderId) btn.remove();
+        });
+        closeModal('rateSellerModal');
+        const { error: flagError } = await sb.from('orders').update({ rating_submitted: true }).eq('id', orderId);
+        showToast(flagError ? 'Rating saved. Purchase history could not sync.' : 'Rating submitted — thanks!');
+      } finally { submit.disabled = false; }
     }
 
     // ── Ship Order modal (Shippo labels + manual fallback) ──────────────────
@@ -14117,6 +14197,7 @@ function _loadAdmin(){
 
       if (data) {
         listings.unshift({
+          ...mapListing(data),
           id: data.id, name: data.name, grade: data.grade || '',
           condition: data.condition || 'NM', gradeValue: data.grade_value,
           type: '', gameType: data.game_type || 'Other',
@@ -14362,6 +14443,8 @@ function _loadAdmin(){
       const idx = listings.findIndex(x => String(x.id) === String(listingId));
       if (idx >= 0 && data) {
         listings[idx] = Object.assign({}, listings[idx], {
+          updated_at: data.updated_at || listings[idx].updated_at,
+          quantity: data.quantity ?? listings[idx].quantity,
           name:           data.name,
           grade:          data.grade || '',
           value:          data.value,
@@ -28818,8 +28901,13 @@ function _loadAdmin(){
       const overlay = document.createElement('div');
       overlay.id = 'sellerProfileSheet';
       overlay.className = 'modal-overlay show';
+      overlay.setAttribute('role','dialog');
+      overlay.setAttribute('aria-label','Seller profile');
+      overlay.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.stopPropagation(); overlay.remove(); }
+      });
       overlay.style.cssText = 'position:fixed;inset:0;z-index:10020;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.65)';
-      overlay.innerHTML = '<div class="modal" style="width:100%;max-width:440px;padding:22px 20px;max-height:92vh;overflow-y:auto"><div style="text-align:center;padding:20px;color:var(--muted)">Loading…</div></div>';
+      overlay.innerHTML = '<div class="modal" style="width:100%;max-width:484px;padding:18px;max-height:92vh;overflow-y:auto"><div style="text-align:center;padding:20px;color:var(--muted)">Loading…</div></div>';
       overlay.addEventListener('click', function(e){ if (e.target === overlay) overlay.remove(); });
       document.body.appendChild(overlay);
 
@@ -28833,42 +28921,28 @@ function _loadAdmin(){
       // unexpected failure surfaces a diagnosable message instead of
       // the generic "Could not load profile" toast.
       let profile = null;
-      let activeListings = 0;
+      let activeListings = null;
       async function _fetchSellerProfile() {
-        // 1) Read from public_profiles_display first. RLS on `profiles`
-        //    denies cross-user SELECT (no public-read policy), but the
-        //    view is grant-readable to anon/authenticated and exposes
-        //    only intentionally-public columns. After the
-        //    migration_public_profiles_seller_columns.sql migration
-        //    runs, this view includes shop_*, bio, social_links,
-        //    banner_url, seller_rating, vacation_mode_until.
-        try {
-          const r = await sb.from('public_profiles_display')
-            .select('id, username, shop_name, shop_tagline, shop_description, shop_instagram, shop_website, avatar_url, banner_url, subscription_tier, seller_rating, bio, social_links, vacation_mode_until')
-            .eq('id', sellerId).maybeSingle();
-          if (r.data) return r.data;
-          if (r.error) console.warn('[openSellerProfile] wide view select error:', r.error);
-        } catch (e) { console.warn('[openSellerProfile] wide view select threw:', e); }
-        // 2) Narrower view fallback — covers a DB that has the view
-        //    but hasn't yet had the column-extension migration applied.
-        //    The pre-extension view only exposes the basics.
-        try {
-          const r = await sb.from('public_profiles_display')
-            .select('id, username, avatar_url, subscription_tier')
-            .eq('id', sellerId).maybeSingle();
-          if (r.data) return r.data;
-          if (r.error) console.warn('[openSellerProfile] narrow view error:', r.error);
-        } catch (e) { console.warn('[openSellerProfile] narrow view threw:', e); }
-        // 3) Last resort — direct profiles read. Only works for the
-        //    current user reading their own row (RLS owner check) but
-        //    keeps "view own shop preview" functional.
-        try {
-          const r = await sb.from('public_profiles_display')
-            .select('id, username, shop_name, shop_tagline, shop_description, shop_instagram, shop_website, avatar_url, subscription_tier')
-            .eq('id', sellerId).maybeSingle();
-          if (r.data) return r.data;
-          if (r.error) console.warn('[openSellerProfile] profiles fallback error:', r.error);
-        } catch (e) { console.warn('[openSellerProfile] profiles fallback threw:', e); }
+        // Read only public fields. Older views can lack shop or avatar columns.
+        const basic = 'id, username, avatar_url, subscription_tier';
+        const shop = basic + ', shop_name, shop_tagline, shop_description, shop_instagram, shop_website';
+        const full = shop + ', banner_url, seller_rating, bio, social_links, vacation_mode_until';
+        for (const fields of [full, shop, basic]) {
+          for (const extra of [', avatar_state', '']) {
+            try {
+              const { data, error } = await sb.from('public_profiles_display')
+                .select(fields + extra).eq('id', sellerId).maybeSingle();
+              if (!error) return data;
+              if (!['42703', 'PGRST204'].includes(error.code)) {
+                console.warn('[openSellerProfile] public profile unavailable:', error);
+                return null;
+              }
+            } catch (error) {
+              console.warn('[openSellerProfile] public profile unavailable:', error);
+              return null;
+            }
+          }
+        }
         return null;
       }
       let _frameDef = null;   // this seller's equipped collector frame (Phase 3)
@@ -28882,7 +28956,7 @@ function _loadAdmin(){
           (async () => { try { return await sb.from('public_collector_display').select('collector_xp, cosmetic_equipped').eq('id', sellerId).maybeSingle(); } catch (_) { return { data: null }; } })(),
         ]);
         profile = p;
-        activeListings = lRes.count || 0;
+        activeListings = lRes.count ?? null;
         try {
           if (cRes && cRes.data && typeof _pbResolveCosmetic === 'function') {
             _frameDef = _pbResolveActiveCosmetic(cRes.data.cosmetic_equipped || '', _pbLevelForXp(parseInt(cRes.data.collector_xp || 0, 10) || 0));
@@ -28900,7 +28974,7 @@ function _loadAdmin(){
       const tier   = (profile.subscription_tier || 'free').toLowerCase();
       const isVS   = tier === 'vendor' || tier === 'shop';
       const name   = profile.shop_name || profile.username || 'Seller';
-      const rating = Number(profile.seller_rating) || 0;
+      const rating = publicSellerScore({seller_rating:profile.seller_rating});
       const paused = profile.vacation_mode_until && new Date(profile.vacation_mode_until) > new Date();
       const blocked = window._blockedUserIds && window._blockedUserIds.has(sellerId);
       const isSelf = currentUser && currentUser.id === sellerId;
@@ -28908,25 +28982,14 @@ function _loadAdmin(){
       // Avatar: vendor+ render uploaded photo; everyone else gets the
       // monogram circle the dashboard already uses.
       const monogram = name.slice(0, 1).toUpperCase();
-      const avatarHtml = (isVS && profile.avatar_url)
-        ? `<img src="${_escHtml(profile.avatar_url)}" alt="" style="width:72px;height:72px;border-radius:var(--r-pill,999px);object-fit:cover;border:2px solid var(--accent)" loading="lazy" decoding="async">`
-        : `<div style="width:72px;height:72px;border-radius:var(--r-pill,999px);background:var(--accent);color:var(--text-on-accent);display:flex;align-items:center;justify-content:center;font-family:'Orbitron',monospace;font-weight:900;font-size:1.6rem;border:2px solid var(--shadow)">${monogram}</div>`;
+      const photo = _clSafeUrl(profile.avatar_url);
+      const avatarHtml = `<div class="seller-face">${_escHtml(monogram)}${photo ? `<img alt="" src="${_escHtml(photo)}" onerror="this.remove()">` : ''}</div>`;
+      const portrait = _frameDef ? _pbCosmeticAvatarWrap(_frameDef,avatarHtml,88) : avatarHtml;
+      const banner = isVS && _clSafeUrl(profile.banner_url);
+      const stock = blocked || paused ? [] : listings.filter(l =>
+        (l.seller_id || l.sellerId) === sellerId && ['active','available'].includes(l.status) && l.photos?.[0]
+      ).slice(0,3);
 
-      // Collector cosmetic (Phase 3 ring OR Phase 2 DNA image frame) — wraps the
-      // avatar when this seller has one active. Box-shadow rings sit outside the
-      // round avatar; a DNA frame overlays an SVG sized to ring the 72px avatar.
-      const _frameWrap = _frameDef
-        ? _pbCosmeticAvatarWrap(_frameDef, avatarHtml, 72)
-        : avatarHtml;
-
-      // Banner — vendor+ only.
-      const bannerHtml = (isVS && profile.banner_url)
-        ? `<div style="margin:-22px -20px 14px;height:90px;background:url('${_escHtml(profile.banner_url)}') center/cover"></div>`
-        : '';
-
-      // Social links — render only what's filled in. Sources from both
-      // the new social_links JSONB (preferred) and the legacy
-      // shop_instagram / shop_website / shop_tagline columns.
       const socialLinksHtml = (() => {
         if (!isVS) return '';
         const links = {};
@@ -28967,24 +29030,24 @@ function _loadAdmin(){
             : `<button onclick="if(confirm('Block ${_escJsAttr(name)}?')) blockUser('${sellerId}').then(()=>document.getElementById('sellerProfileSheet').remove())" style="flex:1;padding:9px;border:1px solid var(--red);background:transparent;color:var(--red);font-family:'Space Mono',monospace;font-size:.75rem;cursor:pointer;letter-spacing:.04em">BLOCK</button>`)
         : '';
 
-      overlay.querySelector('.modal').innerHTML = ''
-        + bannerHtml
-        + '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">'
-        +   '<div style="display:flex;gap:14px;align-items:center;min-width:0;flex:1">'
-        +     _frameWrap
-        +     '<div style="min-width:0;flex:1">'
-        +       '<div style="font-family:\'Orbitron\',monospace;font-weight:800;font-size:1rem;color:var(--text);overflow:hidden;text-overflow:ellipsis">' + _escHtml(name) + '</div>'
-        +       '<div style="margin-top:4px"><span style="background:' + tierBadgeBg + ';color:var(--text-on-accent);font-size:.55rem;font-weight:800;letter-spacing:.1em;padding:2px 8px;border-radius:var(--r-pill,999px);text-transform:uppercase">' + tierLabel + '</span>'
-        +         (_frameDef ? '<span style="margin-left:6px;background:transparent;border:1px solid var(--copper);color:var(--copper);font-size:.55rem;font-weight:800;letter-spacing:.1em;padding:2px 8px;border-radius:var(--r-pill,999px);text-transform:uppercase">' + _escHtml(_frameDef.title) + '</span>' : '')
-        +         (paused ? '<span style="margin-left:6px;background:var(--copper);color:var(--text-on-accent);font-size:.55rem;font-weight:800;letter-spacing:.1em;padding:2px 8px;border-radius:var(--r-pill,999px)">PAUSED</span>' : '')
-        +       '</div>'
-        +     '</div>'
-        +   '</div>'
-        +   '<button onclick="document.getElementById(\'sellerProfileSheet\').remove()" style="background:none;border:none;font-size:1.4rem;cursor:pointer;line-height:1;padding:0 4px;color:var(--muted)">×</button>'
-        + '</div>'
-        + '<div style="display:flex;gap:14px;font-size:.72rem;color:var(--muted);margin-bottom:14px;padding-top:10px;border-top:1px solid var(--border);flex-wrap:wrap">'
-        +   '<div><span style="color:var(--text);font-weight:700">' + activeListings + '</span> active listing' + (activeListings === 1 ? '' : 's') + '</div>'
-        +   (rating > 0 ? '<div><span style="color:var(--gold)">★</span> <span style="color:var(--text);font-weight:700">' + rating.toFixed(1) + '</span></div>' : '')
+      overlay.querySelector('.modal').innerHTML = `
+        <div class="seller-scene">
+          ${banner ? `<img class="seller-banner" alt="" src="${_escHtml(banner)}" onerror="this.remove()">` : ''}
+          <button type="button" class="seller-close" aria-label="Close seller profile">×</button>
+          <div class="seller-portrait">${portrait}</div>
+          <div class="seller-title">
+            <small>${isSelf ? 'Your profile' : 'Seller profile'}</small>
+            <h2>${_escHtml(name)}</h2>
+            ${profile.username && profile.username !== name ? '<div>@'+_escHtml(profile.username)+'</div>' : ''}
+            <div class="seller-tags"><span style="background:${tierBadgeBg}">${_escHtml(tierLabel)}</span>
+              ${_frameDef ? '<b>'+_escHtml(_frameDef.title)+'</b>' : ''}
+              ${paused ? '<b>Paused</b>' : ''}
+            </div>
+          </div>
+        </div>
+        <div class="seller-stats">
+          <div><strong>${activeListings ?? '—'}</strong> active listing${activeListings === 1 ? '' : 's'}</div>
+          ${rating ? '<div>'+sellerScoreBadge(rating)+' / 5 seller rating</div>' : profile.seller_rating != null && Number(profile.seller_rating) === 0 ? '<div>No ratings yet</div>' : ''}`
         +   '<div id="profileContribStat_' + sellerId + '" style="display:none"></div>'
         +   '<div id="profileCallItStat_' + sellerId + '" style="display:none"></div>'
         + '</div>'
@@ -28992,11 +29055,15 @@ function _loadAdmin(){
             ? '<div style="font-size:.78rem;color:var(--text);line-height:1.5;margin-bottom:10px;padding:10px 12px;background:var(--surface2);border-radius:var(--r-sm,6px)">' + _escHtml(effectiveBio) + '</div>'
             : '')
         + socialLinksHtml
+        + (stock.length ? '<div class="seller-stock">' + stock.map(l =>
+            `<button type="button" data-item="${_escHtml(String(l.id))}">
+              <img src="${_escHtml(_pickThumbVariant(l.photos[0],200))}" data-fallback="${_escHtml(l.photos[0])}" onerror="_thumbFail(this)" alt="">
+              <span>${_escHtml(l.name)}</span>
+              <strong>${Number(l.list_price || l.value) > 0 ? '$'+Number(l.list_price || l.value).toLocaleString() : 'Offer'}</strong>
+            </button>`).join('') + '</div>' : '')
+        + (!blocked && !paused && activeListings !== 0 ? '<button type="button" class="seller-open">View listings →</button>' : '')
         + '<div data-case-slot></div>'
-        + '<div style="display:flex;gap:8px;margin-top:18px">'
-        +   (activeListings > 0
-              ? '<button onclick="document.getElementById(\'sellerProfileSheet\').remove();showPage(\'browse\');setTimeout(function(){var s=document.getElementById(\'browseSearchInput\');if(s){s.value=\'' + _escJsAttr(name) + '\';applyBrowseFilters();}},120)" style="flex:1;padding:9px;border:1px solid var(--accent);background:var(--accent);color:var(--text-on-accent);font-family:\'Space Mono\',monospace;font-size:.75rem;font-weight:700;cursor:pointer;letter-spacing:.04em">VIEW LISTINGS</button>'
-              : '')
+        + '<div class="seller-actions">'
         +   messageBtn
         +   followBtn
         +   blockBtn
@@ -29006,6 +29073,35 @@ function _loadAdmin(){
             : '');
 
       // Only offer a showcase if this viewer can see it. Recheck on open.
+      const close = overlay.querySelector('.seller-close');
+      close.onclick = () => overlay.remove();
+      if (overlay.isConnected) close.focus({preventScroll:true});
+      overlay.querySelector('.seller-open')?.addEventListener('click', () => {
+        overlay.remove();
+        clearBrowseFilters({id:sellerId,name});
+        showPage('browse');
+        window.scrollTo(0,0);
+      });
+      overlay.querySelectorAll('[data-item]').forEach(button => {
+        button.onclick = () => { overlay.remove(); viewDetail(button.dataset.item); };
+      });
+      const face = overlay.querySelector('.seller-face');
+      // Shop branding takes precedence when available. Personal accounts
+      // prefer the saved character, falling back to a photo or initial.
+      function paintPortrait() {
+        if (!profile.avatar_state || !window._ensureAvatar) return;
+        window._ensureAvatar().then(() => window.AvatarCreator.portrait(profile.avatar_state)).then(src => {
+          if (!src || !face.isConnected) return;
+          const img = new Image();
+          img.alt = '';
+          img.className = 'seller-sprite';
+          img.onload = () => { if (face.isConnected) face.replaceChildren(img); };
+          img.src = src;
+        }).catch(() => {}); // Keep the photo or initial if sprites are unavailable.
+      }
+      const logo = isVS && face.querySelector('img');
+      if (logo && !(logo.complete && !logo.naturalWidth)) logo.addEventListener('error', paintPortrait, {once:true});
+      else paintPortrait();
       const caseSlot = overlay.querySelector('[data-case-slot]');
       if (caseSlot && !blocked) {
         const viewer = currentUser?.id;
@@ -29631,6 +29727,9 @@ function _loadAdmin(){
         // comps + history resolve by this id (same path as binder/store
         // card detail) instead of a name-max guess, so the two surfaces
         // can never show different PC/TCG links for the same card.
+        created_at: l.created_at,
+        updated_at: l.updated_at,
+        quantity: l.quantity ?? 1,
         apiCardId: l.api_card_id || null,
         variant: l.variant || 'normal',
         value: l.value,

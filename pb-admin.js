@@ -12,43 +12,102 @@ function _pbInjectAdminMarkup(){
   if (!el || el.getAttribute('data-admin-injected')) return;
   el.setAttribute('data-admin-injected','1');
   el.innerHTML = `    <div class="admin-header">
-      <h2>Admin</h2>
+      <div><small>PATHBINDER / ADMIN</small><h2 id="adminSectionTitle">Overview</h2></div>
       <div style="display:flex;gap:8px;align-items:center">
         <button class="btn-outline" id="refreshPricesBtn" onclick="triggerPriceRefresh()" style="font-size:.8rem;padding:6px 12px">Refresh Prices</button>
       </div>
     </div>
     <div id="priceRefreshStatus" style="display:none;font-size:.82rem;padding:10px 14px;border:1px solid var(--border);background:var(--surface2);margin-bottom:16px"></div>
 <style>
-    #adminPage .admin-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:14px 0 20px;border-bottom:1px solid var(--border);padding-bottom:10px}
-    #adminPage .admin-tab{font-family:'Space Mono',monospace;font-size:.7rem;letter-spacing:.06em;padding:7px 14px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;border-radius:6px;transition:all .15s;white-space:nowrap}
-    #adminPage .admin-tab:hover{border-color:var(--accent);color:var(--accent)}
-    #adminPage .admin-tab.active{border-color:var(--accent);background:var(--accent);color:var(--text-on-accent,#031);font-weight:700}
+    #adminPage .admin-header{background:linear-gradient(90deg,#041319ec,#04131960),url(/pb-night.webp) center 64%/cover;border:1px solid var(--border);border-radius:15px;padding:20px;margin-bottom:14px;gap:10px;flex-wrap:wrap;color:white}
+    #adminPage .admin-header small{font:700 11px monospace;letter-spacing:.14em;color:#62e4cf}
+    #adminPage .admin-header h2{margin:6px 0 0;font-size:clamp(18px,3vw,26px);color:white}
+    #adminPage #refreshPricesBtn{border-radius:8px;min-height:42px;color:white;background:#06121ddb;border-color:#6b9e9a}
+    #adminPage .admin-layout{display:grid;grid-template-columns:195px minmax(0,1fr);gap:22px;align-items:start}
+    #adminPage .admin-tabs{display:grid;gap:5px;padding:7px;background:var(--surface);border:1px solid var(--border);border-radius:14px}
+    #adminPage .admin-tab{display:flex;align-items:center;gap:10px;text-align:left;font:700 13px 'Space Mono',monospace;min-height:46px;padding:8px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer}
+    #adminPage .admin-tab svg{width:19px;height:19px;flex:none}
+    #adminPage :is(.admin-tab,button.admin-ov-tile):is(:hover,:focus-visible){color:var(--accent);border-color:var(--accent)}
+    #adminPage .admin-tab.active{background:var(--accent);color:var(--text-on-accent,#031)}
+    #adminPage .admin-panel{min-width:0;overflow-wrap:anywhere}
+    #adminPage .admin-panel.active>div:first-child{margin-top:0}
+    #adminPage button.admin-ov-tile{cursor:pointer;text-align:left;position:relative;color:var(--text);font:inherit}
+    #adminPage button.admin-ov-tile::after{content:'↗';position:absolute;right:10px;top:9px;color:var(--accent)}
+    #adminPage #ovModeration .admin-ov-val{color:var(--accent)}
+    #adminPage .admin-panel>div{scroll-margin-top:96px}
+    #adminPage .admin-panel>div:focus{outline:2px solid var(--accent);outline-offset:-2px}
+    @media(max-width:850px){
+      #adminPage .admin-layout{display:block}
+      #adminPage .admin-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px}
+      #adminPage .admin-tab{justify-content:center;flex-direction:column;text-align:center;font-size:12px;gap:5px;padding:7px 2px}
+      #adminPage .admin-header{padding:13px}
+      #adminPage #refreshPricesBtn{font-size:11px!important;padding:6px!important}
+      #adminPage .admin-panel .admin-ov-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+      #adminPage .admin-panel .admin-ov-tile{padding:11px;min-width:0}
+      #adminPage .admin-panel .admin-ov-val{font-size:17px}
+      #adminPage .admin-panel .admin-ov-tile:last-child:nth-child(odd){grid-column:1/-1}
+    }
     #adminPage .admin-panel{display:none}
     #adminPage .admin-panel.active{display:block}
     #adminPage .admin-ov-h{font-family:'Orbitron',monospace;font-size:.7rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--copper);margin:18px 0 10px}
     #adminPage .admin-ov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px;margin-bottom:8px}
     #adminPage .admin-ov-tile{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px 15px}
     #adminPage .admin-ov-val{font-family:'Orbitron',monospace;font-size:1.35rem;font-weight:800;color:var(--text);line-height:1.1}
-    #adminPage .admin-ov-lbl{font-size:.6rem;letter-spacing:.08em;color:var(--muted);margin-top:6px;text-transform:uppercase}
-    #adminPage .admin-ov-sub{font-size:.56rem;color:var(--muted);margin-top:3px;font-style:italic}
+    #adminPage .admin-ov-lbl{font-size:.7rem;letter-spacing:.04em;color:var(--muted);margin-top:6px;text-transform:uppercase}
+    #adminPage .admin-ov-sub{font-size:.71rem;color:var(--muted);margin-top:3px;font-style:italic}
+    #adminPage .pb-period,#adminPage .pb-range{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+    #adminPage .pb-period select{color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px;font:inherit;letter-spacing:0}
+    #pbInsights{font-size:12px;line-height:1.6;color:var(--muted);padding-bottom:14px}
+    #pbInsights summary{cursor:pointer;padding:7px 0}
+    #pbInsights .pb-brief{display:flex;align-items:center;gap:14px;background:linear-gradient(100deg,rgba(23,193,165,.11),transparent);border:1px solid var(--border);border-radius:12px;margin:8px 0 12px;padding:9px 14px;color:var(--text)}
+    #pbInsights .pb-brief b,#pbInsights .pb-scan-grid b{color:var(--accent)}
+    #pbInsights img{width:56px;height:64px;object-fit:contain;image-rendering:pixelated}
+    #pbInsights .pb-spark{display:flex;gap:clamp(1px,.3vw,4px);height:66px;margin-top:14px}
+    #pbInsights .pb-spark button{display:flex;align-items:flex-end;flex:1;min-width:0;padding:0;border:0;background:none;cursor:pointer}
+    #pbInsights .pb-spark i{width:100%;max-width:60px;margin:auto auto 0;background:var(--accent);border-radius:3px 3px 0 0}
+    #pbInsights .pb-spark .picked i{background:var(--copper)}
+    #pbInsights .pb-range{font-size:11px;border-top:1px solid var(--border);padding-top:5px}
+    #pbInsights output{color:var(--text)}
+    #pbInsights .pb-scan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}
+    #pbInsights .pb-scan-grid .admin-ov-val{margin:8px 0;color:var(--accent)}
+    #pbMarketHealth{color:var(--muted);font-size:12px;line-height:1.6}
+    #pbMarketHealth summary{padding:8px 0;cursor:pointer}
+    #pbMarketHealth .pb-demand>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px 4px;border-bottom:1px solid var(--border)}
+    #pbMarketHealth .pb-demand b{color:var(--accent)}
+    #pbMarketHealth .admin-ov-val{font-size:clamp(15px,1.5vw,20px)}
+    #adminPage #ovRevenue{grid-template-columns:1fr}
     </style>
-<div class="admin-tabs">
-      <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')">Overview</button>
-      <button class="admin-tab"        data-tab="adminModeration" onclick="switchAdminTab('adminModeration')">Moderation</button>
-      <button class="admin-tab"        data-tab="adminBeta"       onclick="switchAdminTab('adminBeta')">Beta &amp; Vendors</button>
-      <button class="admin-tab"        data-tab="adminCardData"   onclick="switchAdminTab('adminCardData')">Card Data</button>
-      <button class="admin-tab"        data-tab="adminGiveaways"  onclick="switchAdminTab('adminGiveaways')">Giveaways</button>
-      <button class="admin-tab"        data-tab="adminSystem"     onclick="switchAdminTab('adminSystem')">System</button>
+<div class="admin-layout"><div role="navigation" class="admin-tabs" aria-label="Admin sections">
+      <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h6v7H4z M14 4h6v4h-6z M4 15h6v5H4z M14 12h6v8h-6z"/></svg>Overview</button>
+      <button class="admin-tab"        data-tab="adminModeration" onclick="switchAdminTab('adminModeration')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2l8 4v6q0 6-8 10-8-4-8-10V6z M8 12l3 3 5-6"/></svg>Moderation</button>
+      <button class="admin-tab"        data-tab="adminBeta"       onclick="switchAdminTab('adminBeta')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20v-3q6-6 12 0v3 M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M16 8h6 M19 5v6"/></svg>Beta &amp; Vendors</button>
+      <button class="admin-tab"        data-tab="adminCardData"   onclick="switchAdminTab('adminCardData')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h12v18H6z M9 7h6v6H9z M9 17h4"/></svg>Card Data</button>
+      <button class="admin-tab"        data-tab="adminGiveaways"  onclick="switchAdminTab('adminGiveaways')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8Q2 7 7 3Q10 1 12 8Q14 1 17 3Q22 7 12 8"/></svg>Giveaways</button>
+      <button class="admin-tab"        data-tab="adminSystem"     onclick="switchAdminTab('adminSystem')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z"/></svg>System</button>
     </div>
 <div class="admin-panel active" id="adminOverview">
-      <div class="admin-ov-h">Platform Revenue (est.)</div>
+      <div class="admin-ov-h">Moderation Queues</div>
+      <div class="admin-ov-grid" id="ovModeration"></div>
+      <label class="pb-period admin-ov-h">Growth &amp; scanner
+        <select id="pbPeriod" onchange="loadAdminInsights()">
+          <option value="1">Today</option><option selected value="7">7 days</option>
+          <option value="30">30 days</option><option value="90">90 days</option>
+        </select>
+      </label>
+      <div id="pbInsights" aria-live="polite"></div>
+      <label class="pb-period admin-ov-h">Marketplace
+        <select id="pbMarketPeriod" onchange="loadMarketHealth()">
+          <option value="1">Today</option><option selected value="7">7 days</option>
+          <option value="30">30 days</option><option value="90">90 days</option>
+        </select>
+      </label>
+      <div id="pbMarketHealth" aria-live="polite"></div>
+      <div class="admin-ov-h">Subscription estimate · current plans</div>
       <div class="admin-ov-grid" id="ovRevenue"><div class="admin-ov-tile"><div class="admin-ov-val">…</div><div class="admin-ov-lbl">Loading</div></div></div>
       <div class="admin-ov-h">Users &amp; Subscriptions</div>
       <div class="admin-ov-grid" id="ovUsers"></div>
       <div class="admin-ov-h">Content</div>
       <div class="admin-ov-grid" id="ovContent"></div>
-      <div class="admin-ov-h">Moderation Queues</div>
-      <div class="admin-ov-grid" id="ovModeration"></div>
     </div>
 <div class="admin-panel" id="adminModeration">
     <!-- DISPUTES PANEL — admin reviews orders escalated to 'disputed'
@@ -518,7 +577,7 @@ function _pbInjectAdminMarkup(){
         style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:6px 14px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">Refresh</button>
     </div>
     <div id="adminGiveawaysList"><div style="color:var(--muted);font-size:.8rem">Loading…</div></div>
-    </div>`;
+    </div></div>`;
 }
 
     async function loadVendorApplications() {
@@ -1034,6 +1093,7 @@ function _pbInjectAdminMarkup(){
       try {
         const q = new URLSearchParams(location.search);
         if (q.get('admin') !== 'disputes') return;
+        switchAdminTab('adminModeration');
         const orderId = q.get('order');
         // Clean the query off the URL.
         q.delete('admin'); q.delete('order');
@@ -1736,7 +1796,13 @@ function switchAdminTab(tab){
   try{
     var root = document.getElementById('adminPage');
     if (!root) return;
-    root.querySelectorAll('.admin-tab').forEach(function(t){ t.classList.toggle('active', t.getAttribute('data-tab') === tab); });
+    var active = Array.from(root.querySelectorAll('.admin-tab')).find(t => t.dataset.tab === tab);
+    if (!active) return;
+    root.querySelector('#adminSectionTitle').textContent = active.textContent.trim();
+    root.querySelectorAll('.admin-tab').forEach(function(t){
+      t.classList.toggle('active', t === active);
+      t.setAttribute('aria-pressed', String(t === active));
+    });
     root.querySelectorAll('.admin-panel').forEach(function(p){ p.classList.toggle('active', p.id === tab); });
     if (tab === 'adminOverview' && typeof renderAdminOverview === 'function') renderAdminOverview();
     if (tab === 'adminModeration' && typeof loadContentReports === 'function') loadContentReports();
@@ -2624,7 +2690,20 @@ async function adminEmailWinners(id){
   } catch(e){ showToast('Email send failed: ' + (e.message || e)); }
 }
 
-function _ovTile(val, lbl, sub){
+function openAdminQueue(id){
+  const target = document.getElementById(id);
+  const panel = target?.closest('.admin-panel');
+  if (!panel) return;
+  switchAdminTab(panel.id);
+  let section = target;
+  while (section.parentElement !== panel) section = section.parentElement;
+  section.tabIndex = -1;
+  section.focus({preventScroll:true});
+  section.scrollIntoView({block:'start'});
+}
+
+function _ovTile(val, lbl, sub, target){
+  if (target) return '<button type="button" class="admin-ov-tile" data-queue="'+target+'" onclick="openAdminQueue(this.dataset.queue)"><span class="admin-ov-val" style="display:block">'+val+'</span><span class="admin-ov-lbl" style="display:block">'+lbl+'</span></button>';
   return '<div class="admin-ov-tile"><div class="admin-ov-val">' + val + '</div>' +
          '<div class="admin-ov-lbl">' + lbl + '</div>' +
          (sub ? '<div class="admin-ov-sub">' + sub + '</div>' : '') + '</div>';
@@ -2711,7 +2790,131 @@ async function adminClearPcLink(catalogId){
 // a failed/blocked query renders an em-dash rather than throwing. Money
 // fields (orders.platform_fee / orders.amount / shop_sales.total_price)
 // are treated as dollar-denominated, matching the Payments page.
+// Insights show observed outcomes only. Replacements are actions, not adjudicated errors.
+let pbInsightTicket = 0;
+async function loadAdminInsights() {
+  const host=document.getElementById('pbInsights');
+  const days=document.getElementById('pbPeriod');
+  if (!host || !days) return;
+  const ticket=++pbInsightTicket;
+  host.textContent='Loading activity…';
+  try {
+    const {data,error}=await sb.rpc('pb_admin_insights',{p_days:Number(days.value)});
+    if (ticket!==pbInsightTicket) return;
+    if (error || !data) throw error;
+    paintAdminInsights(host,data);
+  } catch (_) {
+    if (ticket===pbInsightTicket) host.innerHTML='<button class="btn-outline" onclick="loadAdminInsights()">Retry</button> Activity unavailable. The rest of Admin is still available.';
+  }
+}
+
+function paintAdminInsights(host,data) {
+  const fmt=n=>Number(n).toLocaleString('en-US');
+  const pct=(n,total)=>total ? Math.round(n*100/total)+'%' : '—';
+  const duration=n=>n==null?'—':n<1000?fmt(n)+' ms':(n/1000).toFixed(1)+' s';
+  const dayLabel=s=>new Date(s+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+  const rows=data.daily, today=rows.at(-1);
+  const peak=Math.max(1,...rows.map(r=>r.signups));
+  const stat=(value,name,sub)=>'<div class="admin-ov-tile"><div class="admin-ov-val">'+value+'</div><div class="admin-ov-lbl">'+name+'</div><div class="admin-ov-sub">'+sub+'</div></div>';
+  const modes={single:'Single',batch:'Batch',spread:'3×3 page'};
+  const sum=k=>data.scans.reduce((n,r)=>n+Number(r[k]),0);
+  const visits=data.since ? fmt(data.active) : '—';
+  const current=data.since ? fmt(data.dau)+' active today · '+fmt(data.mau)+' in 30 days' : 'Waiting for signed-in visits';
+  const previous=fmt(data.previous)+' in prior '+rows.length+(rows.length===1?' day':' days');
+  const retention=data.retention.map(r=>stat(pct(r.returned,r.eligible),'Day '+Number(r.n)+' return',
+    r.eligible ? fmt(r.returned)+' of '+fmt(r.eligible)+' eligible' : 'Awaiting a mature cohort')).join('');
+  const chart=rows.length>1 ? `<div class="pb-spark" role="group" aria-label="Registrations by UTC day">
+    ${rows.map((r,i)=>`<button type="button" aria-label="${dayLabel(r.d)}, ${fmt(r.signups)} registrations" data-day="${i}"><i style="height:${Math.max(2,100*r.signups/peak)}%;opacity:${r.signups?1:0.2}"></i></button>`).join('')}
+    </div><div class="pb-range"><span>${dayLabel(rows[0].d)}</span><output></output><span>${dayLabel(today.d)}</span></div>` : '';
+  const scanCards=data.scans.filter(r=>r.runs).map(r=>`<div class="admin-ov-tile">
+    <b>${modes[r.mode]}</b> · ${fmt(r.runs)} runs
+    <div class="admin-ov-val">${pct(r.suggested,r.slots)}</div>
+    ${fmt(r.suggested)} of ${fmt(r.slots)} suggested<br>
+    Avg ${duration(r.mean_ms)} · P95 ${duration(r.p95_ms)}<br>
+    ${fmt(r.replacements)} replacements
+  </div>`).join('');
+  host.innerHTML=`<div class="pb-brief"><img alt="" src="/sprites/duffalo-inspect.webp">
+    <div><b>Duffalo’s daily briefing · ${dayLabel(today.d)} UTC</b>
+    <div>${fmt(today.signups)} new today · ${data.since?fmt(data.dau)+' active today':'Activity pending'}</div></div></div>
+    <div class="admin-ov-grid">
+    ${stat(fmt(data.signups),'New accounts',previous)}
+    ${stat(pct(data.owners,data.signups),'Own a card',fmt(data.owners)+' of '+fmt(data.signups)+' new accounts')}
+    ${stat(visits,'Active accounts',current)}
+    ${retention}</div>
+    ${chart}
+    <details><summary>How these numbers work</summary>
+    UTC days include today so far. The comparison uses full prior days. Ownership excludes ghosts and reflects current holdings.
+    Activity counts signed-in visits ${data.since?'since '+dayLabel(data.since):'once tracking begins'}. Earlier days are missing.
+    Return rates measure visits exactly 7 or 30 days after signup, for return dates in the last ${rows.length} completed days and signups since tracking began.</details>
+    <div class="admin-ov-h">Scanner performance</div>
+    ${scanCards ? '<div class="pb-scan-grid">'+scanCards+'</div><p>Top suggestions · '+fmt(sum('ocr'))+' OCR · '+fmt(sum('visual'))+' visual · '+fmt(sum('suggested')-sum('ocr')-sum('visual'))+' exact or other</p>' : '<p>No completed runs recorded for this period.</p>'}
+    <details><summary>What counts as a suggestion?</summary>
+    A suggested card may still be wrong. Replacements count changes to an existing pick. P95 is the time by which 95% of runs finished.
+    Times cover recognition through results, per run including whole pages. Single scans exclude POS, slab handoffs and early exits.</details>`;
+  const out=host.querySelector('output');
+  function highlight(button) {
+    const row=rows[button.dataset.day];
+    out.textContent=dayLabel(row.d)+' · '+fmt(row.signups)+' new'+(row.active==null?'':' · '+fmt(row.active)+' active');
+    host.querySelector('.pb-spark .picked')?.classList.remove('picked');
+    button.classList.add('picked');
+  }
+  if (out) {
+    const buttons=host.querySelectorAll('.pb-spark button');
+    buttons.forEach(b=>{b.onclick=b.onfocus=b.onmouseenter=()=>highlight(b);});
+    highlight(buttons[buttons.length-1]);
+  }
+}
+
+let pbMarketTicket=0;
+async function loadMarketHealth(){
+  const ticket=++pbMarketTicket;
+  const host=document.getElementById('pbMarketHealth');
+  if(!host) return;
+  const days=Number(document.getElementById('pbMarketPeriod').value);
+  host.textContent='Loading marketplace…';
+  try {
+    const {data,error}=await sb.rpc('pb_admin_market_health',{p_days:days});
+    if(ticket!==pbMarketTicket) return;
+    if(error || !data) throw error;
+    paintMarketHealth(host,data);
+  } catch (_) {
+    if(ticket===pbMarketTicket) host.innerHTML='Marketplace figures unavailable. <button class="btn-outline" onclick="loadMarketHealth()">Retry</button>';
+  }
+}
+
+function paintMarketHealth(host,m){
+  const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  const cash=v=>v==null?'—':usd.format(v);
+  const count=v=>Number(v).toLocaleString('en-US');
+  const tile=(value,label,sub)=>_ovTile(value,label,sub);
+  const demand=m.searches;
+  host.innerHTML='<div class="admin-ov-grid">'+
+    tile(cash(m.volume),'Checkout volume',count(m.orders)+' paid orders')+
+    tile(cash(m.fees),'Platform fees','Before processing costs')+
+    tile(cash(m.average),'Average order',count(m.sellers)+' distinct sellers')+
+    tile(m.median_hours==null?'—':count(m.median_hours)+' h','Median time to sale',count(m.timed)+' linked orders')+
+    tile(cash(m.shop),'In-store sales','Separate from online orders')+
+    '</div><details><summary>How sales are counted</summary>UTC calendar days through now. Includes orders created in this period currently paid, shipped, delivered or completed. Checkout totals may include shipping or tax. A dash means unavailable. In-store sales use the sale date.</details>'+
+    '<div class="admin-ov-h">Fulfillment · all open orders</div><div class="admin-ov-grid">'+
+    tile(count(m.waiting),'Awaiting shipment',count(m.aged)+' orders aged 48h or more')+
+    tile(count(m.returns),'Returns requested','Awaiting resolution')+
+    _ovTile(count(m.disputes),'Open disputes','','adminDisputesPanel')+
+    '</div><div class="admin-ov-h">Searches with no results</div>'+
+    (demand?.total ? '<p>'+count(demand.empty)+' of '+count(demand.total)+' recorded searches returned no results.</p>' : '<p>No eligible search data for this period.</p>')+
+    '<div class="pb-demand"></div><details><summary>About search demand</summary>Only signed-in searches with recorded counts are included. Terms need at least three distinct accounts with no results. Filters can affect matches. Check current listings before restocking.</details>';
+  const list=host.querySelector('.pb-demand');
+  for(const row of demand?.terms || []){
+    const line=document.createElement('div');
+    const label=document.createElement('b');
+    label.textContent=row.term;
+    line.append(label,document.createTextNode(count(row.collectors)+' collectors'));
+    list.append(line);
+  }
+}
+
 async function renderAdminOverview(){
+  loadAdminInsights();
+  loadMarketHealth();
   function $(id){ return document.getElementById(id); }
   function money(n){ return '$' + (Number(n)||0).toLocaleString(undefined, {maximumFractionDigits:0}); }
   function show(v){ return (v===null||v===undefined) ? '—' : v; }
@@ -2734,33 +2937,20 @@ async function renderAdminOverview(){
   // them from the paying counts before computing MRR. public_beta_testers
   // exposes active grants; we look up those users' current tiers.
   var betaPerTier = { enthusiast:0, vendor:0, shop:0 };  // founding→vendor, founding_shop→shop count here by subscription_tier
-  var betaTotal = 0;
+  var betaTotal = null;
   try{
     var bt = await sb.from('public_beta_testers').select('user_id');
+    if (bt.error) throw bt.error;
     var betaIds = (bt.data||[]).map(function(r){ return r.user_id; }).filter(Boolean);
     betaTotal = betaIds.length;
     if (betaIds.length){
       var bp = await sb.from('profiles').select('subscription_tier').in('id', betaIds);
+      if (bp.error) throw bp.error;
       (bp.data||[]).forEach(function(p){ if (betaPerTier[p.subscription_tier] != null) betaPerTier[p.subscription_tier]++; });
     }
-  }catch(e){}
+  }catch(e){ betaTotal=null; }
   function _paying(t){ return Math.max(0, (tc[t]||0) - (betaPerTier[t]||0)); }
-  var mrr = _paying('enthusiast')*PRICE.enthusiast + _paying('vendor')*PRICE.vendor + _paying('shop')*PRICE.shop;
-
-  // Marketplace revenue (net of Stripe 2.9% + $0.30/txn). GMV is informational.
-  var fees=0, gmv=0, ord=0;
-  try{
-    var o = await sb.from('orders').select('platform_fee,amount,status');
-    if (!o.error){
-      var paid = (o.data||[]).filter(function(x){ return ['paid','shipped','completed','delivered'].indexOf(x.status) >= 0; });
-      ord  = paid.length;
-      fees = paid.reduce(function(s,x){ return s + (Number(x.platform_fee)||0); }, 0);
-      gmv  = paid.reduce(function(s,x){ return s + (Number(x.amount)||0); }, 0);
-    }
-  } catch(e){}
-  var netFees = fees - gmv*0.029 - ord*0.30;
-  var shopVol = 0;
-  try{ var ss = await sb.from('shop_sales').select('total_price'); if (!ss.error) shopVol = (ss.data||[]).reduce(function(s,x){ return s + (Number(x.total_price)||0); }, 0); } catch(e){}
+  var mrr = betaTotal==null || tiers.some(t=>tc[t]==null) ? null : _paying('enthusiast')*PRICE.enthusiast + _paying('vendor')*PRICE.vendor + _paying('shop')*PRICE.shop;
 
   // Content
   var coll = await cnt('collection_items');
@@ -2775,11 +2965,7 @@ async function renderAdminOverview(){
   var creports = await cnt('content_reports', function(q){ return q.eq('status','open'); });
 
   if ($('ovRevenue')) $('ovRevenue').innerHTML =
-      _ovTile(money(mrr), 'Subscription MRR', 'paying subs, excl. beta comps')
-    + _ovTile(money(netFees), 'Marketplace fees (net)', 'collected − 2.9% Stripe')
-    + _ovTile(money(mrr + (netFees>0?netFees:0)), 'Est. monthly revenue', 'MRR + net fees')
-    + _ovTile(money(gmv), 'Marketplace GMV', 'potential — not counted')
-    + _ovTile(money(shopVol), 'Shop sales volume', 'potential — not counted');
+      _ovTile(mrr==null?'—':money(mrr), 'Estimated monthly subscriptions', 'Current tier prices, excluding known beta grants. Actual billing may differ.');
 
   if ($('ovUsers')) $('ovUsers').innerHTML =
       _ovTile(show(totalUsers), 'Total users', show(new30) + ' new / 30d')
@@ -2795,9 +2981,9 @@ async function renderAdminOverview(){
     + _ovTile(show(active), 'Active listings', 'on marketplace');
 
   if ($('ovModeration')) $('ovModeration').innerHTML =
-      _ovTile(show(disp), 'Open disputes', '')
-    + _ovTile(show(susp), 'Suspended listings', '')
-    + _ovTile(show(contrib), 'Pending photo contribs', '')
-    + _ovTile(show(reports), 'Open card reports', '')
-    + _ovTile(show(creports), 'Open content reports', 'abuse / UGC flags');
+      _ovTile(show(disp), 'Open disputes', '', 'adminDisputesPanel')
+    + _ovTile(show(susp), 'Suspended listings', '', 'adminSuspendedList')
+    + _ovTile(show(contrib), 'Pending photos', '', 'adminContributionQueue')
+    + _ovTile(show(reports), 'Open card reports', '', 'adminCardReportsList')
+    + _ovTile(show(creports), 'Open content reports', '', 'adminContentReportsPanel');
 }

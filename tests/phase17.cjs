@@ -27,6 +27,7 @@ Object.assign(w,{currentUser:{id:'me'},tierAtLeast:()=>true,listings:[],
 w.HTMLElement.prototype.scrollIntoView=function(){};
 w.eval(part('function _escHtml(str)','function _escAttr(str)')+
   part('function salesDateLabel','let salesRequest')+
+  part('function openRatingFromPurchase','function openRateSellerModal')+
   part('function renderHistory()','// ─── Marketplace actions')+
   part('function renderPurchases()','async function renderSalesLog')+
   part('function pbReceiptTitle','function renderWatchlist')+
@@ -48,6 +49,15 @@ for(const b of host.querySelectorAll('.pb-order-link')){
 w.tierAtLeast=()=>false;
 w.renderPurchases();
 assert.equal(host.querySelectorAll('table').length,1);
+assert.equal(host.querySelector('.rate-later'),null);
+Object.assign(w.orders[0],{status:'completed',seller_id:'shop'});
+w.renderPurchases();
+assert.equal(host.querySelector('.rate-later').dataset.order,'abcd1234');
+w.openRateSellerModal=(id,seller)=>assert.deepEqual([id,seller],['abcd1234','shop']);
+w.openRatingFromPurchase('abcd1234');
+w.orders[0].rating_submitted=true;
+w.renderPurchases();
+assert.equal(host.querySelector('.rate-later'),null);
 for(const side of ['A','B']){
   const modal=doc.getElementById('ftHoloModal'+side);
   modal.showModal=()=>{modal.open=true};
