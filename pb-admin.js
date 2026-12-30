@@ -33,7 +33,24 @@ function _pbInjectAdminMarkup(){
     #adminPage .admin-panel.active>div:first-child{margin-top:0}
     #adminPage button.admin-ov-tile{cursor:pointer;text-align:left;position:relative;color:var(--text);font:inherit}
     #adminPage button.admin-ov-tile::after{content:'↗';position:absolute;right:10px;top:9px;color:var(--accent)}
-    #adminPage #ovModeration .admin-ov-val{color:var(--accent)}
+    #adminPage .queue-tools{display:flex;gap:7px;flex-wrap:wrap}
+    #adminPage .queue-tools button,#adminPage #reportView{cursor:pointer;background:var(--surface2);color:var(--accent);font:12px monospace;border:1px solid var(--border);border-radius:8px;padding:9px;min-height:42px}
+    #adminPage #queueStatus{font:12px monospace;color:var(--muted);margin:0 0 10px}
+    #adminPage #ovModeration{display:grid;gap:6px;margin-bottom:22px}
+    #adminPage .queue-row{min-width:0;display:grid;grid-template-columns:minmax(44px,auto) 1fr auto 16px;align-items:center;gap:12px;background:var(--surface);color:var(--text);padding:10px 14px;font:600 14px monospace;text-align:left;cursor:pointer;border:1px solid var(--border);border-radius:10px}
+    #adminPage .queue-row strong{color:var(--accent);background:var(--surface2);padding:7px;text-align:center;border-radius:6px;font:700 16px monospace}
+    #adminPage .queue-row small{color:var(--muted);font:12px monospace}
+    #adminPage .queue-row::after{content:'↗';color:var(--accent)}
+    #adminPage .queue-row[data-state=urgent] strong{color:var(--red)}
+    #adminPage .queue-row[data-state=waiting] small,#adminPage .queue-row[data-state=unknown] strong{color:var(--copper)}
+    #adminPage .queue-row[data-state=held] strong{color:var(--muted)}
+    #adminPage .queue-row:is(:hover,:focus-visible),#adminPage .queue-tools button:hover{border-color:var(--accent);background:var(--surface2)}
+    @media(max-width:640px){
+      #adminPage .queue-row{grid-template-columns:minmax(40px,auto) minmax(0,1fr) 16px;gap:4px 10px;padding:10px}
+      #adminPage .queue-row strong{grid-row:1/3}
+      #adminPage .queue-row small{grid-column:2}
+      #adminPage .queue-row::after{grid-column:3;grid-row:1/3}
+    }
     #adminPage .admin-panel>div{scroll-margin-top:96px}
     #adminPage .admin-panel>div:focus{outline:2px solid var(--accent);outline-offset:-2px}
     @media(max-width:850px){
@@ -111,8 +128,14 @@ function _pbInjectAdminMarkup(){
       <button class="admin-tab"        data-tab="adminSystem"     onclick="switchAdminTab('adminSystem')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z"/></svg>System</button>
     </div>
 <div class="admin-panel active" id="adminOverview">
-      <div class="pb-period admin-ov-h">Moderation queues<button class="staff-open" onclick="openAdminQueue('staffDirectory');document.getElementById('adminUserSearch').focus()">Find collector ↗</button></div>
-      <div class="admin-ov-grid" id="ovModeration"></div>
+      <div class="pb-period admin-ov-h">Moderation queues
+        <div class="queue-tools">
+          <button type="button" onclick="loadAdminQueues()">Refresh queues</button>
+          <button type="button" onclick="openAdminQueue('staffDirectory');document.getElementById('adminUserSearch').focus()">Find collector ↗</button>
+        </div>
+      </div>
+      <div id="queueStatus" role="status"></div>
+      <div id="ovModeration"></div>
       <label class="pb-period admin-ov-h">Growth &amp; scanner
         <select id="pbPeriod" onchange="loadAdminInsights()">
           <option value="1">Today</option><option selected value="7">7 days</option>
@@ -158,6 +181,7 @@ function _pbInjectAdminMarkup(){
     <div id="adminContentReportsPanel" style="background:var(--surface);border:1.5px solid var(--copper);border-radius:14px;padding:18px;margin-bottom:24px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
         <div style="font-size:.75rem;color:var(--copper);letter-spacing:.08em">Content Reports <span id="adminContentReportsCount" style="color:var(--muted)"></span></div>
+        <select id="reportView" aria-label="Content report view" onchange="loadContentReports()"><option value="open">Open · oldest first</option><option value="recent">All · newest first</option></select>
         <button type="button" onclick="loadContentReports()" style="background:transparent;border:1px solid var(--border);color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;padding:5px 12px;cursor:pointer">Refresh</button>
       </div>
       <div id="adminContentReportsList"><div style="color:var(--muted);font-size:.8rem">Loading…</div></div>
@@ -809,7 +833,7 @@ function _pbInjectAdminMarkup(){
           .from('orders')
           .select('id, status, amount, created_at, buyer_id, seller_id, listing_id, return_reason, return_reason_detail, return_requested_at, disputed_at, stripe_payment_intent, payment_route')
           .eq('status', 'disputed')
-          .order('disputed_at', { ascending: false })
+          .order('disputed_at', { ascending: new URLSearchParams(location.search).get('admin')!=='disputes', nullsFirst:false })
           .limit(100);
         if (error) throw error;
         _adminDisputeCache = data || [];
@@ -1639,17 +1663,21 @@ function _pbInjectAdminMarkup(){
       else if (active === 'resolved') { activate(resolved); deactivate(open); }
     }
 
+    let cardReportTicket=0;
     async function adminLoadCardReports(filter) {
+      const ticket=++cardReportTicket;
       if (!currentUser?.is_admin) return;
       var list = document.getElementById('adminCardReportsList');
       if (!list) return;
       _adminSetCRTab(filter);
       list.innerHTML = '<div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Loading reports…</div>';
 
-      var query = sb.from('card_reports').select('*').order('created_at', { ascending: false }).limit(60);
+      var query = sb.from('card_reports').select('*').order('created_at', { ascending: filter==='open' }).limit(60);
       if (filter === 'open')     query = query.eq('status', 'open');
       if (filter === 'resolved') query = query.eq('status', 'resolved');
-      var res = await query;
+      let res;
+      try {res=await query;} catch(error){res={error};}
+      if(ticket!==cardReportTicket)return;
       if (res.error) {
         var msg = (res.error.message || '').toLowerCase();
         if (msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1) {
@@ -1677,6 +1705,7 @@ function _pbInjectAdminMarkup(){
         } catch(_) {}
       }
 
+      if(ticket!==cardReportTicket)return;
       list.innerHTML = _adminCardReportsCache.map(function(r) {
         var who   = nameMap[r.user_id] ? '@' + _escHtml(nameMap[r.user_id]) : 'Anonymous';
         var when  = r.created_at ? new Date(r.created_at).toLocaleString() : '';
@@ -1909,18 +1938,27 @@ function _pbInjectAdminMarkup(){
 // Mirrors the account-page tab pattern: one .admin-panel per tab, shown
 // via .active. Re-renders the Overview metrics each time it's opened.
 // ── Content reports (abuse/UGC) admin queue — App Store Guideline 1.2 ────
+let reportTicket=0;
 async function loadContentReports(){
   var box = document.getElementById('adminContentReportsList');
   var cntEl = document.getElementById('adminContentReportsCount');
   if (!box) return;
   var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
   box.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Loading…</div>';
-  var res = await sb.from('content_reports').select('*').order('created_at', { ascending: false }).limit(80);
-  if (res.error) { box.innerHTML = '<div style="color:var(--red);font-size:.8rem">Could not load reports (is migration_content_reports.sql applied?).</div>'; return; }
-  var rows = res.data || [];
-  var open = rows.filter(function(r){ return r.status === 'open'; });
-  if (cntEl) cntEl.textContent = '(' + open.length + ' open)';
-  if (!rows.length) { box.innerHTML = '<div style="color:var(--muted);font-size:.8rem">No reports yet.</div>'; return; }
+  const ticket=++reportTicket;
+  const openOnly=document.getElementById('reportView').value==='open';
+  if(cntEl)cntEl.textContent='';
+  let query=sb.from('content_reports').select('*',{count:'exact'});
+  if(openOnly)query=query.eq('status','open');
+  let res;
+  try {res=await query.order('created_at',{ascending:openOnly}).limit(80);}
+  catch(error){res={error};}
+  if(ticket!==reportTicket)return;
+  if(res.error){box.textContent='Could not load reports. Try Refresh.';return;}
+  var rows=res.data||[];
+  const total=res.count??rows.length;
+  if(cntEl)cntEl.textContent='('+ (total>rows.length?rows.length+' of ':'')+total+(openOnly?' open':' total')+')';
+  if(!rows.length){box.textContent=openOnly?'No open reports.':'No reports yet.';return;}
   box.innerHTML = rows.map(function(r){
     var badge = r.status === 'open' ? 'var(--yellow)' : r.status === 'actioned' ? 'var(--red)' : 'var(--muted)';
     return '<div style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;background:var(--surface2)">'
@@ -1947,7 +1985,7 @@ async function _setContentReportStatus(id, status){
   try {
     var res = await sb.from('content_reports').update({ status: status, reviewed_at: new Date().toISOString() }).eq('id', id);
     if (res.error) throw res.error;
-  } catch(e){ console.error('[content report update]', e); }
+  } catch(e){ console.error('[content report update]', e); showToast('Report update failed. Check the refreshed list.'); }
   loadContentReports();
 }
 window.loadContentReports = loadContentReports;
@@ -2876,11 +2914,77 @@ async function adminEmailWinners(id){
   } catch(e){ showToast('Email send failed: ' + (e.message || e)); }
 }
 
+const adminQueues=[
+  ['adminDisputesPanel','Open disputes','orders','disputed','disputed_at'],
+  ['adminContentReportsPanel','Content reports','content_reports','open','created_at'],
+  ['adminCardReportsList','Card reports','card_reports','open','created_at'],
+  ['adminContributionQueue','Pending photos','catalog_image_contributions','pending','submitted_at'],
+  ['adminSuspendedList','Suspended listings','listings','suspended','suspended_at']
+];
+let queueTicket=0;
+async function loadAdminQueues(){
+  const host=document.getElementById('ovModeration'),status=document.getElementById('queueStatus');
+  if(!host || !status || !currentUser?.is_admin)return;
+  const ticket=++queueTicket,owner=currentUser.id;
+  status.textContent='Checking queues…';
+  host.setAttribute('aria-busy','true');
+  const rows=await Promise.all(adminQueues.map(async ([id,label,table,state,date])=>{
+    try {
+      // Only retrieve the oldest timestamp. Count all matching records, including legacy rows.
+      const {data,count,error}=await sb.from(table).select(date,{count:'exact'}).eq('status',state)
+        .order(date,{ascending:true,nullsFirst:false}).limit(1);
+      if(error || !Number.isInteger(count))throw error;
+      return {id,label,count,oldest:Date.parse(data?.[0]?.[date])};
+    }catch(_){return {id,label,count:null};}
+  }));
+  if(ticket!==queueTicket || owner!==currentUser?.id || !currentUser?.is_admin || !host.isConnected)return;
+  const now=Date.now();
+  const pending=rows.filter(r=>r.id!=='adminSuspendedList');
+  const total=pending.reduce((sum,r)=>sum+(r.count||0),0);
+  const missing=rows.filter(r=>r.count===null).length;
+  status.textContent=(missing?'Partial results · '+missing+' unavailable':total?total+' awaiting review':'Review queues clear')+
+    ' · Updated '+new Date(now).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  // Suspensions are an existing state, not a backlog of moderation requests.
+  function priority(row){
+    if(row.id==='adminSuspendedList')return 4;
+    if(row.count===null)return 2;
+    if(!row.count)return 3;
+    return row.id==='adminDisputesPanel'?0:1;
+  }
+  rows.sort((a,b)=>priority(a)-priority(b) || (a.oldest||Infinity)-(b.oldest||Infinity));
+  const buttons=rows.map(({id,label,count,oldest})=>{
+    const held=id==='adminSuspendedList';
+    const minutes=Math.max(0,Math.floor((now-oldest)/60000));
+    const age=minutes<1?'just now':minutes<60?minutes+'m ago':minutes<1440?Math.floor(minutes/60)+'h ago':Math.floor(minutes/1440)+'d ago';
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='queue-row';
+    button.dataset.queue=id;
+    button.dataset.state=count===null?'unknown':held?'held':!count?'clear':id==='adminDisputesPanel'?'urgent':'waiting';
+    button.onclick=()=>openAdminQueue(id);
+    const value=document.createElement('strong'),name=document.createElement('span'),hint=document.createElement('small');
+    value.textContent=count===null?'—':count.toLocaleString();
+    name.textContent=label;
+    hint.textContent=count===null?'Unavailable':!count?'Clear':held?'Off market':
+      Number.isFinite(minutes)?'Oldest · '+age:'Age unknown';
+    if(!held && count && Number.isFinite(oldest))hint.title=new Date(oldest).toLocaleString();
+    button.append(value,name,hint);
+    return button;
+  });
+  host.replaceChildren(...buttons);
+  host.setAttribute('aria-busy','false');
+}
+
 function openAdminQueue(id){
   const target = document.getElementById(id);
   const panel = target?.closest('.admin-panel');
   if (!panel) return;
+  if(id==='adminContentReportsPanel')document.getElementById('reportView').value='open';
   switchAdminTab(panel.id);
+  if(id==='adminCardReportsList' && typeof adminLoadCardReports==='function')adminLoadCardReports('open');
+  if(id==='adminDisputesPanel' && typeof loadAdminDisputes==='function')loadAdminDisputes();
+  if(id==='adminContributionQueue' && typeof renderAdminContributionQueue==='function')renderAdminContributionQueue();
+  if(id==='adminSuspendedList' && typeof loadSuspendedListings==='function')loadSuspendedListings();
   let section = target;
   while (section.parentElement !== panel) section = section.parentElement;
   section.tabIndex = -1;
@@ -3099,6 +3203,7 @@ function paintMarketHealth(host,m){
 }
 
 async function renderAdminOverview(){
+  loadAdminQueues();
   loadAdminInsights();
   loadMarketHealth();
   function $(id){ return document.getElementById(id); }
@@ -3143,13 +3248,6 @@ async function renderAdminOverview(){
   var cat  = await cnt('catalog');
   var active = await cnt('listings', function(q){ return q.eq('status','active'); });
 
-  // Moderation queues
-  var disp    = await cnt('orders', function(q){ return q.eq('status','disputed'); });
-  var susp    = await cnt('listings', function(q){ return q.eq('status','suspended'); });
-  var contrib = await cnt('catalog_image_contributions', function(q){ return q.eq('status','pending'); });
-  var reports = await cnt('card_reports', function(q){ return q.eq('status','open'); });
-  var creports = await cnt('content_reports', function(q){ return q.eq('status','open'); });
-
   if ($('ovRevenue')) $('ovRevenue').innerHTML =
       _ovTile(mrr==null?'—':money(mrr), 'Estimated monthly subscriptions', 'Current tier prices, excluding known beta grants. Actual billing may differ.');
 
@@ -3165,11 +3263,4 @@ async function renderAdminOverview(){
       _ovTile(show(coll), 'Collection items', 'tracked across users')
     + _ovTile(show(cat), 'Catalog cards', '')
     + _ovTile(show(active), 'Active listings', 'on marketplace');
-
-  if ($('ovModeration')) $('ovModeration').innerHTML =
-      _ovTile(show(disp), 'Open disputes', '', 'adminDisputesPanel')
-    + _ovTile(show(susp), 'Suspended listings', '', 'adminSuspendedList')
-    + _ovTile(show(contrib), 'Pending photos', '', 'adminContributionQueue')
-    + _ovTile(show(reports), 'Open card reports', '', 'adminCardReportsList')
-    + _ovTile(show(creports), 'Open content reports', '', 'adminContentReportsPanel');
 }
