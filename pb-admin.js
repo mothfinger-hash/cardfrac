@@ -70,6 +70,12 @@ function _pbInjectAdminMarkup(){
     #pbInsights output{color:var(--text)}
     #pbInsights .pb-scan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}
     #pbInsights .pb-scan-grid .admin-ov-val{margin:8px 0;color:var(--accent)}
+    #pbMarketHealth{color:var(--muted);font-size:12px;line-height:1.6}
+    #pbMarketHealth summary{padding:8px 0;cursor:pointer}
+    #pbMarketHealth .pb-demand>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px 4px;border-bottom:1px solid var(--border)}
+    #pbMarketHealth .pb-demand b{color:var(--accent)}
+    #pbMarketHealth .admin-ov-val{font-size:clamp(15px,1.5vw,20px)}
+    #adminPage #ovRevenue{grid-template-columns:1fr}
     </style>
 <div class="admin-layout"><div role="navigation" class="admin-tabs" aria-label="Admin sections">
       <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h6v7H4z M14 4h6v4h-6z M4 15h6v5H4z M14 12h6v8h-6z"/></svg>Overview</button>
@@ -89,7 +95,14 @@ function _pbInjectAdminMarkup(){
         </select>
       </label>
       <div id="pbInsights" aria-live="polite"></div>
-      <div class="admin-ov-h">Platform Revenue (est.)</div>
+      <label class="pb-period admin-ov-h">Marketplace
+        <select id="pbMarketPeriod" onchange="loadMarketHealth()">
+          <option value="1">Today</option><option selected value="7">7 days</option>
+          <option value="30">30 days</option><option value="90">90 days</option>
+        </select>
+      </label>
+      <div id="pbMarketHealth" aria-live="polite"></div>
+      <div class="admin-ov-h">Subscription estimate · current plans</div>
       <div class="admin-ov-grid" id="ovRevenue"><div class="admin-ov-tile"><div class="admin-ov-val">…</div><div class="admin-ov-lbl">Loading</div></div></div>
       <div class="admin-ov-h">Users &amp; Subscriptions</div>
       <div class="admin-ov-grid" id="ovUsers"></div>
@@ -2824,8 +2837,56 @@ function paintAdminInsights(host,data) {
   }
 }
 
+let pbMarketTicket=0;
+async function loadMarketHealth(){
+  const ticket=++pbMarketTicket;
+  const host=document.getElementById('pbMarketHealth');
+  if(!host) return;
+  const days=Number(document.getElementById('pbMarketPeriod').value);
+  host.textContent='Loading marketplace…';
+  try {
+    const {data,error}=await sb.rpc('pb_admin_market_health',{p_days:days});
+    if(ticket!==pbMarketTicket) return;
+    if(error || !data) throw error;
+    paintMarketHealth(host,data);
+  } catch (_) {
+    if(ticket===pbMarketTicket) host.innerHTML='Marketplace figures unavailable. <button class="btn-outline" onclick="loadMarketHealth()">Retry</button>';
+  }
+}
+
+function paintMarketHealth(host,m){
+  const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  const cash=v=>v==null?'—':usd.format(v);
+  const count=v=>Number(v).toLocaleString('en-US');
+  const tile=(value,label,sub)=>_ovTile(value,label,sub);
+  const demand=m.searches;
+  host.innerHTML='<div class="admin-ov-grid">'+
+    tile(cash(m.volume),'Checkout volume',count(m.orders)+' paid orders')+
+    tile(cash(m.fees),'Platform fees','Before processing costs')+
+    tile(cash(m.average),'Average order',count(m.sellers)+' distinct sellers')+
+    tile(m.median_hours==null?'—':count(m.median_hours)+' h','Median time to sale',count(m.timed)+' linked orders')+
+    tile(cash(m.shop),'In-store sales','Separate from online orders')+
+    '</div><details><summary>How sales are counted</summary>UTC calendar days through now. Includes orders created in this period currently paid, shipped, delivered or completed. Checkout totals may include shipping or tax. A dash means unavailable. In-store sales use the sale date.</details>'+
+    '<div class="admin-ov-h">Fulfillment · all open orders</div><div class="admin-ov-grid">'+
+    tile(count(m.waiting),'Awaiting shipment',count(m.aged)+' orders aged 48h or more')+
+    tile(count(m.returns),'Returns requested','Awaiting resolution')+
+    _ovTile(count(m.disputes),'Open disputes','','adminDisputesPanel')+
+    '</div><div class="admin-ov-h">Searches with no results</div>'+
+    (demand?.total ? '<p>'+count(demand.empty)+' of '+count(demand.total)+' recorded searches returned no results.</p>' : '<p>No eligible search data for this period.</p>')+
+    '<div class="pb-demand"></div><details><summary>About search demand</summary>Only signed-in searches with recorded counts are included. Terms need at least three distinct accounts with no results. Filters can affect matches. Check current listings before restocking.</details>';
+  const list=host.querySelector('.pb-demand');
+  for(const row of demand?.terms || []){
+    const line=document.createElement('div');
+    const label=document.createElement('b');
+    label.textContent=row.term;
+    line.append(label,document.createTextNode(count(row.collectors)+' collectors'));
+    list.append(line);
+  }
+}
+
 async function renderAdminOverview(){
   loadAdminInsights();
+  loadMarketHealth();
   function $(id){ return document.getElementById(id); }
   function money(n){ return '$' + (Number(n)||0).toLocaleString(undefined, {maximumFractionDigits:0}); }
   function show(v){ return (v===null||v===undefined) ? '—' : v; }
@@ -2848,33 +2909,20 @@ async function renderAdminOverview(){
   // them from the paying counts before computing MRR. public_beta_testers
   // exposes active grants; we look up those users' current tiers.
   var betaPerTier = { enthusiast:0, vendor:0, shop:0 };  // founding→vendor, founding_shop→shop count here by subscription_tier
-  var betaTotal = 0;
+  var betaTotal = null;
   try{
     var bt = await sb.from('public_beta_testers').select('user_id');
+    if (bt.error) throw bt.error;
     var betaIds = (bt.data||[]).map(function(r){ return r.user_id; }).filter(Boolean);
     betaTotal = betaIds.length;
     if (betaIds.length){
       var bp = await sb.from('profiles').select('subscription_tier').in('id', betaIds);
+      if (bp.error) throw bp.error;
       (bp.data||[]).forEach(function(p){ if (betaPerTier[p.subscription_tier] != null) betaPerTier[p.subscription_tier]++; });
     }
-  }catch(e){}
+  }catch(e){ betaTotal=null; }
   function _paying(t){ return Math.max(0, (tc[t]||0) - (betaPerTier[t]||0)); }
-  var mrr = _paying('enthusiast')*PRICE.enthusiast + _paying('vendor')*PRICE.vendor + _paying('shop')*PRICE.shop;
-
-  // Marketplace revenue (net of Stripe 2.9% + $0.30/txn). GMV is informational.
-  var fees=0, gmv=0, ord=0;
-  try{
-    var o = await sb.from('orders').select('platform_fee,amount,status');
-    if (!o.error){
-      var paid = (o.data||[]).filter(function(x){ return ['paid','shipped','completed','delivered'].indexOf(x.status) >= 0; });
-      ord  = paid.length;
-      fees = paid.reduce(function(s,x){ return s + (Number(x.platform_fee)||0); }, 0);
-      gmv  = paid.reduce(function(s,x){ return s + (Number(x.amount)||0); }, 0);
-    }
-  } catch(e){}
-  var netFees = fees - gmv*0.029 - ord*0.30;
-  var shopVol = 0;
-  try{ var ss = await sb.from('shop_sales').select('total_price'); if (!ss.error) shopVol = (ss.data||[]).reduce(function(s,x){ return s + (Number(x.total_price)||0); }, 0); } catch(e){}
+  var mrr = betaTotal==null || tiers.some(t=>tc[t]==null) ? null : _paying('enthusiast')*PRICE.enthusiast + _paying('vendor')*PRICE.vendor + _paying('shop')*PRICE.shop;
 
   // Content
   var coll = await cnt('collection_items');
@@ -2889,11 +2937,7 @@ async function renderAdminOverview(){
   var creports = await cnt('content_reports', function(q){ return q.eq('status','open'); });
 
   if ($('ovRevenue')) $('ovRevenue').innerHTML =
-      _ovTile(money(mrr), 'Subscription MRR', 'paying subs, excl. beta comps')
-    + _ovTile(money(netFees), 'Marketplace fees (net)', 'collected − 2.9% Stripe')
-    + _ovTile(money(mrr + (netFees>0?netFees:0)), 'Est. monthly revenue', 'MRR + net fees')
-    + _ovTile(money(gmv), 'Marketplace GMV', 'potential — not counted')
-    + _ovTile(money(shopVol), 'Shop sales volume', 'potential — not counted');
+      _ovTile(mrr==null?'—':money(mrr), 'Estimated monthly subscriptions', 'Current tier prices, excluding known beta grants. Actual billing may differ.');
 
   if ($('ovUsers')) $('ovUsers').innerHTML =
       _ovTile(show(totalUsers), 'Total users', show(new30) + ' new / 30d')

@@ -49,3 +49,13 @@ for(const v of [null,undefined,0,6,'bad',-1]) assert.equal(ctx.sellerScoreBadge(
 ctx.window._browseSellerCache={shop:{seller_rating:'4.82'}};
 assert.match(ctx.sellerScoreBadge(ctx.publicSellerScore({sellerId:'shop'})),/★ 4.8/);
 console.log('Admin sections, queue destinations, rating eligibility and score display passed');
+window.eval(section(admin,'let pbMarketTicket','async function renderAdminOverview'));
+const health=doc.getElementById('pbMarketHealth');
+const metrics={volume:310.25,orders:5,average:62.05,sellers:3,shop:0,fees:null,timed:0,waiting:7,aged:2,returns:0,disputes:1};
+window.paintMarketHealth(health,metrics);
+assert.match(health.textContent,/\$310.25/);
+assert.match(health.textContent,/No eligible search data/);
+assert.match(health.textContent,/—Platform fees/);
+window.paintMarketHealth(health,{...metrics,searches:{empty:3,total:7,terms:[{term:'<img src=x>',collectors:3}]}});
+assert.equal(health.querySelector('.pb-demand img'),null);
+assert.equal(health.querySelector('.pb-demand b').textContent,'<img src=x>');

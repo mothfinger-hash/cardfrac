@@ -1,0 +1,32 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {PGlite}=require('@electric-sql/pglite');
+const sql=fs.readFileSync(require.resolve('../SQL Migrations/migration_admin_market_health.sql'),'utf8');
+(async()=>{
+ const db=new PGlite();
+ await db.exec(`create role anon;create role authenticated;create schema auth;
+ create function auth.uid() returns int language sql as $$select current_setting('app.uid')::int$$;
+ create table profiles(id int,is_admin boolean);insert into profiles values(1,true),(2,false);
+ create table listings(id int,created_at timestamptz);insert into listings values(1,now()-interval '1 day');
+ create table orders(amount numeric,platform_fee numeric,seller_id int,status text,listing_id int,created_at timestamptz);
+ insert into orders values (10,0.75,1,'completed',1,now()),(20,1.5,1,'shipped',null,now()),
+ (90,5,2,'refunded',1,now()),(100,4,3,'disputed',1,now()),(11,1,1,'paid',1,now()-interval '12 days');`);
+ await db.exec(sql);
+ assert.deepEqual(Object.values((await db.exec(sql)).at(-1).rows[0]),[true,true,true]);
+ const get=async(d=7)=>(await db.query('select pb_admin_market_health('+d+') as m')).rows[0].m;
+ await db.exec("set role anon");await assert.rejects(get(),/permission denied/);
+ await db.exec("set role authenticated;set app.uid='2'");await assert.rejects(get(),/admin only/);
+ await db.exec("set app.uid='1'");await assert.rejects(get(100),/invalid period/);
+ const m=await get();
+ assert.deepEqual(m,{orders:2,sellers:1,volume:30,average:15,fees:2.25,median_hours:24,timed:1,waiting:1,aged:1,returns:0,disputes:1,shop:null,searches:null});
+ await db.exec(`reset role;create table shop_sales(total_price numeric,sold_at timestamptz);
+ insert into shop_sales values(42.20,now()),(500,now()-interval '100 days');
+ create table marketplace_searches(user_id int,query text,result_count int,created_at timestamptz);
+ insert into marketplace_searches select i,' Riolu ',0,now() from generate_series(1,3)i;
+ insert into marketplace_searches values(2,'riolu',0,now()),(2,'private',0,now()),(3,'private',0,now()),(1,'moth@example.org',0,now()),(1,'pikachu',2,now());
+ insert into orders values(1,null,1,'paid',null,now());
+ set role authenticated;`);
+ const later=await get(30);
+ assert.equal(later.shop,42.2);assert.equal(later.volume,42);assert.equal(later.fees,null);
+ assert.deepEqual(later.searches,{total:7,empty:6,terms:[{term:'riolu',collectors:3}]});
+ await db.close();console.log('Market totals, order states, privacy, access and missing data passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
