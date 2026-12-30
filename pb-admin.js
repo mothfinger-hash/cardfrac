@@ -19,6 +19,36 @@ function _pbInjectAdminMarkup(){
     </div>
     <div id="priceRefreshStatus" style="display:none;font-size:.82rem;padding:10px 14px;border:1px solid var(--border);background:var(--surface2);margin-bottom:16px"></div>
 <style>
+    #adminCardData [hidden]{display:none!important}
+    #adminCardData .cd-pane{background:var(--surface);padding:clamp(10px,2vw,20px);border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
+    #adminCardData .cd-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+    #adminCardData .cd-tools h3{margin-right:auto}
+    #adminCardData h3{font:700 15px 'Orbitron',monospace;color:var(--text);margin:5px 0}
+    #adminCardData .cd-pane{font:14px/1.5 'Space Mono',monospace;color:var(--text)}
+    #adminCardData .cd-pane :is(small,p,figcaption){display:block;color:var(--muted);font-size:13px;margin:5px 0 12px}
+    #adminCardData .cd-pane a{color:var(--accent)}
+    #adminCardData :is(.cd-tools,.cd-pane) :is(button,input,select){padding:9px 12px;min-height:42px;font:13px monospace;min-width:0;max-width:100%;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px}
+    #adminCardData button{cursor:pointer}
+    #adminCardData button:disabled{opacity:.6;cursor:wait}
+    #adminCardData .cd-tools button:is(:hover,:focus-visible){border-color:var(--accent)}
+    #adminCardData .cd-tools button[aria-pressed=true],#adminCardData .cd-tools .cd-primary{color:var(--text-on-accent,#061b1c);background:var(--accent);font-weight:bold}
+    #adminCardData .cd-tools .cd-danger{color:var(--red)}
+    #adminCardData #adminPmThreshold{font-size:16px;width:80px}
+    #adminCardData article{padding:14px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);margin-top:10px}
+    #adminCardData article .cd-tools{margin:10px 0 0}
+    #adminCardData .cd-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    #adminCardData figure{background:var(--surface);border-radius:9px;margin:0;text-align:center;padding:8px;min-width:0}
+    #adminCardData figure img{width:100%;height:clamp(120px,34vw,235px);object-fit:contain}
+    #adminCardData .cd-price{color:var(--copper);font-weight:700}
+    #adminCardData .cd-tools[data-card-pane],#adminCardData #cdEditor{min-width:0}
+    @media(max-width:640px){
+      #adminCardData .cd-tools button{flex:1 1 auto}
+      #adminCardData .cd-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+      #adminCardData article{padding:10px}
+      #adminCardData #adminOverrideEditor>div{flex-wrap:wrap;grid-template-columns:minmax(0,1fr)!important}
+      #adminCardData #adminOverrideEditor input{font-size:16px!important}
+    }
+
     #adminBeta [hidden]{display:none!important}
     #adminBeta{font:14px/1.55 'Space Mono',monospace;color:var(--text)}
     #adminBeta :is(input,select,button){font:inherit;font-size:13px;min-width:0;min-height:44px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);padding:9px 12px;max-width:100%}
@@ -306,66 +336,40 @@ function _pbInjectAdminMarkup(){
     </section>
 </div>
 <div class="admin-panel" id="adminCardData">
-    <!-- Card Editor — admin-curated overrides driven by user error reports -->
-    <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Card Editor</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button onclick="adminLoadCardReports('open')" id="adminCRTabOpen"
-            style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--copper);background:rgba(184,115,51,.12);color:var(--copper);cursor:pointer">Open Reports</button>
-          <button onclick="adminLoadCardReports('resolved')" id="adminCRTabResolved"
-            style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">Resolved</button>
-          <button onclick="adminOpenCardOverrideEditor(null)"
-            style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">+ Manual Override</button>
-        </div>
-      </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
-        Review user-submitted reports about wrong card data and curate global overrides. Saved corrections apply to every new card add via search/scan.
-      </div>
-      <div id="adminCardReportsList" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Click "Open Reports" to load.</div>
-      </div>
+    <div class="cd-tools" aria-label="Card data sections" role="group">
+      <button data-card-tab="reports" aria-pressed="true" onclick="cardDataView('reports')">Corrections</button>
+      <button data-card-tab="photos" aria-pressed="false" onclick="cardDataView('photos')">Photo review</button>
+      <button data-card-tab="prices" aria-pressed="false" onclick="cardDataView('prices')">Price checks</button>
+      <button data-card-tab="tools" aria-pressed="false" onclick="cardDataView('tools')">More tools</button>
     </div>
-
-    <!-- Price Mismatch Audit — finds cards whose PriceCharting
-         (catalog.current_value) and TCGplayer (card_prices) prices diverge
-         wildly, which almost always means a mis-linked PriceCharting product.
-         "Clear PC" nulls the bad PC id/url/value so the suggested price falls
-         back to TCGplayer and the next enrichment re-matches it. -->
-    <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Price Mismatch Audit</div>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          <label style="font-family:'Space Mono',monospace;font-size:.58rem;color:var(--muted)">Min ratio</label>
-          <input id="adminPmThreshold" type="number" inputmode="decimal" value="4" min="2" style="width:54px;text-align:center;padding:4px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:.62rem">
-          <button onclick="renderAdminPriceMismatch()" style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">Scan</button>
-        </div>
+    <div class="cd-pane" data-card-pane="reports">
+      <h3>Card corrections</h3>
+      <p>Review the oldest open reports first. Saved corrections apply to future card additions.</p>
+      <div class="cd-tools">
+        <button onclick="adminLoadCardReports('open')" aria-pressed="true" id="adminCRTabOpen">Open</button>
+        <button onclick="adminLoadCardReports('resolved')" aria-pressed="false" id="adminCRTabResolved">Resolved</button>
+        <button onclick="adminLoadCardReports('dismissed')" aria-pressed="false" id="adminCRTabDismissed">Dismissed</button>
+        <button onclick="adminOpenCardOverrideEditor(null)">+ Manual correction</button>
       </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
-        Cards where PriceCharting and TCGplayer disagree by ≥ the ratio — usually a mis-linked PriceCharting product (TCGplayer is ID-matched, so it's the reliable side). Check both ↗ links to confirm which is wrong, then "Clear PC" to drop the bad PriceCharting value; the suggested price falls back to TCGplayer until the next enrichment re-links it.
-      </div>
-      <div id="adminPriceMismatchList" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Click "Scan" to find divergent prices.</div>
-      </div>
+      <div id="cdEditor"></div>
+      <div id="adminCardReportsList" aria-live="polite">Loading reports…</div>
     </div>
-
-    <!-- Catalog Image Contribution Queue — pending submissions from
-         users whose scan picked up a card with no catalog photo.
-         Approve to write to catalog.image_url and credit the user;
-         reject with a reason to add a strike. -->
-    <div style="margin-top:24px;border:1px solid var(--accent);background:rgba(26,199,160,.04);padding:16px 18px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--accent);text-transform:uppercase">Catalog Image Contributions</div>
-        <button onclick="renderAdminContributionQueue()" class="pb-panel-link" style="border-color:var(--accent);color:var(--accent);font-size:.62rem">Refresh</button>
-      </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:14px;line-height:1.6">
-        Photos submitted by eligible Collector+ users when their scan hits a catalog row with no image. Approve to land the photo on the catalog and credit the contributor; reject with a reason to apply a strike. <code>migration_catalog_image_contributions.sql</code> + <code>catalog-contributions</code> storage bucket required.
-      </div>
-      <div id="adminContributionQueue" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:.6rem;color:var(--muted)">Click Refresh to load.</div>
-      </div>
+    <div class="cd-pane" data-card-pane="photos" hidden>
+      <div class="cd-tools"><h3>Catalog photos</h3><button onclick="renderAdminContributionQueue()">Refresh</button></div>
+      <p>Compare both images before replacing a photo. Select an image to see it at full size. A rejection adds a strike to the contributor.</p>
+      <div id="adminContributionQueue">Loading contributions…</div>
     </div>
-
+    <div class="cd-pane" data-card-pane="prices" hidden>
+      <h3>Price discrepancies</h3>
+      <p>Compare up to 8,000 TCGplayer prices with catalog values. Check the printing, condition and source before clearing a link.</p>
+      <div class="cd-tools">
+        <label>Minimum ratio <input id="adminPmThreshold" type="number" inputmode="decimal" value="4" min="2" step="0.5" oninput="paintPriceAudit()">×</label>
+        <select id="cdSort" aria-label="Price sort" onchange="paintPriceAudit()"><option value="ratio">Highest ratio</option><option value="gap">Largest dollar gap</option></select>
+        <button id="cdRun" onclick="renderAdminPriceMismatch()">Run check</button>
+      </div>
+      <div id="adminPriceMismatchList" role="status">Run a check to compare prices.</div>
+    </div>
+    <div data-card-pane="tools" hidden>
     <!-- Community Layout Reports — user-shared binder-page layouts that crossed
          the distinct-reporter auto-hide threshold (status='flagged', pulled
          from the public gallery). Approve to restore (the RPC wipes the
@@ -439,6 +443,7 @@ function _pbInjectAdminMarkup(){
     </div>
 
     </div>
+</div>
 <div class="admin-panel" id="adminSystem">
     <!-- Shop Tier Metrics -->
     <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
@@ -777,11 +782,6 @@ function _pbInjectAdminMarkup(){
       refreshVendorAccess();
       loadAdminClearCollectionUsers();
       renderAdminImageReviewQueue();
-      // Auto-loads the pending catalog photo contributions panel.
-      // No-op when the migration isn't applied (renders a hint).
-      if (typeof renderAdminContributionQueue === 'function') {
-        renderAdminContributionQueue();
-      }
       // Community Layout moderation (flagged shared layouts). No-op /
       // migration hint when migration_community_layouts.sql isn't applied.
       if (typeof renderAdminLayoutModeration === 'function') {
@@ -1461,14 +1461,17 @@ function _pbInjectAdminMarkup(){
     // catalog image (likely NULL since this flow only triggers when
     // image_url is missing). Buttons fire apply_image_contribution
     // or reject_image_contribution RPCs.
+    let photoTicket=0;
     async function renderAdminContributionQueue() {
+      const ticket=++photoTicket;
       const container = document.getElementById('adminContributionQueue');
       if (!container || !currentUser?.is_admin) return;
       container.innerHTML = '<div style="font-size:.6rem;color:var(--muted)">Loading…</div>';
 
       // Pull pending submissions with joined catalog + profile rows
       // so we can show everything without a second round-trip per row.
-      const res = await sb.from('catalog_image_contributions')
+      let res;
+      try{res = await sb.from('catalog_image_contributions')
         .select(`
           id, user_id, catalog_id, image_url, image_width, image_height,
           submitted_at, notes,
@@ -1477,7 +1480,8 @@ function _pbInjectAdminMarkup(){
         `)
         .eq('status', 'pending')
         .order('submitted_at', { ascending: true })
-        .limit(50);
+        .limit(50);}catch(error){res={error};}
+      if(ticket!==photoTicket || !currentUser?.is_admin)return;
 
       if (res.error) {
         const msg = String(res.error.message || '');
@@ -1495,95 +1499,42 @@ function _pbInjectAdminMarkup(){
         return;
       }
 
-      container.innerHTML = rows.map(function(r) {
-        const cat   = r.catalog || {};
-        const prof  = r.profiles || {};
-        const dims  = (r.image_width && r.image_height)
-          ? r.image_width + '×' + r.image_height : '—';
-        const tier  = String(prof.subscription_tier || 'free').toUpperCase();
-        const setLine = [cat.set_name, cat.card_number ? '#' + cat.card_number : '']
-          .filter(Boolean).join(' · ');
-        const submittedAgo = (function() {
-          const ms = Date.now() - new Date(r.submitted_at).getTime();
-          const h  = Math.floor(ms / 3600000);
-          if (h < 1) return Math.max(1, Math.floor(ms / 60000)) + 'm ago';
-          if (h < 24) return h + 'h ago';
-          return Math.floor(h / 24) + 'd ago';
-        })();
-        return ''
-        + '<div style="display:flex;gap:12px;padding:12px;border:1px solid var(--accent);background:rgba(26,199,160,.04);border-radius:4px">'
-        +   '<div style="flex-shrink:0">'
-        +     '<div style="font-size:.5rem;color:var(--accent);letter-spacing:.08em;margin-bottom:4px">SUBMITTED</div>'
-        +     '<img src="' + _escHtml(r.image_url) + '" alt="" loading="lazy" style="width:140px;height:auto;border:1px solid var(--accent);border-radius:3px;display:block">'
-        +     '<div style="font-size:.55rem;color:var(--muted);margin-top:4px;text-align:center">' + _escHtml(dims) + '</div>'
-        +   '</div>'
-        +   '<div style="flex:1;min-width:0">'
-        +     '<div style="font-size:.78rem;color:var(--text);font-weight:700;margin-bottom:3px">' + _escHtml(cat.name || '(unknown card)') + '</div>'
-        +     (setLine ? '<div style="font-size:.62rem;color:var(--muted);margin-bottom:8px">' + _escHtml(setLine) + '</div>' : '')
-        +     '<div style="font-size:.58rem;color:var(--muted);margin-bottom:8px;line-height:1.5">'
-        +       '<div><span style="color:var(--accent)">By</span> ' + _escHtml(prof.username || prof.email || r.user_id.slice(0, 8)) + ' (' + _escHtml(tier) + ')</div>'
-        +       '<div><span style="color:var(--accent)">When</span> ' + _escHtml(submittedAgo) + '</div>'
-        +       '<div><span style="color:var(--accent)">Catalog id</span> <code style="color:var(--muted);font-size:.55rem">' + _escHtml(r.catalog_id) + '</code></div>'
-        +       (cat.image_url ? '<div style="color:var(--copper);margin-top:4px">Catalog row ALREADY has an image — this would replace it.</div>' : '')
-        +       (r.notes ? '<div style="margin-top:4px;color:var(--text)">Note: <em>' + _escHtml(r.notes) + '</em></div>' : '')
-        +     '</div>'
-        +     '<div style="display:flex;gap:6px">'
-        +       '<button onclick="adminApproveContribution(\'' + _escJsAttr(r.id) + '\')" '
-        +         'style="padding:7px 14px;border:1px solid var(--accent);background:var(--accent);color:var(--text-on-accent);font-family:\'Space Mono\',monospace;font-size:.62rem;font-weight:700;cursor:pointer;letter-spacing:.06em">'
-        +         'APPROVE'
-        +       '</button>'
-        +       '<button onclick="adminRejectContribution(\'' + _escJsAttr(r.id) + '\')" '
-        +         'style="padding:7px 14px;border:1px solid rgba(255,80,80,.5);background:transparent;color:rgba(255,100,100,.85);font-family:\'Space Mono\',monospace;font-size:.62rem;cursor:pointer;letter-spacing:.06em">'
-        +         'REJECT'
-        +       '</button>'
-        +       (cat.image_url
-          ? '<a href="' + _escHtml(cat.image_url) + '" target="_blank" rel="noopener" '
-            + 'style="padding:7px 14px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:\'Space Mono\',monospace;font-size:.62rem;cursor:pointer;letter-spacing:.06em;text-decoration:none;display:inline-block">'
-            + 'CURRENT IMG'
-            + '</a>'
-          : '')
-        +     '</div>'
-        +   '</div>'
-        + '</div>';
-      }).join('');
+      container.replaceChildren();
+      cdNode(container,'small',rows.length+' pending shown · Oldest first');
+      rows.forEach(r=>{
+        const cat=r.catalog||{},prof=r.profiles||{};
+        const card=cdNode(container,'article');
+        cdNode(card,'strong',cat.name||r.catalog_id);
+        cdNode(card,'small',[cat.set_name,cat.card_number && '#'+cat.card_number,cat.game_type].filter(Boolean).join(' · '));
+        const pair=cdNode(card,'div','','cd-pair');
+        cdPhoto(pair,'Current',cat.image_url);
+        cdPhoto(pair,'Submitted',r.image_url);
+        const size=r.image_width && r.image_height?r.image_width+' × '+r.image_height:'';
+        cdNode(card,'p',[prof.username||prof.email||'Contributor',prof.subscription_tier,size,
+          new Date(r.submitted_at).toLocaleDateString(),r.catalog_id].filter(Boolean).join(' · '));
+        if(r.notes)cdNode(card,'p',r.notes);
+        const controls=cdNode(card,'div','','cd-tools');
+        cdButton(controls,cat.image_url?'Replace photo':'Approve photo',()=>decide(true),'cd-primary');
+        cdButton(controls,'Reject',()=>decide(false),'cd-danger');
+        async function decide(approve){
+          if(!currentUser?.is_admin || controls.dataset.pending)return;
+          if(approve && cat.image_url && !confirm('Replace the current catalog photo for '+cat.name+'?'))return;
+          const reason=approve?null:prompt('Reason shown to the contributor. Rejection adds a strike.')?.trim();
+          if(!approve && !reason)return;
+          controls.dataset.pending='true';
+          controls.querySelectorAll('button').forEach(btn=>btn.disabled=true);
+          const args={p_contribution_id:r.id,p_reviewer_id:currentUser.id};
+          if(!approve)args.p_reason=reason;
+          try{
+            const result=await sb.rpc(approve?'apply_image_contribution':'reject_image_contribution',args);
+            if(result.error || result.data===false)throw result.error;
+            showToast(approve?'Catalog photo approved':'Contribution rejected');
+          }catch(_){showToast('Decision unconfirmed. Check the refreshed list.');}
+          await renderAdminContributionQueue();
+        }
+      });
     }
-
-    window.renderAdminContributionQueue = renderAdminContributionQueue;
-
-    async function adminApproveContribution(contribId) {
-      if (!currentUser?.is_admin) return;
-      try {
-        const r = await sb.rpc('apply_image_contribution', {
-          p_contribution_id: contribId,
-          p_reviewer_id:     currentUser.id,
-        });
-        if (r && r.error) { showToast('Approve failed: ' + r.error.message); return; }
-        showToast('Approved — catalog updated');
-        renderAdminContributionQueue();
-      } catch (e) {
-        showToast('Approve failed: ' + (e.message || 'unknown'));
-      }
-    }
-    window.adminApproveContribution = adminApproveContribution;
-
-    async function adminRejectContribution(contribId) {
-      if (!currentUser?.is_admin) return;
-      const reason = prompt('Reject reason (visible to contributor):', 'Image quality too low / watermarked / wrong card');
-      if (!reason) return;
-      try {
-        const r = await sb.rpc('reject_image_contribution', {
-          p_contribution_id: contribId,
-          p_reviewer_id:     currentUser.id,
-          p_reason:          reason,
-        });
-        if (r && r.error) { showToast('Reject failed: ' + r.error.message); return; }
-        showToast('Rejected');
-        renderAdminContributionQueue();
-      } catch (e) {
-        showToast('Reject failed: ' + (e.message || 'unknown'));
-      }
-    }
-    window.adminRejectContribution = adminRejectContribution;
+    window.renderAdminContributionQueue=renderAdminContributionQueue;
 
     // ─── Community Layout Reports (moderation queue) ───────────────────────
     // Flagged shared layouts (auto-hidden at 3 distinct reporters). Approve to
@@ -1684,13 +1635,12 @@ function _pbInjectAdminMarkup(){
     // ── Admin Card Editor — manages card_reports and card_overrides ──────
     var _adminCardReportsCache = [];
 
-    function _adminSetCRTab(active) {
-      var open     = document.getElementById('adminCRTabOpen');
-      var resolved = document.getElementById('adminCRTabResolved');
-      function activate(el)   { if (el) { el.style.borderColor='var(--copper)'; el.style.background='rgba(184,115,51,.12)'; el.style.color='var(--copper)'; } }
-      function deactivate(el) { if (el) { el.style.borderColor='var(--border)'; el.style.background='transparent'; el.style.color='var(--muted)'; } }
-      if (active === 'open')     { activate(open); deactivate(resolved); }
-      else if (active === 'resolved') { activate(resolved); deactivate(open); }
+    let cardReportFilter='open',editorTicket=0;
+    function _adminSetCRTab(active){
+      cardReportFilter=active;
+      for(const key of ['Open','Resolved','Dismissed']){
+        document.getElementById('adminCRTab'+key).setAttribute('aria-pressed',String(active===key.toLowerCase()));
+      }
     }
 
     let cardReportTicket=0;
@@ -1703,11 +1653,10 @@ function _pbInjectAdminMarkup(){
       list.innerHTML = '<div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Loading reports…</div>';
 
       var query = sb.from('card_reports').select('*').order('created_at', { ascending: filter==='open' }).limit(60);
-      if (filter === 'open')     query = query.eq('status', 'open');
-      if (filter === 'resolved') query = query.eq('status', 'resolved');
+      query = query.eq('status',filter);
       let res;
       try {res=await query;} catch(error){res={error};}
-      if(ticket!==cardReportTicket)return;
+      if(ticket!==cardReportTicket || !currentUser?.is_admin)return;
       if (res.error) {
         var msg = (res.error.message || '').toLowerCase();
         if (msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1) {
@@ -1735,66 +1684,36 @@ function _pbInjectAdminMarkup(){
         } catch(_) {}
       }
 
-      if(ticket!==cardReportTicket)return;
-      list.innerHTML = _adminCardReportsCache.map(function(r) {
-        var who   = nameMap[r.user_id] ? '@' + _escHtml(nameMap[r.user_id]) : 'Anonymous';
-        var when  = r.created_at ? new Date(r.created_at).toLocaleString() : '';
-        var card  = (r.card_name || 'Unknown card') + (r.set_name ? ' · ' + r.set_name : '');
-        var apiId = r.api_card_id || '';
-        var statusBadge = r.status === 'resolved'
-          ? '<span style="font-size:.55rem;color:var(--green);border:1px solid var(--green);padding:1px 6px;letter-spacing:.06em">RESOLVED</span>'
-          : '<span style="font-size:.55rem;color:var(--copper);border:1px solid var(--copper);padding:1px 6px;letter-spacing:.06em">OPEN</span>';
-        return (
-          '<div style="border:1px solid var(--border);background:var(--surface2);padding:10px 12px;font-family:\'Space Mono\',monospace">' +
-            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
-              '<div style="flex:1;min-width:0">' +
-                '<div style="display:flex;gap:8px;align-items:center;font-size:.62rem;color:var(--muted);margin-bottom:4px">' +
-                  statusBadge +
-                  '<span>' + _escHtml(who) + '</span>' +
-                  '<span>·</span>' +
-                  '<span>' + _escHtml(when) + '</span>' +
-                '</div>' +
-                '<div style="font-size:.78rem;font-weight:600;color:var(--text);margin-bottom:2px">' + _escHtml(card) + '</div>' +
-                (apiId ? '<div style="font-size:.58rem;color:rgba(26,199,160,.5)">api_card_id: ' + _escHtml(apiId) + '</div>' : '') +
-                '<div style="font-size:.7rem;color:rgba(210,240,255,.78);margin-top:6px;line-height:1.5;white-space:pre-wrap;border-left:2px solid rgba(184,115,51,.4);padding-left:8px">' + _escHtml(r.description || '') + '</div>' +
-              '</div>' +
-              '<div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">' +
-                (r.api_card_id
-                  ? '<button onclick="adminOpenCardOverrideEditor(\'' + r.api_card_id + '\',\'' + r.id + '\')" style="font-size:.6rem;padding:5px 11px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;font-family:inherit;letter-spacing:.04em">Edit Card Data</button>'
-                  : '<button disabled style="font-size:.6rem;padding:5px 11px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;letter-spacing:.04em;cursor:not-allowed" title="No api_card_id — manual override only">No API ID</button>'
-                ) +
-                (r.status === 'open'
-                  ? '<button onclick="adminResolveCardReport(\'' + r.id + '\', \'dismissed\')" style="font-size:.55rem;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;letter-spacing:.04em">Dismiss</button>'
-                  : '<button onclick="adminResolveCardReport(\'' + r.id + '\', \'open\')" style="font-size:.55rem;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;letter-spacing:.04em">Reopen</button>'
-                ) +
-              '</div>' +
-            '</div>' +
-          '</div>'
-        );
-      }).join('');
-    }
-
-    async function adminResolveCardReport(reportId, newStatus) {
-      if (!currentUser?.is_admin) return;
-      var patch = { status: newStatus };
-      if (newStatus === 'resolved') {
-        patch.resolved_at = new Date().toISOString();
-        patch.resolved_by = currentUser.id;
-      } else if (newStatus === 'open') {
-        patch.resolved_at = null;
-        patch.resolved_by = null;
+      if(ticket!==cardReportTicket || !currentUser?.is_admin)return;
+      list.replaceChildren();
+      cdNode(list,'small',_adminCardReportsCache.length+' shown · '+(filter==='open'?'Oldest first':'Newest first'));
+      for(const report of _adminCardReportsCache){
+        const row=cdNode(list,'article');
+        cdNode(row,'strong',[report.card_name||'Unknown card',report.set_name].filter(Boolean).join(' · '));
+        cdNode(row,'small',[report.status,nameMap[report.user_id]?'@'+nameMap[report.user_id]:'Anonymous',
+          report.created_at && new Date(report.created_at).toLocaleDateString(),report.api_card_id].filter(Boolean).join(' · '));
+        cdNode(row,'p',report.description||'No description supplied.');
+        const controls=cdNode(row,'div','','cd-tools');
+        if(report.api_card_id)cdButton(controls,'Edit correction',()=>adminOpenCardOverrideEditor(report.api_card_id,report.status==='open'?report.id:null),'cd-primary');
+        const open=report.status==='open';
+        cdButton(controls,open?'Dismiss':'Reopen',()=>adminResolveCardReport(report.id,open?'dismissed':'open',filter));
       }
-      var res = await sb.from('card_reports').update(patch).eq('id', reportId);
-      if (res.error) { showToast('Error: ' + res.error.message); return; }
-      showToast('Report ' + newStatus);
-      // Refresh whichever tab is currently active
-      var activeOpen = document.getElementById('adminCRTabOpen');
-      var current = (activeOpen && activeOpen.style.background.indexOf('184,115,51') !== -1) ? 'open' : 'resolved';
-      adminLoadCardReports(current);
     }
 
-    // Override editor — opens an inline form keyed by api_card_id.
-    // Pass reportId to auto-resolve the linked report on save.
+    async function changeReport(id,status,expected){
+      const patch={status,resolved_at:status==='open'?null:new Date().toISOString(),resolved_by:status==='open'?null:currentUser.id};
+      const result=await sb.from('card_reports').update(patch).eq('id',id).eq('status',expected).select('id');
+      if(result.error || result.data?.length!==1)throw Error('Report change unconfirmed');
+    }
+    async function adminResolveCardReport(id,next,expected){
+      if(!currentUser?.is_admin)return;
+      try{
+        await changeReport(id,next,expected);
+        showToast(next==='open'?'Report reopened':'Report dismissed');
+      }catch(_){showToast('Report change unconfirmed. Check the refreshed list.');}
+      adminLoadCardReports(cardReportFilter);
+    }
+
     async function adminOpenCardOverrideEditor(apiCardId, reportId) {
       if (!currentUser?.is_admin) return;
       // If apiCardId is null we're in "manual" mode — let the admin type it
@@ -1805,12 +1724,16 @@ function _pbInjectAdminMarkup(){
         prompted = prompted.trim();
       }
 
+      if(typeof prompted!=='string' || !prompted.trim()){showToast('Invalid card ID');return;}
+      if(document.getElementById('adminOverrideEditor') && !confirm('Discard the current correction draft?'))return;
+      const ticket=++editorTicket;
       // Fetch existing override (if any) + the live API data for context
       var override = null, apiData = null;
       try {
         var ov = await sb.from('card_overrides').select('*').eq('api_card_id', prompted).maybeSingle();
+        if(ov.error)throw ov.error;
         override = ov.data || null;
-      } catch(_) {}
+      } catch(_) {showToast('Unable to check existing corrections. Try again.');return;}
       try {
         var ar = await fetch('https://api.pokemontcg.io/v2/cards/' + encodeURIComponent(prompted));
         if (ar.ok) {
@@ -1819,8 +1742,8 @@ function _pbInjectAdminMarkup(){
         }
       } catch(_) {}
 
-      // Render the editor inline at the top of the reports list
-      var list = document.getElementById('adminCardReportsList');
+      if(ticket!==editorTicket || !currentUser?.is_admin)return;
+      var list = document.getElementById('cdEditor');
       if (!list) return;
       var current = function(field, fallback) {
         if (override && override[field] != null && override[field] !== '') return override[field];
@@ -1843,7 +1766,7 @@ function _pbInjectAdminMarkup(){
           '</div>' +
           (apiData
             ? '<div style="display:flex;gap:12px;margin-bottom:12px">' +
-                (apiImg ? '<img src="' + apiImg + '" style="width:80px;height:auto;flex-shrink:0;border:1px solid var(--border)" alt="" loading="lazy" decoding="async">' : '') +
+                (apiImg ? '<img src="' + _escHtml(apiImg) + '" style="width:80px;height:auto;flex-shrink:0;border:1px solid var(--border)" alt="" loading="lazy" decoding="async">' : '') +
                 '<div style="flex:1;font-size:.6rem;color:var(--muted);line-height:1.6">' +
                   '<div style="color:var(--text);font-size:.66rem;font-weight:600;margin-bottom:2px">CATALOG (live):</div>' +
                   '<div>' + _escHtml(apiName || '—') + '</div>' +
@@ -1863,9 +1786,9 @@ function _pbInjectAdminMarkup(){
           '<label style="font-size:.58rem;color:var(--muted);letter-spacing:.06em;display:block;margin-bottom:4px">Admin notes (optional)</label>' +
           '<textarea id="ovNotes" rows="2" style="width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 8px;font-family:inherit;font-size:.65rem;box-sizing:border-box;margin-bottom:10px">' + _escHtml(current('notes', '')) + '</textarea>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-            '<button onclick="adminSaveCardOverride(\'' + prompted + '\',' + (reportId ? '\'' + reportId + '\'' : 'null') + ')" style="font-size:.65rem;padding:7px 14px;border:1px solid var(--copper);background:var(--copper);color:#000;cursor:pointer;font-family:inherit;letter-spacing:.04em;font-weight:700">Save Override' + (reportId ? ' + Resolve Report' : '') + '</button>' +
+            '<button id="cdSave" style="font-size:.65rem;padding:7px 14px;border:1px solid var(--copper);background:var(--copper);color:#000;cursor:pointer;font-family:inherit;letter-spacing:.04em;font-weight:700">Save Override' + (reportId ? ' + Resolve Report' : '') + '</button>' +
             (override
-              ? '<button onclick="adminDeleteCardOverride(\'' + prompted + '\')" style="font-size:.6rem;padding:7px 14px;border:1px solid #ff6b6b;background:transparent;color:#ff6b6b;cursor:pointer;font-family:inherit;letter-spacing:.04em">Delete Override</button>'
+              ? '<button id="cdDelete" style="font-size:.6rem;padding:7px 14px;border:1px solid #ff6b6b;background:transparent;color:#ff6b6b;cursor:pointer;font-family:inherit;letter-spacing:.04em">Delete Override</button>'
               : '') +
             '<button onclick="adminPrefillFromCatalog(' + (apiData ? 'true' : 'false') + ')" style="font-size:.6rem;padding:7px 14px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;letter-spacing:.04em">Prefill from Catalog</button>' +
           '</div>' +
@@ -1876,8 +1799,12 @@ function _pbInjectAdminMarkup(){
       var existing = document.getElementById('adminOverrideEditor');
       if (existing) existing.remove();
       list.insertAdjacentHTML('afterbegin', editor);
+      list.querySelector('#cdSave').onclick=()=>adminSaveCardOverride(prompted,reportId);
+      const remove=list.querySelector('#cdDelete');
+      if(remove)remove.onclick=()=>adminDeleteCardOverride(prompted);
       // Stash live API data so prefill button works without refetching
       window._adminLastApiData = apiData;
+      list.scrollIntoView({block:'nearest'});
     }
 
     function _ovField(label, id, value, placeholder) {
@@ -1921,8 +1848,14 @@ function _pbInjectAdminMarkup(){
         updated_at:     new Date().toISOString(),
         updated_by:     currentUser.id
       };
-      if (st) _setProcessingText(st, 'Saving override…');
-      var res = await sb.from('card_overrides').upsert(payload, { onConflict: 'api_card_id' });
+      if(!st || st.dataset.busy)return;
+      _setProcessingText(st,'Saving override…');
+      st.dataset.busy='yes';
+      let res;
+      try{res=await sb.from('card_overrides').upsert(payload,{onConflict:'api_card_id'}).select('api_card_id');
+        if(!res.error && res.data?.length!==1)throw Error('No saved row returned');
+      }catch(error){res={error};}
+      if(res.error)delete st.dataset.busy;
       if (res.error) {
         var msg = (res.error.message || '').toLowerCase();
         if (msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1) {
@@ -1935,32 +1868,35 @@ function _pbInjectAdminMarkup(){
       }
 
       // If a report was attached, mark it resolved
-      if (reportId) {
-        await sb.from('card_reports').update({
-          status: 'resolved',
-          resolved_at: new Date().toISOString(),
-          resolved_by: currentUser.id
-        }).eq('id', reportId);
+      let resolved=false;
+      if(reportId){
+        try{await changeReport(reportId,'resolved','open');resolved=true;}catch(_){}
       }
-      // Refresh in-memory override cache so the new values flow to all
-      // subsequent add-card operations in this session.
-      try { await _loadCardOverrides(); } catch(_) {}
-
-      if (st) _setProcessingText(st, 'Saved');
-      showToast('Override saved' + (reportId ? ' · report resolved' : ''));
-      var existing = document.getElementById('adminOverrideEditor');
-      if (existing) existing.remove();
-      adminLoadCardReports(reportId ? 'open' : 'open');
+      try{await _loadCardOverrides();}catch(_){}
+      const message=!reportId?'Correction saved':resolved?'Correction saved · report resolved':
+        'Correction saved. Report update unconfirmed. Check the refreshed list.';
+      showToast(message);
+      st.closest('#adminOverrideEditor')?.remove();
+      adminLoadCardReports(cardReportFilter);
     }
 
     async function adminDeleteCardOverride(apiCardId) {
       if (!currentUser?.is_admin) return;
       if (!confirm('Delete the override for ' + apiCardId + '? Catalog data will be used as-is again.')) return;
-      var res = await sb.from('card_overrides').delete().eq('api_card_id', apiCardId);
-      if (res.error) { showToast('Delete failed: ' + res.error.message); return; }
+      const status=document.getElementById('ovStatus');
+      if(!status || status.dataset.busy)return;
+      status.dataset.busy='yes';
+      try{
+        const res=await sb.from('card_overrides').delete().eq('api_card_id',apiCardId).select('api_card_id');
+        if(res.error || res.data?.length!==1)throw Error('Delete unconfirmed');
+      }catch(_){
+        delete status.dataset.busy;
+        showToast('Deletion unconfirmed. Reload the correction before retrying.');
+        return;
+      }
+      try{await _loadCardOverrides();}catch(_){}
       showToast('Override deleted');
-      var existing = document.getElementById('adminOverrideEditor');
-      if (existing) existing.remove();
+      status.closest('#adminOverrideEditor')?.remove();
     }
     // ── End Admin Card Editor ─────────────────────────────────────────────
 
@@ -2046,7 +1982,7 @@ async function _moderateSuspendFromReport(reportId, listingId){
 }
 window._moderateSuspendFromReport = _moderateSuspendFromReport;
 
-function switchAdminTab(tab){
+function switchAdminTab(tab,queue){
   try{
     var root = document.getElementById('adminPage');
     if (!root) return;
@@ -2058,10 +1994,53 @@ function switchAdminTab(tab){
       t.setAttribute('aria-pressed', String(t === active));
     });
     root.querySelectorAll('.admin-panel').forEach(function(p){ p.classList.toggle('active', p.id === tab); });
+    if(tab==='adminCardData')cardDataView(queue==='adminContributionQueue'?'photos':'reports');
     if (tab === 'adminOverview' && typeof renderAdminOverview === 'function') renderAdminOverview();
     if (tab === 'adminModeration' && typeof loadContentReports === 'function') loadContentReports();
     if (tab === 'adminGiveaways' && typeof renderAdminGiveaways === 'function') renderAdminGiveaways();
   } catch(e){ console.warn('[admin] switchAdminTab', e); }
+}
+
+function cardDataView(key){
+  const root=document.getElementById('adminCardData');
+  root.querySelectorAll('[data-card-pane]').forEach(el=>el.hidden=el.dataset.cardPane!==key);
+  root.querySelectorAll('[data-card-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.cardTab===key)));
+  if(key==='reports' && typeof adminLoadCardReports==='function')adminLoadCardReports('open');
+  if(key==='photos' && typeof renderAdminContributionQueue==='function')renderAdminContributionQueue();
+}
+function cdNode(parent,tag,text,cls){
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  el.textContent=text??'';
+  parent.append(el);
+  return el;
+}
+function cdButton(parent,text,run,cls){
+  const button=cdNode(parent,'button',text,cls);
+  button.type='button';button.onclick=run;
+  return button;
+}
+function cdLink(parent,url,text){
+  try{
+    const parsed=new URL(url);
+    if(parsed.protocol==='https:'){
+      const link=cdNode(parent,'a',text);
+      link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';
+      return link;
+    }
+  }catch(_){}
+  return cdNode(parent,'span',text);
+}
+function cdPhoto(root,title,url){
+  const figure=cdNode(root,'figure');
+  cdNode(figure,'figcaption',title);
+  if(!url){cdNode(figure,'small','No image');return;}
+  const link=cdLink(figure,url,'');
+  if(!link.href){link.textContent='Image unavailable';return;}
+  const img=cdNode(link,'img');
+  img.alt=title;img.loading='lazy';img.referrerPolicy='no-referrer';
+  img.onerror=()=>{link.textContent='Could not load image';};
+  img.src=link.href;
 }
 
 // ── Giveaways admin ────────────────────────────────────────────────────────
@@ -3010,10 +2989,8 @@ function openAdminQueue(id){
   const panel = target?.closest('.admin-panel');
   if (!panel) return;
   if(id==='adminContentReportsPanel')document.getElementById('reportView').value='open';
-  switchAdminTab(panel.id);
-  if(id==='adminCardReportsList' && typeof adminLoadCardReports==='function')adminLoadCardReports('open');
+  switchAdminTab(panel.id,id);
   if(id==='adminDisputesPanel' && typeof loadAdminDisputes==='function')loadAdminDisputes();
-  if(id==='adminContributionQueue' && typeof renderAdminContributionQueue==='function')renderAdminContributionQueue();
   if(id==='adminSuspendedList' && typeof loadSuspendedListings==='function')loadSuspendedListings();
   let section = target;
   while (section.parentElement !== panel) section = section.parentElement;
@@ -3034,83 +3011,91 @@ function _ovTile(val, lbl, sub, target){
 // TCGplayer (card_prices source=tcgplayer) disagree by >= the ratio — the
 // signature of a mis-linked PriceCharting product. Client-side join so no
 // migration/RPC is needed; bounded so it stays an admin spot-tool.
+let cdAudit=null,cdChecking=false,cdClearing=false;
 async function renderAdminPriceMismatch(){
-  var box = document.getElementById('adminPriceMismatchList');
-  if (!box) return;
-  var threshold = Math.max(2, Number((document.getElementById('adminPmThreshold')||{}).value) || 4);
-  box.innerHTML = '<div style="font-size:.62rem;color:var(--muted)">Scanning…</div>';
-  try {
-    // 1) Pull TCGplayer comps (bounded to ~8k rows).
-    var tcg = {}, scanned = 0, page = 0, PAGE = 1000;
-    while (page < 8) {
-      var r = await sb.from('card_prices').select('catalog_id, value, source_url').eq('source','tcgplayer').gt('value', 0).range(page*PAGE, page*PAGE + PAGE - 1);
-      if (r.error || !r.data || !r.data.length) break;
-      r.data.forEach(function(x){ tcg[x.catalog_id] = { v: Number(x.value), url: x.source_url }; });
-      scanned += r.data.length;
-      if (r.data.length < PAGE) break;
-      page++;
+  if(!currentUser?.is_admin || cdChecking || cdClearing)return;
+  const owner=currentUser.id,box=document.getElementById('adminPriceMismatchList');
+  const button=document.getElementById('cdRun');
+  cdChecking=true;button.disabled=true;cdAudit=null;
+  box.textContent='Loading TCGplayer prices…';
+  try{
+    const comps=new Map(),rows=[];
+    let scanned=0;
+    while(scanned<8000){
+      const {data,error}=await sb.from('card_prices').select('catalog_id,value,source_url')
+        .eq('source','tcgplayer').gt('value',0).order('catalog_id',{ascending:true}).range(scanned,scanned+999);
+      if(error || !data)throw error;
+      data.forEach(c=>comps.set(c.catalog_id,c));
+      scanned+=data.length;
+      if(data.length<1000)break;
     }
-    var ids = Object.keys(tcg);
-    if (!ids.length) { box.innerHTML = '<div style="font-size:.62rem;color:var(--muted)">No TCGplayer comps found.</div>'; return; }
-    // 2) Pull catalog current_value for those ids (chunked) and compare.
-    var rows = [];
-    for (var i = 0; i < ids.length; i += 200) {
-      var cr = await sb.from('catalog').select('id,name,set_name,card_number,current_value,price_source_url,pricecharting_id,image_url').in('id', ids.slice(i, i + 200));
-      if (cr.data) cr.data.forEach(function(c){
-        var pc = Number(c.current_value) || 0, t = (tcg[c.id]||{}).v || 0;
-        if (pc > 0 && t > 0) {
-          var ratio = Math.max(pc, t) / Math.min(pc, t);
-          if (ratio >= threshold) rows.push({ c: c, pc: pc, tcg: t, ratio: ratio, tcgUrl: (tcg[c.id]||{}).url });
-        }
-      });
+    const ids=[...comps.keys()];
+    for(let i=0;i<ids.length;i+=150){
+      if(currentUser?.id!==owner || !currentUser.is_admin)return;
+      box.textContent='Checking '+Math.min(ids.length,i+150)+' of '+ids.length+' catalog records…';
+      const {data,error}=await sb.from('catalog').select('id,name,set_name,card_number,current_value,price_source_url,pricecharting_id')
+        .in('id',ids.slice(i,i+150));
+      if(error || !data)throw error;
+      for(const card of data){
+        const comp=comps.get(card.id),a=Number(card.current_value),b=Number(comp?.value);
+        if(a>0 && b>0)rows.push({card,comp,ratio:Math.max(a,b)/Math.min(a,b),gap:Math.abs(a-b)});
+      }
     }
-    rows.sort(function(a, b){ return b.ratio - a.ratio; });
-    if (!rows.length) { box.innerHTML = '<div style="font-size:.62rem;color:var(--muted)">No divergences ≥ ' + threshold + '× found (scanned ' + scanned + ' TCGplayer comps).</div>'; return; }
-    var top = rows.slice(0, 80);
-    box.innerHTML = '<div style="font-size:.58rem;color:var(--muted);margin-bottom:6px">' + rows.length + ' divergent card(s) ≥ ' + threshold + '× · showing ' + top.length + '</div>' + top.map(_pmRowHtml).join('');
-  } catch(e) { box.innerHTML = '<div style="font-size:.62rem;color:var(--red)">Scan failed: ' + (e.message || 'error') + '</div>'; }
+    if(currentUser?.id!==owner || !currentUser.is_admin)return;
+    cdAudit={rows,scanned,owner};
+    paintPriceAudit();
+  }catch(_){box.textContent='Check incomplete. A price source did not load. Run the check again.';}
+  finally{button.disabled=false;cdChecking=false;}
 }
-function _pmRowHtml(r){
-  var c = r.c;
-  var pcUrl = c.price_source_url || (c.pricecharting_id ? 'https://www.pricecharting.com/offers?product=' + encodeURIComponent(c.pricecharting_id) : null);
-  var tcgUrl = r.tcgUrl || ('https://www.tcgplayer.com/search/all/product?q=' + encodeURIComponent(c.name || ''));
-  if (window.tcgAffiliateUrl) tcgUrl = window.tcgAffiliateUrl(tcgUrl, 'admin-pricemon');
-  var rid = 'pm_' + String(c.id).replace(/[^a-z0-9]/gi, '_');
-  return '<div id="' + rid + '" style="display:flex;gap:10px;align-items:center;border:1px solid var(--border);background:var(--surface2);padding:8px 10px">'
-    + (c.image_url ? '<img src="' + c.image_url + '" loading="lazy" decoding="async" style="width:34px;height:47px;object-fit:contain;flex-shrink:0;background:var(--surface)">' : '')
-    + '<div style="flex:1;min-width:0">'
-    +   '<div style="font-size:.66rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(c.name || '?') + '</div>'
-    +   '<div style="font-size:.56rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(c.set_name || '') + (c.card_number ? (' #' + c.card_number) : '') + '</div>'
-    + '</div>'
-    + '<div style="text-align:right;flex-shrink:0;font-family:\'Space Mono\',monospace">'
-    +   '<div style="font-size:.6rem"><a href="' + (pcUrl || '#') + '" target="_blank" rel="noopener" style="color:var(--copper);text-decoration:none">PC $' + r.pc.toFixed(2) + ' ↗</a></div>'
-    +   '<div style="font-size:.6rem"><a href="' + tcgUrl + '" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">TCG $' + r.tcg.toFixed(2) + ' ↗</a></div>'
-    + '</div>'
-    + '<div style="flex-shrink:0;text-align:center;min-width:46px">'
-    +   '<div style="font-size:.68rem;font-weight:700;color:var(--red)">' + r.ratio.toFixed(1) + '×</div>'
-    +   '<button onclick="adminClearPcLink(\'' + c.id + '\')" style="margin-top:3px;font-size:.54rem;padding:3px 7px;border:1px solid var(--red);background:transparent;color:var(--red);cursor:pointer;font-family:inherit">Clear PC</button>'
-    + '</div>'
-  + '</div>';
-}
-async function adminClearPcLink(catalogId){
-  if (typeof pbConfirm === 'function') {
-    var ok = await pbConfirm('Clear the PriceCharting link + value for this card? The suggested price falls back to TCGplayer until the next enrichment re-matches it.', { confirmText: 'CLEAR', danger: true });
-    if (!ok) return;
+function paintPriceAudit(limit=20){
+  const audit=cdAudit;
+  if(!audit || currentUser?.id!==audit.owner || !currentUser.is_admin)return;
+  const box=document.getElementById('adminPriceMismatchList');
+  const threshold=Number(document.getElementById('adminPmThreshold').value);
+  if(!Number.isFinite(threshold)||threshold<2){box.textContent='Choose a ratio of 2 or higher.';return;}
+  const key=document.getElementById('cdSort').value==='gap'?'gap':'ratio';
+  const rows=audit.rows.filter(r=>r.ratio>=threshold).sort((a,b)=>b[key]-a[key]);
+  const usd=n=>'$'+Number(n).toFixed(2);
+  box.replaceChildren();
+  cdNode(box,'p',audit.rows.length+' comparable cards from '+audit.scanned+' prices · '+rows.length+' at least '+threshold+'× apart');
+  if(!audit.rows.length)cdNode(box,'small','No comparable prices available.');
+  for(const entry of rows.slice(0,limit)){
+    const {card,comp,ratio,gap}=entry;
+    const row=cdNode(box,'article');
+    cdNode(row,'strong',card.name);
+    cdNode(row,'small',[card.set_name,card.card_number && '#'+card.card_number,card.id].filter(Boolean).join(' · '));
+    cdNode(row,'div',ratio.toFixed(1)+'× · '+usd(gap)+' difference','cd-price');
+    const links=cdNode(row,'div','','cd-tools');
+    const pc=card.price_source_url || (card.pricecharting_id?'https://www.pricecharting.com/offers?product='+encodeURIComponent(card.pricecharting_id):null);
+    cdLink(links,pc,'Catalog '+usd(card.current_value));
+    let url=comp.source_url||'https://www.tcgplayer.com/search/all/product?q='+encodeURIComponent(card.name);
+    if(window.tcgAffiliateUrl)url=tcgAffiliateUrl(url,'admin-pricemon');
+    cdLink(links,url,'TCGplayer '+usd(comp.value));
+    if(card.pricecharting_id || /^https:\/\/(www\.)?pricecharting\.com\//i.test(pc))
+      cdButton(links,'Clear PriceCharting link',()=>clearReviewedPrice(entry,limit),'cd-danger');
   }
-  try {
-    var r = await sb.from('catalog').update({ price_source_url: null, pricecharting_id: null, current_value: null }).eq('id', catalogId).select('id');
-    if (r.error) { showToast('Failed: ' + r.error.message); return; }
-    var row = document.getElementById('pm_' + String(catalogId).replace(/[^a-z0-9]/gi, '_'));
-    if (row) row.style.display = 'none';
-    showToast('PC link cleared — re-matches on next sync');
-  } catch(e) { showToast('Failed: ' + (e.message || 'error')); }
+  if(rows.length>limit)cdButton(box,'Show more',()=>paintPriceAudit(limit+20));
+}
+async function clearReviewedPrice(entry,limit){
+  const audit=cdAudit,card=entry.card;
+  if(cdClearing || cdChecking || !currentUser?.is_admin || audit?.owner!==currentUser.id || !audit.rows.includes(entry))return;
+  cdClearing=true;
+  try{
+    const question='Clear the PriceCharting link and catalog value for '+card.name+' ('+card.id+')? This affects the shared catalog.';
+    if(!(await (typeof pbConfirm==='function'?pbConfirm(question):confirm(question))))return;
+    if(currentUser?.id!==audit.owner || !currentUser.is_admin)return;
+    let q=sb.from('catalog').update({price_source_url:null,pricecharting_id:null,current_value:null}).eq('id',card.id);
+    for(const field of ['price_source_url','pricecharting_id','current_value']){
+      q=card[field]==null?q.is(field,null):q.eq(field,card[field]);
+    }
+    const result=await q.select('id');
+    if(result.error || result.data?.length!==1)throw Error('Catalog changed');
+    audit.rows=audit.rows.filter(r=>r!==entry);
+    paintPriceAudit(limit);showToast('PriceCharting link cleared');
+  }catch(_){showToast('Change unconfirmed. Run the price check again.');}
+  finally{cdClearing=false;}
 }
 
-// Real app/site metrics for the Overview tab. All queries are defensive:
-// a failed/blocked query renders an em-dash rather than throwing. Money
-// fields (orders.platform_fee / orders.amount / shop_sales.total_price)
-// are treated as dollar-denominated, matching the Payments page.
-// Insights show observed outcomes only. Replacements are actions, not adjudicated errors.
 let pbInsightTicket = 0;
 async function loadAdminInsights() {
   const host=document.getElementById('pbInsights');
