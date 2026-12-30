@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js?v=791';
+  s.src = '/pb-admin.js?v=792';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -9466,7 +9466,7 @@ function _loadAdmin(){
     // currently-active cache entry for the convenience of legacy code.
     let _globalMovers = null;        // { up: [...], down: [...] }
     let _globalMoversLoading = false;
-    let _globalMoversCache = {};     // { 'p1-pct': {...}, 'p7-dollar': {...} }
+    const _globalMoversCache = {}; // game, period, sort and product type
 
     // Price Movers panel state. Four independent toggles, all binary.
     // Direction is now its own toggle so the panel shows just ONE list
@@ -9517,61 +9517,35 @@ function _loadAdmin(){
       try { renderDashboard(); } catch(_) {}
     };
 
-    async function _loadGlobalMovers(game_type = 'pokemon', period = null, sort = null, productType = null) {
-      var days = period || _moversPeriod;
-      var srt  = sort   || _moversSort;
-      var pt   = productType || _moversProductType;
-      var cacheKey = 'p' + days + '-' + srt + '-' + pt + '-' + game_type;
-      if (_globalMoversCache[cacheKey]) {
-        _globalMovers = _globalMoversCache[cacheKey];
-        return _globalMovers;
-      }
-      if (_globalMoversLoading) return null;
-      _globalMoversLoading = true;
-      window._globalMoversLoading = true;
-      console.log('[movers] loading start: game_type=' + game_type + ' period=' + days + 'd sort=' + srt + ' product=' + pt);
+    const moverKey=()=>[_moversGame,_moversPeriod,_moversSort,_moversProductType].join('|');
+    window.retryMarketMovers=function(){
+      delete _globalMoversCache[moverKey()];
+      renderDashboard();
+    };
+    async function _loadGlobalMovers(game_type,days,srt,pt) {
+      const cacheKey=[game_type,days,srt,pt].join('|');
+      _globalMoversLoading=true;
+      window._globalMoversLoading=true;
       try {
-        // Server-side computation via SQL RPC. The RPC does the
-        // DISTINCT-ON-oldest + delta math + sort + top-N in one query.
-        // Migration: migration_global_price_movers_rpc.sql (v3 — adds
-        // p_product_type for the Singles/Sealed dashboard toggle).
-        // 'all' fans out across every game (the RPC takes exactly one
-        // game_type) and merges; a single game hits the RPC directly.
-        var rows;
-        if (game_type === 'all') {
-          const _ALL_GAMES = ['pokemon', 'magic', 'yugioh', 'onepiece', 'gundam', 'lorcana', 'dbz'];
-          const _parts = await Promise.all(_ALL_GAMES.map(function(g) {
-            return sb.rpc('get_global_price_movers', {
-              p_game_type: g, p_days_back: days, p_top_n: 10,
-              p_min_pct: 0.5, p_sort: srt, p_product_type: pt, p_max_pct: 500,
-            }).then(function(r) {
-              return (r && !r.error && Array.isArray(r.data)) ? r.data : [];
-            }).catch(function() { return []; });
-          }));
-          rows = _parts.reduce(function(a, b) { return a.concat(b); }, []);
-        } else {
-          const { data, error } = await sb.rpc('get_global_price_movers', {
-            p_game_type:    game_type,
-            p_days_back:    days,
-            p_top_n:        10,
-            p_min_pct:      0.5,
-            p_sort:         srt,
-            p_product_type: pt,
-            p_max_pct:      500,
-          });
-
-          if (error) {
-            // PGRST202 = RPC function not found (migration not applied yet)
-            if (error.code === 'PGRST202' || (error.message || '').includes('function')) {
-              console.warn('[movers] RPC not installed yet — apply migration_global_price_movers_rpc.sql. Falling back to client-side.');
-              return await _loadGlobalMoversClientFallback(game_type);
+        const games=game_type==='all'?['pokemon','magic','yugioh','onepiece','gundam','lorcana','dbz']:[game_type];
+        const rows=[];
+        let failed=0;
+        // Bound parallel reads. An unavailable game must not look like a flat market.
+        for(let i=0;i<games.length;i+=2){
+          await Promise.all(games.slice(i,i+2).map(async game=>{
+            try{
+              const {data,error}=await sb.rpc('get_global_price_movers',{
+                p_game_type:game,p_days_back:days,p_top_n:10,p_min_pct:0.5,
+                p_sort:srt,p_product_type:pt,p_max_pct:500
+              });
+              if(error || !Array.isArray(data))throw error;
+              rows.push(...data);
+            }catch(error){
+              failed++;
+              console.warn('[movers] read failed',game,days,error?.code||'network');
             }
-            console.error('[movers] RPC error:', error);
-            _globalMoversLoading = false;
-            window._globalMoversLoading = false;
-            return null;
-          }
-          rows = data || [];
+          }));
+          if(cacheKey!==moverKey() || _moversScope!=='global')return;
         }
         const up   = rows.filter(r => r.direction === 'up').map(r => ({
           id: r.catalog_id, name: r.name, set_name: r.set_name,
@@ -9598,126 +9572,13 @@ function _loadAdmin(){
         // 'all' merges up to 7 games' rows — cap each list to a sane length.
         const _upTop = up.slice(0, 10), _downTop = down.slice(0, 10);
 
-        _globalMovers = { up: _upTop, down: _downTop, game_type, period: days, sort: srt, productType: pt };
+        _globalMovers = { up: _upTop, down: _downTop, failed, total:games.length, game_type, period: days, sort: srt, productType: pt };
+        _globalMovers.expiresAt=Date.now()+(failed?60000:900000);
         _globalMoversCache[cacheKey] = _globalMovers;
-        _globalMoversLoading = false;
-        console.log('[movers] loaded via RPC: ' + up.length + ' up, ' + down.length + ' down (key=' + cacheKey + ')');
         window._globalMovers = _globalMovers;
-        window._globalMoversLoading = false;
-        return _globalMovers;
-      } catch (e) {
-        _globalMoversLoading = false;
-        console.error('[movers] load failed:', e);
-        window._globalMoversLoading = false;
-        return null;
-      }
-    }
-
-    // Fallback for users where the RPC migration hasn't been applied —
-    // does the same logic client-side. Slower (paginates all history +
-    // catalog) but works without the function installed. Once the
-    // migration runs in Supabase this path is never hit.
-    // Honors _moversPeriod + _moversSort so the fallback returns
-    // results consistent with the user's toggle selection.
-    async function _loadGlobalMoversClientFallback(game_type = 'pokemon') {
-      try {
-        var days = _moversPeriod;
-        var srt  = _moversSort;
-        var pt   = _moversProductType;
-        var cacheKey = 'p' + days + '-' + srt + '-' + pt + '-' + game_type;
-        const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
-          .toISOString().slice(0, 10);
-        const PAGE = 1000;
-        let offset = 0;
-        const hist = [];
-        while (true) {
-          const { data: chunk, error: histErr } = await sb
-            .from('catalog_price_history')
-            .select('catalog_id, recorded_value, recorded_at, source')
-            .eq('game_type', game_type)
-            .gte('recorded_at', cutoff)
-            .order('recorded_at', { ascending: true })
-            .range(offset, offset + PAGE - 1);
-          if (histErr || !chunk) { _globalMoversLoading = false; return null; }
-          hist.push(...chunk);
-          if (chunk.length < PAGE) break;
-          offset += PAGE;
-          if (offset > 500000) break;
-        }
-        // Track the earliest in-window value overall (.any) AND the earliest
-        // tcgplayer-source value (.tcg), so a TCGplayer-spine card can baseline
-        // ONLY against tcgplayer history — never a cross-source PriceCharting
-        // point (which fabricates +99,000% moves). Mirrors the movers RPC.
-        const oldByCatalog = new Map();
-        for (const row of hist) {
-          let e = oldByCatalog.get(row.catalog_id);
-          if (!e) { e = { any: null, tcg: null }; oldByCatalog.set(row.catalog_id, e); }
-          const v = Number(row.recorded_value);
-          if (e.any === null) e.any = v;
-          if (e.tcg === null && row.source === 'tcgplayer') e.tcg = v;
-        }
-        if (!oldByCatalog.size) {
-          // Cache empty result too, so we don't spam the network.
-          var emptyResult = { up: [], down: [], game_type, period: days, sort: srt, productType: pt };
-          _globalMovers = emptyResult;
-          _globalMoversCache[cacheKey] = emptyResult;
-          _globalMoversLoading = false;
-          return emptyResult;
-        }
-        const ids = [...oldByCatalog.keys()];
-        const cards = [];
-        const CHUNK = 200;
-        for (let i = 0; i < ids.length; i += CHUNK) {
-          const slice = ids.slice(i, i + CHUNK);
-          const { data } = await sb.from('catalog')
-            .select('id, name, set_name, image_url, current_value, game_type, product_type, market_price_source')
-            .in('id', slice);
-          if (data) cards.push(...data);
-        }
-        const movers = [];
-        for (const c of cards) {
-          // Product-type filter applied client-side here (the SQL fallback
-          // pulls the column so we can scope to singles vs sealed before
-          // the top-N cut).
-          var cpt = (c.product_type || 'single');
-          if (pt === 'single' && cpt !== 'single') continue;
-          if (pt === 'sealed' && cpt === 'single') continue;
-          const cur = Number(c.current_value || 0);
-          const _e = oldByCatalog.get(c.id) || {};
-          const _spine = String(c.market_price_source || '').toLowerCase() === 'tcgplayer';
-          const old = _spine ? _e.tcg : _e.any;   // spine cards: tcgplayer baseline only
-          if (!cur || !old || Math.abs(cur - old) < 0.01) continue;
-          const delta    = cur - old;
-          const deltaPct = (delta / old) * 100;
-          if (Math.abs(deltaPct) < 0.5) continue;
-          if (Math.abs(deltaPct) > 500) continue;   // sanity cap, mirrors RPC p_max_pct
-
-          movers.push({
-            id: c.id, name: c.name, set_name: c.set_name,
-            image_url: c.image_url,
-            currentVal: cur, oldVal: old, delta, deltaPct,
-          });
-        }
-        // Honor the user's sort choice (% or $) in the fallback too.
-        var sortKeyFn = srt === 'dollar'
-          ? (m => Math.abs(m.delta))
-          : (m => Math.abs(m.deltaPct));
-        const up   = movers.filter(m => m.delta >= 0)
-                           .sort((a, b) => sortKeyFn(b) - sortKeyFn(a)).slice(0, 10);
-        const down = movers.filter(m => m.delta < 0)
-                           .sort((a, b) => sortKeyFn(b) - sortKeyFn(a)).slice(0, 10);
-        var result = { up, down, game_type, period: days, sort: srt, productType: pt };
-        _globalMovers = result;
-        _globalMoversCache[cacheKey] = result;  // ← critical: prevents re-fire loop
-        _globalMoversLoading = false;
-        console.log('[movers] fallback loaded: ' + up.length + ' up, ' + down.length + ' down (key=' + cacheKey + ')');
-        window._globalMovers = _globalMovers;
-        window._globalMoversLoading = false;
-        return _globalMovers;
-      } catch (e) {
-        _globalMoversLoading = false;
-        console.error('[movers] fallback failed:', e);
-        return null;
+      } finally {
+        _globalMoversLoading=false;
+        window._globalMoversLoading=false;
       }
     }
 
@@ -10005,12 +9866,21 @@ function _loadAdmin(){
     }
 
     function buildMovers(cards) {
-      // Lazy-trigger BOTH snapshot loads on first render. When either
-      // resolves it kicks off a re-render so the panel populates without
-      // blocking. Global movers come from catalog_price_history (written
-      // by refresh_catalog_prices.py at 3am); user movers come from the
-      // per-user price_history table. Cache keyed by period so the
-      // 24h/7d toggle switches without re-fetching.
+      if(_moversScope==='global'){
+        const key=moverKey();
+        if(_globalMoversCache[key]?.expiresAt<=Date.now())delete _globalMoversCache[key];
+        const active=_globalMoversCache[key];
+        if(!active && !_globalMoversLoading){
+          _loadGlobalMovers(_moversGame,_moversPeriod,_moversSort,_moversProductType).then(()=>{
+            if(_moversScope==='global')renderDashboard();
+          });
+        }
+        if(!active)return '<div role="status">Loading market data…</div>';
+        const warning=active.failed ? '<div role="status">'+
+          (active.failed===active.total?'Market data unavailable.':'Partial results · '+active.failed+ (active.failed===1?' game unavailable.':' games unavailable.'))+
+          ' <button class="btn-outline" onclick="retryMarketMovers()">Retry</button></div>' : '';
+        return warning+(_renderGlobalMovers(active) || (warning?'':'<div>No market movement at this threshold — try a wider period.</div>'));
+      }
       const _activePeriod = _moversPeriod || 7;
       const cached = _priceHistorySnapshots[_activePeriod];
       if (cached && (cached.day !== pbHistoryDay(_activePeriod) || cached.viewer !== currentUser?.id || cached.retryAfter <= Date.now())) {
@@ -10021,19 +9891,6 @@ function _loadAdmin(){
           if (snap) renderDashboard();
         });
       }
-      // Re-load the global movers for the currently-selected period+sort+
-      // product_type if we don't already have that combo cached.
-      var _cacheKey = 'p' + _moversPeriod + '-' + _moversSort + '-' + _moversProductType + '-' + _moversGame;
-      if (!_globalMoversCache[_cacheKey] && !_globalMoversLoading) {
-        _loadGlobalMovers(_moversGame, _moversPeriod, _moversSort, _moversProductType).then(g => {
-          if (g) renderDashboard();
-        });
-      }
-      var _activeGlobal = _globalMoversCache[_cacheKey] || null;
-      // Honor scope toggle: when user selected "Personal", suppress the
-      // global market section so the panel only shows their collection.
-      const globalHtml = (_moversScope === 'global' && _activeGlobal)
-        ? _renderGlobalMovers(_activeGlobal) : '';
       const snap = _priceHistorySnapshots[_activePeriod] || null;
       const _periodLabel = (_activePeriod === 1) ? '24h' : (_activePeriod + 'd');
       const movers = [];
@@ -10061,19 +9918,6 @@ function _loadAdmin(){
         movers.push({ ...c, delta, deltaPct, oldVal, currentVal, periodLabel });
       }
 
-      // Loader-state messaging. When scope = 'global', we ONLY render
-      // the global market section (no personal collection section).
-      // When scope = 'personal', we render only the user collection.
-      if (_moversScope === 'global') {
-        // Global-only view. If we have global data, show it. Otherwise
-        // show a "loading" or "no data" placeholder.
-        if (globalHtml) return globalHtml;
-        return `<div class="dash-chart-section" style="margin-bottom:16px">
-          <div style="font-size:.66rem;color:var(--muted);margin-bottom:8px;letter-spacing:.08em">MARKET · last ${_periodLabel}</div>
-          <div style="font-size:.72rem;color:var(--muted);padding:8px 0">${_globalMoversLoading ? 'Loading market data…' : 'No market movement at this threshold — try a wider period.'}</div>
-        </div>`;
-      }
-      // Personal scope: omit globalHtml entirely.
       if (!movers.length) {
         const yourHeader = `<div style="font-size:.66rem;color:var(--muted);margin-bottom:8px;letter-spacing:.08em">YOUR COLLECTION · last ${_periodLabel}</div>`;
         if (_priceHistoryLoading[_activePeriod]) {

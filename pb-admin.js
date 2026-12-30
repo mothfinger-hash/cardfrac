@@ -50,7 +50,6 @@ function _pbInjectAdminMarkup(){
     #adminCardData .cd-tools button:is(:hover,:focus-visible){border-color:var(--accent)}
     #adminCardData .cd-tools button[aria-pressed=true],#adminCardData .cd-tools .cd-primary{color:var(--text-on-accent,#061b1c);background:var(--accent);font-weight:bold}
     #adminCardData .cd-tools .cd-danger{color:var(--red)}
-    #adminCardData #adminPmThreshold{font-size:16px;width:80px}
     #adminCardData article{padding:14px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);margin-top:10px}
     #adminCardData article .cd-tools{margin:10px 0 0}
     #adminCardData .cd-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -377,14 +376,12 @@ function _pbInjectAdminMarkup(){
       <div id="adminContributionQueue">Loading contributions…</div>
     </div>
     <div class="cd-pane" data-card-pane="prices" hidden>
-      <h3>Price discrepancies</h3>
-      <p>Compare up to 8,000 TCGplayer prices with catalog values. Check the printing, condition and source before clearing a link.</p>
+      <h3>Catalog price sync</h3>
+      <p>Check 500 TCGplayer feed rows at a time against saved catalog prices. A match means the saved value agrees with the feed. Independent PriceCharting quotes are unavailable.</p>
       <div class="cd-tools">
-        <label>Minimum ratio <input id="adminPmThreshold" type="number" inputmode="decimal" value="4" min="2" step="0.5" oninput="paintPriceAudit()">×</label>
-        <select id="cdSort" aria-label="Price sort" onchange="paintPriceAudit()"><option value="ratio">Highest ratio</option><option value="gap">Largest dollar gap</option></select>
         <button id="cdRun" onclick="renderAdminPriceMismatch()">Run check</button>
       </div>
-      <div id="adminPriceMismatchList" role="status">Run a check to compare prices.</div>
+      <div id="adminPriceMismatchList" role="status">Run a check to verify sync.</div>
     </div>
     <div data-card-pane="tools" hidden>
     <!-- Community Layout Reports — user-shared binder-page layouts that crossed
@@ -3132,93 +3129,63 @@ function _ovTile(val, lbl, sub, target){
 }
 
 // ── Price Mismatch Audit ────────────────────────────────────────────────
-// Surfaces catalog rows where PriceCharting (catalog.current_value) and
-// TCGplayer (card_prices source=tcgplayer) disagree by >= the ratio — the
-// signature of a mis-linked PriceCharting product. Client-side join so no
-// migration/RPC is needed; bounded so it stays an admin spot-tool.
-let cdAudit=null,cdChecking=false,cdClearing=false;
-async function renderAdminPriceMismatch(){
-  if(!currentUser?.is_admin || cdChecking || cdClearing)return;
+// Same-source consistency only. The reseat job copies positive TCGplayer
+// prices to catalog.current_value. A catalog link is not a second quote.
+let cdAudit=null,cdChecking=false;
+async function renderAdminPriceMismatch(next=false){
+  if(!currentUser?.is_admin || cdChecking)return;
   const owner=currentUser.id,box=document.getElementById('adminPriceMismatchList');
   const button=document.getElementById('cdRun');
+  const after=next && cdAudit?.owner===owner ? cdAudit.cursor : null;
   cdChecking=true;button.disabled=true;cdAudit=null;
   box.textContent='Loading TCGplayer prices…';
   try{
-    const comps=new Map(),rows=[];
-    let scanned=0;
-    while(scanned<8000){
-      const {data,error}=await sb.from('card_prices').select('catalog_id,value,source_url')
-        .eq('source','tcgplayer').gt('value',0).order('catalog_id',{ascending:true}).range(scanned,scanned+999);
-      if(error || !data)throw error;
-      data.forEach(c=>comps.set(c.catalog_id,c));
-      scanned+=data.length;
-      if(data.length<1000)break;
-    }
-    const ids=[...comps.keys()];
-    for(let i=0;i<ids.length;i+=150){
-      if(currentUser?.id!==owner || !currentUser.is_admin)return;
-      box.textContent='Checking '+Math.min(ids.length,i+150)+' of '+ids.length+' catalog records…';
-      const {data,error}=await sb.from('catalog').select('id,name,set_name,card_number,current_value,price_source_url,pricecharting_id')
-        .in('id',ids.slice(i,i+150));
-      if(error || !data)throw error;
-      for(const card of data){
-        const comp=comps.get(card.id),a=Number(card.current_value),b=Number(comp?.value);
-        if(a>0 && b>0)rows.push({card,comp,ratio:Math.max(a,b)/Math.min(a,b),gap:Math.abs(a-b)});
-      }
-    }
+    let query=sb.from('card_prices')
+      .select('catalog_id,value,source_url,recorded_at,catalog(id,name,set_name,card_number,current_value,market_price_source)')
+      .eq('source','tcgplayer').gt('value',0);
+    if(after)query=query.gt('catalog_id',after);
+    const {data,error}=await query.order('catalog_id',{ascending:true}).limit(501);
     if(currentUser?.id!==owner || !currentUser.is_admin)return;
-    cdAudit={rows,scanned,owner};
+    if(error || !Array.isArray(data))throw error;
+    const page=data.slice(0,500),rows=[];
+    let synced=0,missing=0,source=0;
+    for(const comp of page){
+      const card=comp.catalog;
+      const a=Number(card?.current_value),b=Number(comp.value);
+      let issue;
+      if(!card || !(a>0)){issue='Missing catalog price';missing++;}
+      else if(card.market_price_source!=='tcgplayer'){issue='Different or unknown source';source++;}
+      else if(a===b){synced++;continue;}
+      else issue='Price out of sync';
+      rows.push({card,comp,issue,gap:issue==='Price out of sync'?Math.abs(a-b):null});
+    }
+    cdAudit={rows,owner,synced,missing,source,scanned:page.length,cursor:data.length>500?page[499].catalog_id:null};
     paintPriceAudit();
-  }catch(_){box.textContent='Check incomplete. A price source did not load. Run the check again.';}
+  }catch(_){box.textContent='Check incomplete. Catalog or feed unavailable. Run the check again.';}
   finally{button.disabled=false;cdChecking=false;}
 }
 function paintPriceAudit(limit=20){
   const audit=cdAudit;
   if(!audit || currentUser?.id!==audit.owner || !currentUser.is_admin)return;
   const box=document.getElementById('adminPriceMismatchList');
-  const threshold=Number(document.getElementById('adminPmThreshold').value);
-  if(!Number.isFinite(threshold)||threshold<2){box.textContent='Choose a ratio of 2 or higher.';return;}
-  const key=document.getElementById('cdSort').value==='gap'?'gap':'ratio';
-  const rows=audit.rows.filter(r=>r.ratio>=threshold).sort((a,b)=>b[key]-a[key]);
-  const usd=n=>'$'+Number(n).toFixed(2);
   box.replaceChildren();
-  cdNode(box,'p',audit.rows.length+' comparable cards from '+audit.scanned+' prices · '+rows.length+' at least '+threshold+'× apart');
-  if(!audit.rows.length)cdNode(box,'small','No comparable prices available.');
-  for(const entry of rows.slice(0,limit)){
-    const {card,comp,ratio,gap}=entry;
+  if(!audit.scanned){box.textContent='No TCGplayer prices returned. Sync status unknown.';return;}
+  const {synced,missing,source,scanned}=audit;
+  cdNode(box,'p',scanned+' sampled · '+synced+' in sync · '+(scanned-synced-missing-source)+' out of sync · '+missing+' missing · '+source+' other or unknown source');
+  const rows=audit.rows.slice().sort((a,b)=>(b.gap??-1)-(a.gap??-1));
+  if(rows.length)cdNode(box,'small','Check the latest TCGplayer import and catalog sync before changing any prices.');
+  for(const {card,comp,issue,gap} of rows.slice(0,limit)){
     const row=cdNode(box,'article');
-    cdNode(row,'strong',card.name);
-    cdNode(row,'small',[card.set_name,card.card_number && '#'+card.card_number,card.id].filter(Boolean).join(' · '));
-    cdNode(row,'div',ratio.toFixed(1)+'× · '+usd(gap)+' difference','cd-price');
+    cdNode(row,'strong',card?.name||comp.catalog_id);
+    cdNode(row,'small',[card?.set_name,card?.card_number && '#'+card.card_number,comp.catalog_id].filter(Boolean).join(' · '));
+    cdNode(row,'div',issue+(gap==null?'':' · $'+gap.toFixed(2)+' difference'),'cd-price');
     const links=cdNode(row,'div','','cd-tools');
-    const pc=card.price_source_url || (card.pricecharting_id?'https://www.pricecharting.com/offers?product='+encodeURIComponent(card.pricecharting_id):null);
-    cdLink(links,pc,'Catalog '+usd(card.current_value));
-    let url=comp.source_url||'https://www.tcgplayer.com/search/all/product?q='+encodeURIComponent(card.name);
-    if(window.tcgAffiliateUrl)url=tcgAffiliateUrl(url,'admin-pricemon');
-    cdLink(links,url,'TCGplayer '+usd(comp.value));
-    if(card.pricecharting_id || /^https:\/\/(www\.)?pricecharting\.com\//i.test(pc))
-      cdButton(links,'Clear PriceCharting link',()=>clearReviewedPrice(entry,limit),'cd-danger');
+    cdNode(links,'span',card?.current_value>0?'Catalog $'+Number(card.current_value).toFixed(2):'Catalog unavailable');
+    cdLink(links,comp.source_url,'TCGplayer $'+Number(comp.value).toFixed(2));
+    if(comp.recorded_at)cdNode(row,'small','Feed recorded '+new Date(comp.recorded_at).toLocaleString());
   }
   if(rows.length>limit)cdButton(box,'Show more',()=>paintPriceAudit(limit+20));
-}
-async function clearReviewedPrice(entry,limit){
-  const audit=cdAudit,card=entry.card;
-  if(cdClearing || cdChecking || !currentUser?.is_admin || audit?.owner!==currentUser.id || !audit.rows.includes(entry))return;
-  cdClearing=true;
-  try{
-    const question='Clear the PriceCharting link and catalog value for '+card.name+' ('+card.id+')? This affects the shared catalog.';
-    if(!(await (typeof pbConfirm==='function'?pbConfirm(question):confirm(question))))return;
-    if(currentUser?.id!==audit.owner || !currentUser.is_admin)return;
-    let q=sb.from('catalog').update({price_source_url:null,pricecharting_id:null,current_value:null}).eq('id',card.id);
-    for(const field of ['price_source_url','pricecharting_id','current_value']){
-      q=card[field]==null?q.is(field,null):q.eq(field,card[field]);
-    }
-    const result=await q.select('id');
-    if(result.error || result.data?.length!==1)throw Error('Catalog changed');
-    audit.rows=audit.rows.filter(r=>r!==entry);
-    paintPriceAudit(limit);showToast('PriceCharting link cleared');
-  }catch(_){showToast('Change unconfirmed. Run the price check again.');}
-  finally{cdClearing=false;}
+  if(audit.cursor)cdButton(box,'Check next sample',()=>renderAdminPriceMismatch(true));
 }
 
 let pbInsightTicket = 0;
