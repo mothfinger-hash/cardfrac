@@ -25,7 +25,7 @@ async function simulate(spread,cores,fail=false){
     currentUser:{id:'test'},window:{_getClipEmbedding:id=>service(1,id,35)},
     _stitchForOcr:async id=>id,ocrCardText:id=>service(0,id,id%3===0?300:100),
     async lookup(id){await service(2,id,50);return [{id,name:'Test '+id}]},
-    incrementUsage(){usage++},checkBadge_scanner(){},renderMultiScanReview(){reviews++}
+    showToast(){},async pbScanQuota(type,use){assert.equal(type,'bulk');if(use)usage++;return true},checkBadge_scanner(){},renderMultiScanReview(){reviews++}
   });
   // Replace parsing/ranking and network only. Retain the actual finally block.
   vm.runInContext(part(src,'async function runMatch(dataURL, opts)','// Count the scan only now')+

@@ -4548,32 +4548,8 @@
         return [];
       }
 
-      // ── Per-tier monthly scanner usage gate (non-silent scans only) ─────────
-      if (!silent && currentUser) {
-        const used  = getUsageCount('scan');
-        const limit = scannerLimit();
-        if (used >= limit) {
-          // Determine which tier to upsell to
-          const nextTier = tierAtLeast('enthusiast') ? null
-                         : tierAtLeast('collector') ? 'enthusiast' : 'collector';
-          const remaining = 'Monthly scan limit reached (' + limit + '/month).';
-          setScanStatus(remaining + (nextTier ? ' Upgrade for more.' : ' Contact us to move to Shop.'));
-          if (nextTier) {
-            setTimeout(() => openPricingModalWithPromo(nextTier), 900);
-          } else {
-            // Vendor at limit — direct to shop contact form
-            setTimeout(() => { openPricingModal(); setTimeout(openShopIntake, 300); }, 900);
-          }
-          return [];
-        }
-        // Show remaining uses for free tier as a soft nudge
-        if (!tierAtLeast('collector')) {
-          const left = limit - used - 1;
-          if (left <= 2) setScanStatus(left === 0
-            ? 'Last free scan this month — upgrade for more.'
-            : left + ' free scan' + (left === 1 ? '' : 's') + ' remaining this month.');
-        }
-      }
+      const quotaOwner=silent ? null : currentUser?.id;
+      if(quotaOwner && !(await pbScanQuota('scan',false,quotaOwner,setScanStatus))) return [];
 
       const pipeline=opts?.pipeline;
       let releaseCatalog;
@@ -4624,8 +4600,9 @@
 
         // Count the scan only now that the backend round-trip succeeded — an
         // offline or errored scan throws above into catch and never burns quota.
-        if (!silent && currentUser) {
-          incrementUsage('scan');
+        if (!silent && quotaOwner!==currentUser?.id) return [];
+        if (quotaOwner) {
+          if(!(await pbScanQuota('scan',true,quotaOwner,setScanStatus))) return [];
           try { checkBadge_scanner(); } catch(_) {}
         }
 
@@ -5408,26 +5385,13 @@
 
     // ── MULTI-SCAN (vendor+) ───────────────────────────────────────────────────
     let _multiScanResults = [];
+    let pbBulkPending=false;
     let _msSpreadDataURL  = null;
 
     function openMultiScan() {
       if (!currentUser) { showToast('Sign in to use multi-scan'); return; }
-      // Collector+ can access bulk scan (vendor is collector+)
-      if (!tierAtLeast('collector')) { openPricingModalWithPromo('collector'); return; }
-
-      // Monthly bulk-session gate
-      const bulkUsed  = getUsageCount('bulk');
-      const bulkLimit = bulkSessionLimit();
-      if (bulkUsed >= bulkLimit) {
-        const nextTier = tierAtLeast('enthusiast') ? null : 'enthusiast';
-        if (nextTier) {
-          showToast('Monthly bulk scan limit reached (' + bulkLimit + '). Upgrading unlocks more.');
-          setTimeout(() => openPricingModalWithPromo(nextTier), 600);
-        } else {
-          // Vendor at their limit — contact us
-          showToast('Monthly bulk limit reached (' + bulkLimit + '). Contact us to move to Shop.');
-          setTimeout(() => { openPricingModal(); setTimeout(openShopIntake, 300); }, 600);
-        }
+      if (!tierAtLeast('enthusiast') || bulkSessionLimit()===0) {
+        openPricingModalWithPromo('enthusiast');
         return;
       }
       _multiScanResults = [];
@@ -5441,6 +5405,7 @@
       document.getElementById('msMultiInput').value   = '';
       document.getElementById('msSpreadInput').value  = '';
       openModal('multiScanModal');
+      void pbScanQuota('bulk',false,currentUser.id,showToast);
     }
 
     // Utility: read a File (or {_dataURL}) as a dataURL
@@ -5648,6 +5613,7 @@
       if (!_msSpreadDataURL) return;
       // Hard cap: max 3×3 grid to keep OCR reliable
       if (rows > 3 || cols > 3) { showToast('Max grid size is 3 × 3'); return; }
+      const batchOwner=currentUser?.id;
       const source=_msSpreadDataURL;
       _msSpreadDataURL=null; // prevent a second tap from spending another session
       const picker=document.getElementById('msSpreadPicker');
@@ -5668,7 +5634,15 @@
         showToast('Could not read this photo. Try a different image.');
         return;
       }
-      if(session===_multiScanResults) return startMultiScanProcessing(crops,rows===3 && cols===3);
+      if(session!==_multiScanResults) return;
+      if(batchOwner===currentUser?.id) await startMultiScanProcessing(crops,rows===3 && cols===3);
+      if(session===_multiScanResults) {
+        progress.style.display='none';
+        if(batchOwner===currentUser?.id) {
+          _msSpreadDataURL=source;
+          picker.style.display='block';
+        } else document.getElementById('msPickerView').style.display='block';
+      }
     }
 
     // Called when user picks multiple photos
@@ -5682,8 +5656,12 @@
       }
       // Absolute safety cap (no one should need more than 100 individual photos at once)
       if (fileList.length > 100) { showToast('Max 100 images at once'); return; }
+      const session=_multiScanResults,batchOwner=currentUser?.id;
       var dataURLs = await Promise.all(Array.from(fileList).map(readFileAsDataURL));
-      startMultiScanProcessing(dataURLs);
+      if(session===_multiScanResults && batchOwner===currentUser?.id) {
+        document.getElementById('msMultiInput').value='';
+        await startMultiScanProcessing(dataURLs);
+      }
     }
 
     // Core processing loop — receives array of dataURL strings
@@ -5901,8 +5879,13 @@
     }
 
     async function startMultiScanProcessing(dataURLs, spread=false) {
-      // Count this as one bulk session
-      incrementUsage('bulk');
+      // Debit once per batch. Single-card workers are silent.
+      if(!dataURLs.length || pbBulkPending || !currentUser?.id) return;
+      const picker=_multiScanResults;
+      pbBulkPending=true;
+      try {
+        if(!(await pbScanQuota('bulk',true,currentUser.id,showToast)) || picker!==_multiScanResults) return;
+      } finally { pbBulkPending=false; }
       _multiScanResults = dataURLs.map(function(url) {
         return { thumb: url, status: 'pending', matches: [], included: true, selectedMatch: null };
       });
