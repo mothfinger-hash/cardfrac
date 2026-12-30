@@ -17,7 +17,9 @@ const { createClient } = require('@supabase/supabase-js');
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
+const jobResponse = require('./_lib/job-health');
 module.exports = async function handler(req, res) {
+  const finish = jobResponse(sb,res,'expire-grants');
   const secret = process.env.CRON_SECRET;
   if (secret) {
     const ok = req.headers.authorization === 'Bearer ' + secret
@@ -29,11 +31,11 @@ module.exports = async function handler(req, res) {
     const { data, error } = await sb.rpc('expire_granted_tiers');
     if (error) {
       console.error('[expire-grants-cron] RPC error', error.message);
-      return res.status(500).json({ error: error.message });
+      return finish(500, { error: error.message });
     }
-    return res.status(200).json({ ok: true, downgraded: data || 0 });
+    return finish(200, { ok: true, downgraded: data || 0 });
   } catch (e) {
     console.error('[expire-grants-cron]', e && e.message);
-    return res.status(500).json({ error: String((e && e.message) || e) });
+    return finish(500, { error: String((e && e.message) || e) });
   }
 };

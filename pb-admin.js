@@ -19,6 +19,85 @@ function _pbInjectAdminMarkup(){
     </div>
     <div id="priceRefreshStatus" style="display:none;font-size:.82rem;padding:10px 14px;border:1px solid var(--border);background:var(--surface2);margin-bottom:16px"></div>
 <style>
+    #pbHealth,#adminSystem>details{border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);padding:clamp(12px,2vw,22px);font:14px/1.5 'Space Mono',monospace;overflow-wrap:anywhere}
+    #adminSystem>details{margin-top:12px}
+    #adminSystem summary{cursor:pointer;padding:7px 0}
+    #adminSystem>details:last-child>summary{color:var(--red)}
+    #pbHealth .ph-head,#pbHealth article{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+    #pbHealth small,#pbHealth h4{color:var(--accent);font-weight:bold;letter-spacing:.08em;text-transform:uppercase}
+    #pbHealth h3{margin:0;font:800 20px 'Orbitron',monospace}
+    #pbHealth h4{font-size:13px;margin:20px 0 8px}
+    #pbHealth button{border-radius:9px;padding:10px 14px;min-height:44px;font:bold 13px monospace;color:#041e1b;cursor:pointer;background:var(--accent);border:0}
+    #pbHealth button:disabled{opacity:.6}
+    #pbHealth article{border:1px solid var(--border);background:var(--surface2);padding:12px;margin:6px 0;border-radius:10px}
+    #pbHealth article span{border:1px solid currentColor;border-radius:14px;padding:2px 9px;font-size:12px;color:var(--muted)}
+    #pbHealth article p,#pbHealth details{color:var(--muted);font-size:13px;flex-basis:100%;margin:0}
+    #pbHealth [data-state=good] span{color:var(--accent)}
+    #pbHealth [data-state=warn] span,#pbHealth #phStatus{color:var(--copper)}
+    #pbHealth [data-state=bad] span{color:var(--red)}
+    #pbHealth details{margin-top:16px}
+    #adminCardData [hidden]{display:none!important}
+    #adminCardData .cd-pane{background:var(--surface);padding:clamp(10px,2vw,20px);border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
+    #adminCardData .cd-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+    #adminCardData .cd-tools h3{margin-right:auto}
+    #adminCardData h3{font:700 15px 'Orbitron',monospace;color:var(--text);margin:5px 0}
+    #adminCardData .cd-pane{font:14px/1.5 'Space Mono',monospace;color:var(--text)}
+    #adminCardData .cd-pane :is(small,p,figcaption){display:block;color:var(--muted);font-size:13px;margin:5px 0 12px}
+    #adminCardData .cd-pane a{color:var(--accent)}
+    #adminCardData :is(.cd-tools,.cd-pane) :is(button,input,select){padding:9px 12px;min-height:42px;font:13px monospace;min-width:0;max-width:100%;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px}
+    #adminCardData button{cursor:pointer}
+    #adminCardData button:disabled{opacity:.6;cursor:wait}
+    #adminCardData .cd-tools button:is(:hover,:focus-visible){border-color:var(--accent)}
+    #adminCardData .cd-tools button[aria-pressed=true],#adminCardData .cd-tools .cd-primary{color:var(--text-on-accent,#061b1c);background:var(--accent);font-weight:bold}
+    #adminCardData .cd-tools .cd-danger{color:var(--red)}
+    #adminCardData #adminPmThreshold{font-size:16px;width:80px}
+    #adminCardData article{padding:14px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);margin-top:10px}
+    #adminCardData article .cd-tools{margin:10px 0 0}
+    #adminCardData .cd-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    #adminCardData figure{background:var(--surface);border-radius:9px;margin:0;text-align:center;padding:8px;min-width:0}
+    #adminCardData figure img{width:100%;height:clamp(120px,34vw,235px);object-fit:contain}
+    #adminCardData .cd-price{color:var(--copper);font-weight:700}
+    #adminCardData .cd-tools[data-card-pane],#adminCardData #cdEditor{min-width:0}
+    @media(max-width:640px){
+      #adminCardData .cd-tools button{flex:1 1 auto}
+      #adminCardData .cd-tools[role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+      #adminCardData article{padding:10px}
+      #adminCardData #adminOverrideEditor>div{flex-wrap:wrap;grid-template-columns:minmax(0,1fr)!important}
+      #adminCardData #adminOverrideEditor input{font-size:16px!important}
+    }
+
+    #adminBeta [hidden]{display:none!important}
+    #adminBeta{font:14px/1.55 'Space Mono',monospace;color:var(--text)}
+    #adminBeta :is(input,select,button){font:inherit;font-size:13px;min-width:0;min-height:44px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);padding:9px 12px;max-width:100%}
+    #adminBeta button{cursor:pointer;color:var(--accent)}
+    #adminBeta button:disabled{opacity:.55;cursor:wait}
+    #adminBeta :is(button:hover,button:focus-visible,input:focus,select:focus){border-color:var(--accent)}
+    #adminBeta .va-switch [aria-pressed=true],#adminBeta .va-primary{background:var(--accent);color:var(--text-on-accent,#04151a);font-weight:700}
+    #adminBeta .va-toolbar,#adminBeta .va-switch,#adminBeta .va-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    #adminBeta .va-toolbar{justify-content:space-between;margin:12px 0}
+    #adminBeta h3{margin:10px 0;color:var(--text);font:700 15px 'Orbitron',monospace;letter-spacing:.04em}
+    #adminBeta .va-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 20px}
+    #adminBeta .va-metrics button{text-align:left;background:var(--surface);color:var(--muted);font-size:12px}
+    #adminBeta .va-metrics strong{display:block;font:700 23px 'Orbitron',monospace;color:var(--accent);margin-bottom:4px}
+    #adminBeta .va-metrics [data-state=ending] strong,#adminBeta .va-warm{color:var(--copper)}
+    #adminBeta .va-metrics [aria-pressed=true]{border-color:var(--accent);background:var(--surface2)}
+    #adminBeta :is(input,select){font-size:16px}
+    #adminBeta input{flex:1 1 190px}
+    #adminBeta :is(p,small,#vaFeedback){font-size:13px;color:var(--muted);margin:5px 0 12px}
+    #adminBeta .va-row,#adminBeta details{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:13px;margin-bottom:9px;min-width:0}
+    #adminBeta summary{cursor:pointer;color:var(--accent);min-height:32px}
+    #adminBeta .va-row header{display:flex;align-items:baseline;justify-content:space-between;gap:7px;flex-wrap:wrap}
+    #adminBeta .va-row header span{font-size:12px;color:var(--copper)}
+    #adminBeta .va-row small{display:block}
+    #adminBeta .va-row a{color:var(--accent)}
+    #adminBeta .va-danger{color:var(--red)}
+    #adminBeta .va-maintenance{margin-top:22px}
+    @media(max-width:760px){
+      #adminBeta .va-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #adminBeta .va-switch button,#adminBeta .va-actions button{flex:1 1 auto}
+      #adminBeta .va-toolbar select,#adminBeta .va-actions input{flex:1 1 100%}
+    }
+
     #adminPage .admin-header{background:linear-gradient(90deg,#041319ec,#04131960),url(/pb-night.webp) center 64%/cover;border:1px solid var(--border);border-radius:15px;padding:20px;margin-bottom:14px;gap:10px;flex-wrap:wrap;color:white}
     #adminPage .admin-header small{font:700 11px monospace;letter-spacing:.14em;color:#62e4cf}
     #adminPage .admin-header h2{margin:6px 0 0;font-size:clamp(18px,3vw,26px);color:white}
@@ -33,7 +112,24 @@ function _pbInjectAdminMarkup(){
     #adminPage .admin-panel.active>div:first-child{margin-top:0}
     #adminPage button.admin-ov-tile{cursor:pointer;text-align:left;position:relative;color:var(--text);font:inherit}
     #adminPage button.admin-ov-tile::after{content:'↗';position:absolute;right:10px;top:9px;color:var(--accent)}
-    #adminPage #ovModeration .admin-ov-val{color:var(--accent)}
+    #adminPage .queue-tools{display:flex;gap:7px;flex-wrap:wrap}
+    #adminPage .queue-tools button,#adminPage #reportView{cursor:pointer;background:var(--surface2);color:var(--accent);font:12px monospace;border:1px solid var(--border);border-radius:8px;padding:9px;min-height:42px}
+    #adminPage #queueStatus{font:12px monospace;color:var(--muted);margin:0 0 10px}
+    #adminPage #ovModeration{display:grid;gap:6px;margin-bottom:22px}
+    #adminPage .queue-row{min-width:0;display:grid;grid-template-columns:minmax(44px,auto) 1fr auto 16px;align-items:center;gap:12px;background:var(--surface);color:var(--text);padding:10px 14px;font:600 14px monospace;text-align:left;cursor:pointer;border:1px solid var(--border);border-radius:10px}
+    #adminPage .queue-row strong{color:var(--accent);background:var(--surface2);padding:7px;text-align:center;border-radius:6px;font:700 16px monospace}
+    #adminPage .queue-row small{color:var(--muted);font:12px monospace}
+    #adminPage .queue-row::after{content:'↗';color:var(--accent)}
+    #adminPage .queue-row[data-state=urgent] strong{color:var(--red)}
+    #adminPage .queue-row[data-state=waiting] small,#adminPage .queue-row[data-state=unknown] strong{color:var(--copper)}
+    #adminPage .queue-row[data-state=held] strong{color:var(--muted)}
+    #adminPage .queue-row:is(:hover,:focus-visible),#adminPage .queue-tools button:hover{border-color:var(--accent);background:var(--surface2)}
+    @media(max-width:640px){
+      #adminPage .queue-row{grid-template-columns:minmax(40px,auto) minmax(0,1fr) 16px;gap:4px 10px;padding:10px}
+      #adminPage .queue-row strong{grid-row:1/3}
+      #adminPage .queue-row small{grid-column:2}
+      #adminPage .queue-row::after{grid-column:3;grid-row:1/3}
+    }
     #adminPage .admin-panel>div{scroll-margin-top:96px}
     #adminPage .admin-panel>div:focus{outline:2px solid var(--accent);outline-offset:-2px}
     @media(max-width:850px){
@@ -105,14 +201,20 @@ function _pbInjectAdminMarkup(){
 <div class="admin-layout"><div role="navigation" class="admin-tabs" aria-label="Admin sections">
       <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h6v7H4z M14 4h6v4h-6z M4 15h6v5H4z M14 12h6v8h-6z"/></svg>Overview</button>
       <button class="admin-tab"        data-tab="adminModeration" onclick="switchAdminTab('adminModeration')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2l8 4v6q0 6-8 10-8-4-8-10V6z M8 12l3 3 5-6"/></svg>Moderation</button>
-      <button class="admin-tab"        data-tab="adminBeta"       onclick="switchAdminTab('adminBeta')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20v-3q6-6 12 0v3 M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M16 8h6 M19 5v6"/></svg>Beta &amp; Vendors</button>
+      <button class="admin-tab"        data-tab="adminBeta"       onclick="switchAdminTab('adminBeta')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20v-3q6-6 12 0v3 M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M16 8h6 M19 5v6"/></svg>Vendors &amp; access</button>
       <button class="admin-tab"        data-tab="adminCardData"   onclick="switchAdminTab('adminCardData')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h12v18H6z M9 7h6v6H9z M9 17h4"/></svg>Card Data</button>
       <button class="admin-tab"        data-tab="adminGiveaways"  onclick="switchAdminTab('adminGiveaways')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8Q2 7 7 3Q10 1 12 8Q14 1 17 3Q22 7 12 8"/></svg>Giveaways</button>
       <button class="admin-tab"        data-tab="adminSystem"     onclick="switchAdminTab('adminSystem')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z"/></svg>System</button>
     </div>
 <div class="admin-panel active" id="adminOverview">
-      <div class="pb-period admin-ov-h">Moderation queues<button class="staff-open" onclick="openAdminQueue('staffDirectory');document.getElementById('adminUserSearch').focus()">Find collector ↗</button></div>
-      <div class="admin-ov-grid" id="ovModeration"></div>
+      <div class="pb-period admin-ov-h">Moderation queues
+        <div class="queue-tools">
+          <button type="button" onclick="loadAdminQueues()">Refresh queues</button>
+          <button type="button" onclick="openAdminQueue('staffDirectory');document.getElementById('adminUserSearch').focus()">Find collector ↗</button>
+        </div>
+      </div>
+      <div id="queueStatus" role="status"></div>
+      <div id="ovModeration"></div>
       <label class="pb-period admin-ov-h">Growth &amp; scanner
         <select id="pbPeriod" onchange="loadAdminInsights()">
           <option value="1">Today</option><option selected value="7">7 days</option>
@@ -158,6 +260,7 @@ function _pbInjectAdminMarkup(){
     <div id="adminContentReportsPanel" style="background:var(--surface);border:1.5px solid var(--copper);border-radius:14px;padding:18px;margin-bottom:24px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
         <div style="font-size:.75rem;color:var(--copper);letter-spacing:.08em">Content Reports <span id="adminContentReportsCount" style="color:var(--muted)"></span></div>
+        <select id="reportView" aria-label="Content report view" onchange="loadContentReports()"><option value="open">Open · oldest first</option><option value="recent">All · newest first</option></select>
         <button type="button" onclick="loadContentReports()" style="background:transparent;border:1px solid var(--border);color:var(--muted);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.7rem;padding:5px 12px;cursor:pointer">Refresh</button>
       </div>
       <div id="adminContentReportsList"><div style="color:var(--muted);font-size:.8rem">Loading…</div></div>
@@ -210,233 +313,80 @@ function _pbInjectAdminMarkup(){
 
     </div>
 <div class="admin-panel" id="adminBeta">
-    <!-- Vendor Applications Panel (admin only) -->
-    <div style="background:var(--surface);border:1.5px solid var(--accent);border-radius:14px;padding:18px;margin-bottom:24px">
-      <div style="font-size:.75rem;color:var(--accent);letter-spacing:.08em;margin-bottom:14px">Vendor Applications</div>
-      <div id="vendorApplicationsPanel"><div style="color:var(--muted);font-size:.8rem">Loading...</div></div>
+    <div class="va-toolbar"><h3>Access overview</h3><button type="button" onclick="refreshVendorAccess()">Refresh</button></div>
+    <div id="vaMetrics" class="va-metrics">
+      <button data-view="applications" data-state="pending" onclick="vendorView('applications','pending')"><strong>…</strong>To review</button>
+      <button data-view="access" data-state="active" onclick="vendorView('access','active')"><strong>…</strong>Active grants</button>
+      <button data-view="access" data-state="pending" onclick="vendorView('access','pending')"><strong>…</strong>Unclaimed</button>
+      <button data-view="access" data-state="ending" onclick="vendorView('access','ending')"><strong>…</strong>Ending in 30 days</button>
     </div>
-
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;overflow-x:auto">
-    <!-- Beta Tester Manager — invite-only access for pre-launch testers -->
-    <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Beta Testers</div>
-        <button onclick="showToast('Beta schema lives in SQL Migrations/migration_beta_founding_shop_and_cleanup.sql — run that in Supabase.')"
-          style="font-family:'Space Mono',monospace;font-size:.55rem;letter-spacing:.06em;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer" title="The old Print SQL generator was stale and would revert the current schema — the migration file is the source of truth.">Beta SQL</button>
-      </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
-        Invite-only access for pre-launch testers. Email-grant applies the tier immediately if the email matches a user, or waits for them to sign up. Codes can be redeemed from the user dropdown. Email changes on beta accounts are logged automatically.
-      </div>
-
-      <!-- Founding Beta (vendor tier × 25) -->
-      <div id="betaSectionFounding" style="margin-bottom:14px;border:1px solid rgba(184,115,51,.35);background:rgba(184,115,51,.04)">
-        <div onclick="adminToggleBetaSection('founding')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretFounding" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--copper);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Founding Beta — Vendor</span>
-            <span id="betaCountFounding" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 25</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">Permanent vendor access · no subscription required</span>
-        </div>
-        <div id="betaBodyFounding" style="padding:0 14px 14px 14px">
-          <div id="betaListFounding" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(184,115,51,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(184,115,51,.2)">
-            <input type="text" id="betaInviteEmailFounding" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('founding','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('founding','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Enthusiast Beta (enthusiast tier × 20) -->
-      <div id="betaSectionEnthusiast" style="margin-bottom:10px;border:1px solid rgba(26,199,160,.4);background:rgba(26,199,160,.05)">
-        <div onclick="adminToggleBetaSection('enthusiast')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretEnthusiast" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--accent);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--accent);text-transform:uppercase">Enthusiast Beta</span>
-            <span id="betaCountEnthusiast" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 20</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">1-year free · marketplace selling · 40 cap · then converts to Free</span>
-        </div>
-        <div id="betaBodyEnthusiast" style="padding:0 14px 14px 14px">
-          <div id="betaListEnthusiast" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(26,199,160,.4);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(26,199,160,.15)">
-            <input type="text" id="betaInviteEmailEnthusiast" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('enthusiast','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('enthusiast','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Vendor Beta (vendor tier × 5) -->
-      <div id="betaSectionVendor" style="margin-bottom:10px;border:1px solid rgba(184,115,51,.45);background:rgba(184,115,51,.05)">
-        <div onclick="adminToggleBetaSection('vendor')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretVendor" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--copper);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Vendor Beta</span>
-            <span id="betaCountVendor" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 5</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">1-year free · sealed + non-TCG · 150 cap · then converts to Free</span>
-        </div>
-        <div id="betaBodyVendor" style="padding:0 14px 14px 14px">
-          <div id="betaListVendor" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(184,115,51,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(184,115,51,.2)">
-            <input type="text" id="betaInviteEmailVendor" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('vendor','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('vendor','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Founding Shop (shop tier × 1) — the single permanent flagship partner.
-           Grants permanent Shop tier. Inviting by email before the shop signs
-           up stays permanent (the auto-claim trigger honors founding_shop).
-           To switch the flagship to a different shop: Revoke the current one
-           (drops them to Free + frees the slot), then invite the new shop. -->
-      <div id="betaSectionFoundingShop" style="border:1px solid rgba(255,233,74,.4);background:rgba(255,233,74,.05)">
-        <div onclick="adminToggleBetaSection('founding_shop')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretFoundingShop" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--gold,#FFE94A);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--gold,#FFE94A);text-transform:uppercase">Founding Shop — Shop</span>
-            <span id="betaCountFoundingShop" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 1</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">Single permanent Shop partner · no subscription required</span>
-        </div>
-        <div id="betaBodyFoundingShop" style="padding:0 14px 14px 14px">
-          <div id="betaListFoundingShop" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(255,233,74,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(255,233,74,.2)">
-            <input type="text" id="betaInviteEmailFoundingShop" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('founding_shop','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('founding_shop','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--gold,#FFE94A);background:transparent;color:var(--gold,#FFE94A);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Shop Beta (shop tier × 3) — 1-year free membership, then converts to Free -->
-      <div id="betaSectionShop" style="border:1px solid rgba(255,233,74,.3);background:rgba(255,233,74,.03);margin-top:10px">
-        <div onclick="adminToggleBetaSection('shop')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretShop" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--gold,#FFE94A);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--gold,#FFE94A);text-transform:uppercase">Shop Beta</span>
-            <span id="betaCountShop" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 3</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">Shop-tier access · 1-year free · then converts to Free</span>
-        </div>
-        <div id="betaBodyShop" style="padding:0 14px 14px 14px">
-          <div id="betaListShop" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(255,233,74,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(255,233,74,.2)">
-            <input type="text" id="betaInviteEmailShop" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('shop','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('shop','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--gold,#FFE94A);background:transparent;color:var(--gold,#FFE94A);cursor:pointer;white-space:nowrap">Generate Code</button>
-            <button onclick="adminSweepExpiredShopBeta()" title="Downgrades any beta whose 1-year window has lapsed → Free"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid rgba(255,100,100,.5);background:transparent;color:rgba(255,100,100,.85);cursor:pointer;white-space:nowrap">Sweep Expired</button>
-          </div>
-        </div>
-      </div>
+    <div class="va-switch">
+      <button data-view="applications" aria-pressed="true" onclick="vendorView('applications','pending')">Applications</button>
+      <button data-view="access" aria-pressed="false" onclick="vendorView('access','all')">Complimentary access</button>
+      <button data-view="invites" aria-pressed="false" onclick="vendorView('invites')">Partner invites</button>
     </div>
-
-    <!-- Subsidiary invite tracker (read-only). Lists friend-of-tester codes. -->
-    <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:16px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <div style="font-family:'Orbitron',monospace;font-size:.7rem;letter-spacing:.1em;color:var(--accent);text-transform:uppercase">Subsidiary Invites</div>
-        <button type="button" onclick="renderAdminSubsidiaryInvites()" style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">Refresh</button>
-      </div>
-      <div id="adminSubsidiaryInvitesList"><div style="color:var(--muted);font-size:.8rem">Loading…</div></div>
+    <div id="vaFilters" class="va-toolbar">
+      <input type="search" id="vaSearch" aria-label="Search applications or access" placeholder="Shop, username or email" oninput="paintVendorAccess()">
+      <select id="vaApplicationFilter" aria-label="Application status" onchange="paintVendorAccess()">
+        <option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="all">All applications</option>
+      </select>
+      <select hidden id="vaAccessFilter" aria-label="Access status" onchange="paintVendorAccess()">
+        <option value="all">All grants</option><option value="active">Active</option><option value="ending">Ending in 30 days</option><option value="pending">Unclaimed</option><option value="expired">Expired</option><option value="permanent">Permanent</option>
+      </select>
     </div>
-
-    </div>
-    </div>
+    <div id="vaFeedback" role="status"></div>
+    <section id="vendorApplicationsPanel" data-pane="applications">Loading…</section>
+    <section hidden id="vaAccess" data-pane="access">
+      <p>Complimentary grants only. Active includes permanent access and grants ending within 30 days. Paid renewals are managed separately.</p>
+      <div id="vaGrantList"></div>
+      <h3>Invite a collector</h3>
+      <p>Email invitations can grant access immediately to an existing account. Codes can be shared privately.</p>
+      ${vendorInviteForms()}
+      <details class="va-maintenance"><summary>Expired access management</summary>
+        <p>Runs across all expired temporary grants, regardless of filters. Permanent grants are excluded.</p>
+        <button onclick="adminSweepExpiredShopBeta()">Sweep expired grants</button>
+      </details>
+    </section>
+    <section hidden data-pane="invites">
+      <h3>Partner invites</h3>
+      <div id="adminSubsidiaryInvitesList">Loading…</div>
+    </section>
+</div>
 <div class="admin-panel" id="adminCardData">
-    <!-- Card Editor — admin-curated overrides driven by user error reports -->
-    <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Card Editor</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button onclick="adminLoadCardReports('open')" id="adminCRTabOpen"
-            style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--copper);background:rgba(184,115,51,.12);color:var(--copper);cursor:pointer">Open Reports</button>
-          <button onclick="adminLoadCardReports('resolved')" id="adminCRTabResolved"
-            style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">Resolved</button>
-          <button onclick="adminOpenCardOverrideEditor(null)"
-            style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">+ Manual Override</button>
-        </div>
-      </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
-        Review user-submitted reports about wrong card data and curate global overrides. Saved corrections apply to every new card add via search/scan.
-      </div>
-      <div id="adminCardReportsList" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Click "Open Reports" to load.</div>
-      </div>
+    <div class="cd-tools" aria-label="Card data sections" role="group">
+      <button data-card-tab="reports" aria-pressed="true" onclick="cardDataView('reports')">Corrections</button>
+      <button data-card-tab="photos" aria-pressed="false" onclick="cardDataView('photos')">Photo review</button>
+      <button data-card-tab="prices" aria-pressed="false" onclick="cardDataView('prices')">Price checks</button>
+      <button data-card-tab="tools" aria-pressed="false" onclick="cardDataView('tools')">More tools</button>
     </div>
-
-    <!-- Price Mismatch Audit — finds cards whose PriceCharting
-         (catalog.current_value) and TCGplayer (card_prices) prices diverge
-         wildly, which almost always means a mis-linked PriceCharting product.
-         "Clear PC" nulls the bad PC id/url/value so the suggested price falls
-         back to TCGplayer and the next enrichment re-matches it. -->
-    <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Price Mismatch Audit</div>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          <label style="font-family:'Space Mono',monospace;font-size:.58rem;color:var(--muted)">Min ratio</label>
-          <input id="adminPmThreshold" type="number" inputmode="decimal" value="4" min="2" style="width:54px;text-align:center;padding:4px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:.62rem">
-          <button onclick="renderAdminPriceMismatch()" style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">Scan</button>
-        </div>
+    <div class="cd-pane" data-card-pane="reports">
+      <h3>Card corrections</h3>
+      <p>Review the oldest open reports first. Saved corrections apply to future card additions.</p>
+      <div class="cd-tools">
+        <button onclick="adminLoadCardReports('open')" aria-pressed="true" id="adminCRTabOpen">Open</button>
+        <button onclick="adminLoadCardReports('resolved')" aria-pressed="false" id="adminCRTabResolved">Resolved</button>
+        <button onclick="adminLoadCardReports('dismissed')" aria-pressed="false" id="adminCRTabDismissed">Dismissed</button>
+        <button onclick="adminOpenCardOverrideEditor(null)">+ Manual correction</button>
       </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
-        Cards where PriceCharting and TCGplayer disagree by ≥ the ratio — usually a mis-linked PriceCharting product (TCGplayer is ID-matched, so it's the reliable side). Check both ↗ links to confirm which is wrong, then "Clear PC" to drop the bad PriceCharting value; the suggested price falls back to TCGplayer until the next enrichment re-links it.
-      </div>
-      <div id="adminPriceMismatchList" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Click "Scan" to find divergent prices.</div>
-      </div>
+      <div id="cdEditor"></div>
+      <div id="adminCardReportsList" aria-live="polite">Loading reports…</div>
     </div>
-
-    <!-- Catalog Image Contribution Queue — pending submissions from
-         users whose scan picked up a card with no catalog photo.
-         Approve to write to catalog.image_url and credit the user;
-         reject with a reason to add a strike. -->
-    <div style="margin-top:24px;border:1px solid var(--accent);background:rgba(26,199,160,.04);padding:16px 18px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--accent);text-transform:uppercase">Catalog Image Contributions</div>
-        <button onclick="renderAdminContributionQueue()" class="pb-panel-link" style="border-color:var(--accent);color:var(--accent);font-size:.62rem">Refresh</button>
-      </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:14px;line-height:1.6">
-        Photos submitted by eligible Collector+ users when their scan hits a catalog row with no image. Approve to land the photo on the catalog and credit the contributor; reject with a reason to apply a strike. <code>migration_catalog_image_contributions.sql</code> + <code>catalog-contributions</code> storage bucket required.
-      </div>
-      <div id="adminContributionQueue" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:.6rem;color:var(--muted)">Click Refresh to load.</div>
-      </div>
+    <div class="cd-pane" data-card-pane="photos" hidden>
+      <div class="cd-tools"><h3>Catalog photos</h3><button onclick="renderAdminContributionQueue()">Refresh</button></div>
+      <p>Compare both images before replacing a photo. Select an image to see it at full size. A rejection adds a strike to the contributor.</p>
+      <div id="adminContributionQueue">Loading contributions…</div>
     </div>
-
+    <div class="cd-pane" data-card-pane="prices" hidden>
+      <h3>Price discrepancies</h3>
+      <p>Compare up to 8,000 TCGplayer prices with catalog values. Check the printing, condition and source before clearing a link.</p>
+      <div class="cd-tools">
+        <label>Minimum ratio <input id="adminPmThreshold" type="number" inputmode="decimal" value="4" min="2" step="0.5" oninput="paintPriceAudit()">×</label>
+        <select id="cdSort" aria-label="Price sort" onchange="paintPriceAudit()"><option value="ratio">Highest ratio</option><option value="gap">Largest dollar gap</option></select>
+        <button id="cdRun" onclick="renderAdminPriceMismatch()">Run check</button>
+      </div>
+      <div id="adminPriceMismatchList" role="status">Run a check to compare prices.</div>
+    </div>
+    <div data-card-pane="tools" hidden>
     <!-- Community Layout Reports — user-shared binder-page layouts that crossed
          the distinct-reporter auto-hide threshold (status='flagged', pulled
          from the public gallery). Approve to restore (the RPC wipes the
@@ -510,7 +460,23 @@ function _pbInjectAdminMarkup(){
     </div>
 
     </div>
+</div>
 <div class="admin-panel" id="adminSystem">
+    <section id="pbHealth">
+      <div class="ph-head">
+        <div><small>PATHBINDER / OPERATIONS</small><h3>System health</h3></div>
+        <button type="button" id="phRun" onclick="loadSystemHealth()">Refresh checks</button>
+      </div>
+      <p id="phStatus" role="status">Open System to check services.</p>
+      <div id="phResults"></div>
+      <details><summary>How to read these checks</summary>
+        Requests time out after 8 seconds. The API tests check two lightweight endpoints from this device.
+        Price dates show the newest record across all games. Coverage may vary by set.
+        Prices are flagged after 48 hours. Daily jobs are overdue after 26 hours, eBay after 35 minutes.
+        A missing receipt can mean the job stopped or reporting failed. Check Vercel logs before retrying a job.
+      </details>
+    </section>
+    <details><summary>Shop metrics</summary>
     <!-- Shop Tier Metrics -->
     <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
@@ -524,6 +490,8 @@ function _pbInjectAdminMarkup(){
       <div id="adminShopMetricsPanel" style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted)">Click Refresh to load.</div>
     </div>
 
+    </details>
+    <details><summary>Sealed product setup</summary>
     <!-- Sealed Products Migration + Sync -->
     <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
@@ -540,6 +508,8 @@ function _pbInjectAdminMarkup(){
       </div>
     </div>
 
+    </details>
+    <details ontoggle="if(this.open)loadAdminClearCollectionUsers()"><summary>Danger zone · Clear a collection</summary>
     <!-- Danger Zone -->
     <div style="margin-top:24px;border:1px solid rgba(255,60,60,.35);background:rgba(255,60,60,.04);padding:16px 18px">
       <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:rgba(255,100,100,.85);margin-bottom:14px;text-transform:uppercase">Danger Zone</div>
@@ -550,6 +520,7 @@ function _pbInjectAdminMarkup(){
         <div style="font-size:.6rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Loading users…</div>
       </div>
     </div>
+    </details>
     </div>
 <div class="admin-panel" id="adminGiveaways">
     <div style="margin-top:4px;border:1px solid var(--border);background:var(--surface);padding:16px 18px;margin-bottom:20px">
@@ -600,135 +571,253 @@ function _pbInjectAdminMarkup(){
     </div></div>`;
 }
 
+    async function reviewInvite(btn,tier,mode){
+      const row=btn.closest('.va-actions');
+      const field=row.querySelector('input'),email=field.value.trim();
+      if((email && !field.checkValidity()) || (mode==='email'&&!email)){showToast('Enter a valid email first');return;}
+      const label=tier.replaceAll('_',' '),term=tier.startsWith('founding')?'permanent':'one-year';
+      if(!confirm((mode==='email'?'Send invite':'Generate code')+' for '+term+' '+label+' access'+
+        (email?' for '+email+'? An existing account may receive access immediately.':'?')))return;
+      const controls=row.querySelectorAll('input,button');
+      controls.forEach(n=>n.disabled=true);
+      try{await adminInviteBetaTester(tier,mode);}
+      catch(_){showToast('Invite unconfirmed. Refresh the list before retrying.');}
+      finally{controls.forEach(n=>n.disabled=false);}
+    }
+    function vendorInviteForms(){
+      return [['enthusiast','Enthusiast','Enthusiast'],['vendor','Vendor','Vendor'],['shop','Shop','Shop'],
+        ['founding','Founding','Founding vendor'],['founding_shop','FoundingShop','Founding shop']]
+        .map(([tier,key,title])=>`<details id="betaSection${key}">
+          <summary>${title} · ${tier.startsWith('founding')?'Permanent':'1 year'} · <span id="betaCount${key}">…</span></summary>
+          <div class="va-actions" id="betaBody${key}">
+            <input id="betaInviteEmail${key}" type="email" placeholder="Email address" aria-label="${title} invite email">
+            <button onclick="reviewInvite(this,'${tier}','email')">Invite by email</button>
+            <button onclick="reviewInvite(this,'${tier}','code')">Generate code</button>
+          </div></details>`).join('');
+    }
+
     async function loadVendorApplications() {
-      if (!currentUser?.is_admin) return;
-      // Fetch applications first (no join — avoids 400 if FK not in schema cache)
-      const { data: apps } = await sb.from('vendor_applications').select('*').order('submitted_at', { ascending: false });
-      if (!apps || !apps.length) { vendorApplications = []; return; }
-      // Then fetch matching profiles separately and merge in
-      const userIds = [...new Set(apps.map(a => a.user_id).filter(Boolean))];
-      let profileMap = {};
-      if (userIds.length) {
-        const { data: profs } = await sb.from('profiles').select('id, email, username').in('id', userIds);
-        if (profs) profs.forEach(p => { profileMap[p.id] = p; });
+      if(!currentUser?.is_admin)return;
+      const request=++va.appRequest,owner=currentUser.id;
+      va.apps='Loading applications…';
+      paintVendorAccess();
+      try {
+        const {data:apps,error}=await sb.from('vendor_applications').select('*').order('submitted_at',{ascending:false});
+        if(error || !apps)throw error;
+        const ids=[...new Set(apps.map(a=>a.user_id).filter(Boolean))];
+        const profiles=ids.length?await sb.from('profiles').select('id,email,username').in('id',ids):{data:[]};
+        if(profiles.error)throw profiles.error;
+        if(request!==va.appRequest || owner!==currentUser?.id || !currentUser.is_admin)return;
+        const byId=new Map(profiles.data.map(p=>[p.id,p]));
+        vendorApplications=apps.map(a=>({...a,profiles:byId.get(a.user_id)}));
+        va.apps='';
+      } catch(_) {
+        if(request!==va.appRequest)return;
+        vendorApplications=[];
+        va.apps='Applications unavailable. Try Refresh.';
       }
-      vendorApplications = apps.map(a => ({ ...a, profiles: profileMap[a.user_id] || null }));
+      paintVendorAccess();
     }
 
-    async function approveVendorApplication(userId, appId) {
-      await sb.from('profiles').update({ is_vendor: true }).eq('id', userId);
-      await sb.from('vendor_applications').update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', appId);
-      vendorApplications = vendorApplications.map(a => a.id === appId ? { ...a, status: 'approved' } : a);
-      renderAdminVendorApplications();
-      showToast('Vendor approved ');
+    const va={view:'applications',apps:'Loading…',grants:'Loading…',rows:[],appRequest:0,grantRequest:0,busy:new Set()};
+    const vaEl=id=>document.getElementById(id);
+    function refreshVendorAccess(){
+      loadVendorApplications();
+      renderAdminBetaTesters();
+      renderAdminSubsidiaryInvites();
     }
-
-    async function rejectVendorApplication(appId) {
-      const notes = prompt('Optional: reason for rejection (shown to admin only)');
-      await sb.from('vendor_applications').update({ status: 'rejected', reviewed_at: new Date().toISOString(), reviewer_notes: notes || null }).eq('id', appId);
-      vendorApplications = vendorApplications.map(a => a.id === appId ? { ...a, status: 'rejected' } : a);
-      renderAdminVendorApplications();
-      showToast('Application rejected');
+    async function renderAdminBetaTesters(){
+      if(!currentUser?.is_admin)return;
+      const request=++va.grantRequest,owner=currentUser.id;
+      va.grants='Checking grants…';
+      paintVendorAccess();
+      try{
+        const {data,error}=await sb.from('beta_testers')
+          .select('id,tier,invited_email,invite_code,user_id,invited_at,claimed_at,expires_at,profile:user_id(id,username,email,subscription_tier)')
+          .is('revoked_at',null).order('invited_at',{ascending:false});
+        if(error || !data)throw error;
+        if(request!==va.grantRequest || owner!==currentUser?.id || !currentUser.is_admin)return;
+        va.rows=data;
+        va.grants='';
+      }catch(_){
+        if(request!==va.grantRequest)return;
+        va.rows=[];
+        va.grants='Grant information unavailable. Try Refresh.';
+      }
+      paintVendorAccess();
     }
-
-    function renderAdminVendorApplications() {
-      const el = document.getElementById('vendorApplicationsPanel');
-      if (!el) return;
-      if (!vendorApplications.length) { el.innerHTML = '<div style="color:var(--muted);font-size:.8rem;padding:12px 0">No applications yet.</div>'; return; }
-      el.innerHTML = vendorApplications.map(a => {
-        const statusColor = { pending: 'var(--accent)', approved: 'var(--green)', rejected: 'var(--red)' }[a.status] || 'var(--muted)';
-        return `<div style="border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:12px">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-            <div>
-              <div style="font-size:.9rem;color:var(--text);font-weight:700">${a.shop_name}</div>
-              <div style="font-size:.72rem;color:var(--muted);margin-top:2px">${a.profiles?.email || a.user_id} · ${new Date(a.submitted_at).toLocaleDateString()}</div>
-              ${a.shop_location ? `<div style="font-size:.72rem;color:var(--muted)">${a.shop_location}</div>` : ''}
-              ${a.instagram ? `<div style="font-size:.72rem;color:var(--teal)">@${a.instagram.replace('@','')}</div>` : ''}
-              ${a.shop_website ? `<div style="font-size:.72rem"><a href="${a.shop_website}" target="_blank" style="color:var(--accent);text-decoration:none">↗ ${a.shop_website}</a></div>` : ''}
-              <div style="font-size:.78rem;color:var(--muted);margin-top:8px;max-width:400px">${a.shop_description || ''}</div>
-            </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
-              <span style="font-size:.7rem;color:${statusColor};letter-spacing:.06em;text-transform:uppercase">${a.status}</span>
-              ${a.status === 'pending' ? `
-                <button onclick="approveVendorApplication('${a.user_id}','${a.id}')" style="padding:6px 14px;background:rgba(210,120,40,.12);border:1px solid var(--green);color:var(--green);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;cursor:pointer">Approve</button>
-                <button onclick="rejectVendorApplication('${a.id}')" style="padding:6px 14px;background:transparent;border:1px solid var(--red);color:var(--red);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;cursor:pointer">Reject</button>
-              ` : ''}
-            </div>
-          </div>
-        </div>`;
-      }).join('');
+    function grantState(r,now){
+      if(!r.user_id && !r.claimed_at)return 'pending';
+      if(r.tier==='founding'||r.tier==='founding_shop')return 'permanent';
+      const end=Date.parse(r.expires_at);
+      if(!Number.isFinite(end))return 'undated';
+      if(end<=now)return 'expired';
+      return end<=now+30*86400000?'ending':'active';
+    }
+    function vendorView(view,state){
+      va.view=view;
+      vaEl('vaSearch').value='';
+      if(state)vaEl(view==='applications'?'vaApplicationFilter':'vaAccessFilter').value=state;
+      paintVendorAccess();
+    }
+    function paintVendorAccess(){
+      const root=vaEl('adminBeta');
+      if(!root || !currentUser?.is_admin)return;
+      const apps=va.view==='applications',grants=va.view==='access';
+      root.querySelectorAll('[data-pane]').forEach(n=>n.hidden=n.dataset.pane!==va.view);
+      vaEl('vaFilters').hidden=!apps&&!grants;
+      vaEl('vaApplicationFilter').hidden=!apps;
+      vaEl('vaAccessFilter').hidden=!grants;
+      const filter=vaEl(apps?'vaApplicationFilter':'vaAccessFilter').value;
+      const now=Date.now(),term=vaEl('vaSearch').value.trim().toLowerCase();
+      const matches=(row,state)=>state==='all'||(state==='active'?
+        ['active','permanent','ending','undated'].includes(grantState(row,now)):grantState(row,now)===state);
+      root.querySelectorAll('button[data-view]').forEach(btn=>{
+        const {view,state}=btn.dataset;
+        btn.setAttribute('aria-pressed',String(view===va.view && (!state || state===filter)));
+        if(!state)return;
+        btn.querySelector('strong').textContent=view==='applications'?
+          (va.apps?'—':vendorApplications.filter(a=>a.status==='pending').length):
+          (va.grants?'—':va.rows.filter(r=>matches(r,state)).length);
+      });
+      for(const [tier,label] of Object.entries(_BETA_TIER_SUFFIX)){
+        const counter=vaEl('betaCount'+label);
+        if(counter)counter.textContent=va.grants?'—':va.rows.filter(r=>r.tier===tier).length+' / '+_BETA_TIER_CAPS[tier];
+      }
+      if(!apps&&!grants){vaEl('vaFeedback').textContent='';return;}
+      const host=vaEl(apps?'vendorApplicationsPanel':'vaGrantList');
+      host.replaceChildren();
+      const includes=(...parts)=>parts.join(' ').toLowerCase().includes(term);
+      const rows=apps?vendorApplications.filter(a=>(filter==='all'||filter===a.status) &&
+        includes(a.shop_name,a.shop_location,a.profiles?.email,a.profiles?.username,a.user_id)):
+        va.rows.filter(r=>matches(r,filter) && includes(r.profile?.username,r.profile?.email,r.invited_email,r.tier,r.user_id));
+      if(apps && filter==='pending')rows.sort((a,b)=>Date.parse(a.submitted_at)-Date.parse(b.submitted_at));
+      if(grants)rows.sort((a,b)=>(Date.parse(a.expires_at)||Infinity)-(Date.parse(b.expires_at)||Infinity));
+      const message=apps?va.apps:va.grants;
+      vaEl('vaFeedback').textContent=message || (rows.length?
+        rows.length+' '+(rows.length===1?'result':'results')+(apps&&filter==='pending'?' · Oldest first':''):'No matching records.');
+      if(message)return;
+      for(const row of rows)renderVendorRow(host,row,apps,now);
+    }
+    function renderVendorRow(host,r,app,now){
+      function add(parent,tag,text,cls){
+        const el=document.createElement(tag);el.textContent=text||'';
+        if(cls)el.className=cls;
+        parent.append(el);return el;
+      }
+      const profile=app?r.profiles:r.profile;
+      const name=profile?.username?'@'+profile.username:profile?.email||r.invited_email||r.user_id||'Unclaimed code';
+      const card=add(host,'article','','va-row'),header=add(card,'header');
+      const state=app?r.status:grantState(r,now);
+      const date=d=>d?new Date(d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'Unknown date';
+      add(header,'strong',app?r.shop_name:name);
+      add(header,'span',app?state:({pending:'Unclaimed',permanent:'Permanent',expired:'Expired',ending:'Ending soon',active:'Active',undated:'No expiry recorded'})[state]);
+      if(app){
+        add(card,'small',[name,profile?.username && profile?.email,r.shop_location,date(r.submitted_at)].filter(Boolean).join(' · '));
+        if(r.shop_description)add(card,'p',r.shop_description);
+        if(r.instagram)add(card,'small','@'+r.instagram.replace(/^@/,''));
+        if(r.shop_website){
+          try{
+            const url=new URL(r.shop_website);
+            if(['http:','https:'].includes(url.protocol)){
+              const a=add(card,'a',url.hostname+' ↗');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';
+            }
+          }catch(_){add(card,'small',r.shop_website);}
+        }
+        if(state==='rejected' && r.reviewer_notes)add(card,'p','Staff note · '+r.reviewer_notes);
+      }else{
+        add(card,'small',[String(r.tier).replaceAll('_',' '),profile?.username&&profile.email,
+          'Invited '+date(r.invited_at),r.expires_at && !['permanent','pending'].includes(state)?
+          (state==='expired'?'Ended ':'Ends ')+date(r.expires_at):''].filter(Boolean).join(' · '));
+      }
+      const actions=add(card,'div','','va-actions');
+      function action(label,callback,cls){
+        const btn=add(actions,'button',label,cls);btn.type='button';btn.onclick=callback;
+        if(app && va.busy.has(r.id))btn.disabled=true;
+      }
+      if(app && state==='pending' && r.user_id!==currentUser.id){
+        action('Approve',()=>reviewVendor(r,'approved'),'va-primary');
+        action('Reject',()=>reviewVendor(r,'rejected'),'va-danger');
+      }
+      if(!app){
+        if(state==='pending' && r.invite_code)action('Copy code',async()=>{
+          try{await navigator.clipboard.writeText(r.invite_code);showToast('Code copied');}
+          catch(_){prompt('Copy invite code',r.invite_code);}
+        });
+        if(r.user_id)action('Email history',()=>adminToggleBetaHistory(r.id));
+        action('Revoke',()=>adminRevokeBetaTester(r.id,name,state==='pending'),'va-danger');
+        const log=add(card,'div');log.id='betaHist_'+r.id;log.style.display='none';
+      }
+    }
+    async function reviewVendor(row,decision){
+      if(!currentUser?.is_admin || va.busy.has(row.id) || row.status!=='pending')return;
+      let note=null;
+      if(decision==='approved'){
+        if(!confirm('Approve '+row.shop_name+' as a vendor? This leaves their subscription plan unchanged.'))return;
+      }else{
+        note=prompt('Reject '+row.shop_name+'? Optional private reason (400 characters max).');
+        if(note===null)return;
+        if(note.trim().length>400){showToast('Shorten the reason to 400 characters.');return;}
+      }
+      va.busy.add(row.id);paintVendorAccess();
+      try{
+        const {data,error}=await sb.rpc('pb_review_vendor',{p_application:String(row.id),p_user:row.user_id,
+          p_submitted:row.submitted_at,p_decision:decision,p_note:note});
+        if(error || data!==decision)throw error;
+        showToast('Application '+decision);
+      }catch(e){
+        showToast(e?.code==='PGRST202'?'Install the vendor review migration to enable decisions.':'Decision unconfirmed. Check the refreshed application.');
+      }finally{
+        va.busy.delete(row.id);
+        await loadVendorApplications();
+      }
     }
 
     // ─── Admin: Subsidiary invite tracker (read-only) ──────────────────
     // Lists every friend-of-tester invite code. Admins can SELECT all rows
     // (RLS grants it). Inviter / claimer names are fetched separately to
     // avoid FK-embed ambiguity (two FKs to profiles).
-    async function renderAdminSubsidiaryInvites() {
-      const el = document.getElementById('adminSubsidiaryInvitesList');
-      if (!el) return;
-      el.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Loading…</div>';
-      try {
-        const r = await sb.from('subsidiary_invites')
-          .select('id, code, inviter_id, inviter_tier, granted_tier, duration_months, created_at, claimed_at, claimed_by, expires_at, revoked_at')
-          .order('created_at', { ascending: false })
-          .limit(500);
-        if (r.error) {
-          const m = String(r.error.message || '');
-          el.innerHTML = '<div style="color:var(--red);font-size:.8rem">' +
-            (/does not exist|relation|schema cache/i.test(m) ? 'Subsidiary invites table not found — run migration_subsidiary_invites.sql.' : m) + '</div>';
-          return;
+    let partnerRequest=0;
+    async function renderAdminSubsidiaryInvites(){
+      const host=vaEl('adminSubsidiaryInvitesList');
+      if(!host || !currentUser?.is_admin)return;
+      const request=++partnerRequest,owner=currentUser.id;
+      host.textContent='Loading partner invites…';
+      try{
+        const {data:rows,error,count}=await sb.from('subsidiary_invites')
+          .select('id,code,inviter_id,inviter_tier,granted_tier,duration_months,created_at,claimed_at,claimed_by,expires_at,revoked_at',{count:'exact'})
+          .order('created_at',{ascending:false}).limit(500);
+        if(error)throw error;
+        const ids=[...new Set(rows.flatMap(r=>[r.inviter_id,r.claimed_by]).filter(Boolean))];
+        const profiles=ids.length?await sb.from('profiles').select('id,username,email').in('id',ids):{data:[]};
+        if(request!==partnerRequest || owner!==currentUser?.id || !currentUser.is_admin)return;
+        const names=new Map((profiles.data||[]).map(p=>[p.id,p.username||p.email]));
+        const name=id=>names.get(id)||String(id||'—').slice(0,8);
+        const day=d=>d?new Date(d).toLocaleDateString():'—';
+        const totals={Unclaimed:0,Claimed:0,Revoked:0};
+        host.replaceChildren();
+        const summary=document.createElement('p');host.append(summary);
+        for(const row of rows){
+          const state=row.revoked_at?'Revoked':row.claimed_at?'Claimed':'Unclaimed';
+          totals[state]++;
+          const article=document.createElement('article');
+          article.className='va-row';
+          const title=document.createElement('strong'),info=document.createElement('small');
+          title.textContent=row.code+' · '+state;
+          info.textContent='From '+name(row.inviter_id)+' ('+row.inviter_tier+') · '+row.granted_tier+' · '+row.duration_months+' mo · Created '+day(row.created_at);
+          if(row.claimed_by)info.textContent+=' · Claimed by '+name(row.claimed_by)+' · Ends '+day(row.expires_at);
+          article.append(title,info);host.append(article);
         }
-        const rows = r.data || [];
-        const ids = Array.from(new Set([].concat(rows.map(x => x.inviter_id), rows.map(x => x.claimed_by)).filter(Boolean)));
-        const pmap = {};
-        if (ids.length) {
-          const pr = await sb.from('profiles').select('id, username, email').in('id', ids);
-          (pr.data || []).forEach(p => { pmap[p.id] = p; });
-        }
-        const total = rows.length;
-        const claimed = rows.filter(x => x.claimed_at).length;
-        const revoked = rows.filter(x => x.revoked_at).length;
-        const open = total - claimed - revoked;
-        const summary = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;font-family:\'Space Mono\',monospace;font-size:.62rem;color:var(--muted)">' +
-          '<span>Total: <strong style="color:var(--text)">' + total + '</strong></span>' +
-          '<span>Claimed: <strong style="color:var(--green)">' + claimed + '</strong></span>' +
-          '<span>Unclaimed: <strong style="color:var(--accent)">' + open + '</strong></span>' +
-          '<span>Revoked: <strong style="color:var(--red)">' + revoked + '</strong></span></div>';
-        if (!total) { el.innerHTML = summary + '<div style="color:var(--muted);font-size:.8rem">No subsidiary invites yet.</div>'; return; }
-        const nameOf = (id) => { const p = pmap[id]; return p ? (p.username || p.email || String(id).slice(0, 8)) : (id ? String(id).slice(0, 8) : '—'); };
-        const fmt = (d) => d ? new Date(d).toLocaleDateString() : '—';
-        const list = rows.map(x => {
-          let status = 'Unclaimed', color = 'var(--accent)';
-          if (x.revoked_at) { status = 'Revoked'; color = 'var(--red)'; }
-          else if (x.claimed_at) { status = 'Claimed'; color = 'var(--green)'; }
-          return '<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">' +
-            '<div style="min-width:0">' +
-              '<div style="font-family:\'Courier New\',monospace;font-size:.8rem;color:var(--text);letter-spacing:.06em">' + x.code + '</div>' +
-              '<div style="font-size:.66rem;color:var(--muted);margin-top:2px">from <strong style="color:var(--text)">' + nameOf(x.inviter_id) + '</strong> (' + x.inviter_tier + ') · grants ' + x.granted_tier + ' ' + x.duration_months + 'mo · created ' + fmt(x.created_at) + '</div>' +
-              (x.claimed_by ? '<div style="font-size:.66rem;color:var(--muted)">claimed by <strong style="color:var(--text)">' + nameOf(x.claimed_by) + '</strong> ' + fmt(x.claimed_at) + ' · expires ' + fmt(x.expires_at) + '</div>' : '') +
-            '</div>' +
-            '<span style="font-size:.66rem;color:' + color + ';letter-spacing:.06em;text-transform:uppercase;white-space:nowrap">' + status + '</span>' +
-          '</div>';
-        }).join('');
-        el.innerHTML = summary + '<div style="display:flex;flex-direction:column;gap:8px">' + list + '</div>';
-      } catch (e) {
-        el.innerHTML = '<div style="color:var(--red);font-size:.8rem">' + (e.message || 'Error') + '</div>';
-      }
+        summary.textContent=(count>rows.length?'Latest '+rows.length+' of '+count:'Total '+rows.length)+' · '+
+          Object.entries(totals).map(([label,n])=>label+' '+n).join(' · ');
+      }catch(_){if(request===partnerRequest)host.textContent='Partner invites unavailable. Try Refresh.';}
     }
     window.renderAdminSubsidiaryInvites = renderAdminSubsidiaryInvites;
 
     function renderAdmin() {
       renderAdminOverview();
-      try { renderAdminSubsidiaryInvites(); } catch (_) {}
-      loadVendorApplications().then(renderAdminVendorApplications);
-      loadAdminClearCollectionUsers();
-      renderAdminBetaTesters();
+      refreshVendorAccess();
       renderAdminImageReviewQueue();
-      // Auto-loads the pending catalog photo contributions panel.
-      // No-op when the migration isn't applied (renders a hint).
-      if (typeof renderAdminContributionQueue === 'function') {
-        renderAdminContributionQueue();
-      }
       // Community Layout moderation (flagged shared layouts). No-op /
       // migration hint when migration_community_layouts.sql isn't applied.
       if (typeof renderAdminLayoutModeration === 'function') {
@@ -809,7 +898,7 @@ function _pbInjectAdminMarkup(){
           .from('orders')
           .select('id, status, amount, created_at, buyer_id, seller_id, listing_id, return_reason, return_reason_detail, return_requested_at, disputed_at, stripe_payment_intent, payment_route')
           .eq('status', 'disputed')
-          .order('disputed_at', { ascending: false })
+          .order('disputed_at', { ascending: new URLSearchParams(location.search).get('admin')!=='disputes', nullsFirst:false })
           .limit(100);
         if (error) throw error;
         _adminDisputeCache = data || [];
@@ -1128,7 +1217,8 @@ function _pbInjectAdminMarkup(){
             switchAdminTab('adminBeta');
             input.value=user.email;
             input.dataset.fromDirectory=user.email;
-            document.getElementById('betaBodyEnthusiast').style.display='block';
+            if(typeof vendorView==='function')vendorView('access','all');
+            document.getElementById('betaSectionEnthusiast').open=true;
             input.focus();
             input.scrollIntoView({block:'center'});
           };
@@ -1407,14 +1497,17 @@ function _pbInjectAdminMarkup(){
     // catalog image (likely NULL since this flow only triggers when
     // image_url is missing). Buttons fire apply_image_contribution
     // or reject_image_contribution RPCs.
+    let photoTicket=0;
     async function renderAdminContributionQueue() {
+      const ticket=++photoTicket;
       const container = document.getElementById('adminContributionQueue');
       if (!container || !currentUser?.is_admin) return;
       container.innerHTML = '<div style="font-size:.6rem;color:var(--muted)">Loading…</div>';
 
       // Pull pending submissions with joined catalog + profile rows
       // so we can show everything without a second round-trip per row.
-      const res = await sb.from('catalog_image_contributions')
+      let res;
+      try{res = await sb.from('catalog_image_contributions')
         .select(`
           id, user_id, catalog_id, image_url, image_width, image_height,
           submitted_at, notes,
@@ -1423,7 +1516,8 @@ function _pbInjectAdminMarkup(){
         `)
         .eq('status', 'pending')
         .order('submitted_at', { ascending: true })
-        .limit(50);
+        .limit(50);}catch(error){res={error};}
+      if(ticket!==photoTicket || !currentUser?.is_admin)return;
 
       if (res.error) {
         const msg = String(res.error.message || '');
@@ -1441,95 +1535,42 @@ function _pbInjectAdminMarkup(){
         return;
       }
 
-      container.innerHTML = rows.map(function(r) {
-        const cat   = r.catalog || {};
-        const prof  = r.profiles || {};
-        const dims  = (r.image_width && r.image_height)
-          ? r.image_width + '×' + r.image_height : '—';
-        const tier  = String(prof.subscription_tier || 'free').toUpperCase();
-        const setLine = [cat.set_name, cat.card_number ? '#' + cat.card_number : '']
-          .filter(Boolean).join(' · ');
-        const submittedAgo = (function() {
-          const ms = Date.now() - new Date(r.submitted_at).getTime();
-          const h  = Math.floor(ms / 3600000);
-          if (h < 1) return Math.max(1, Math.floor(ms / 60000)) + 'm ago';
-          if (h < 24) return h + 'h ago';
-          return Math.floor(h / 24) + 'd ago';
-        })();
-        return ''
-        + '<div style="display:flex;gap:12px;padding:12px;border:1px solid var(--accent);background:rgba(26,199,160,.04);border-radius:4px">'
-        +   '<div style="flex-shrink:0">'
-        +     '<div style="font-size:.5rem;color:var(--accent);letter-spacing:.08em;margin-bottom:4px">SUBMITTED</div>'
-        +     '<img src="' + _escHtml(r.image_url) + '" alt="" loading="lazy" style="width:140px;height:auto;border:1px solid var(--accent);border-radius:3px;display:block">'
-        +     '<div style="font-size:.55rem;color:var(--muted);margin-top:4px;text-align:center">' + _escHtml(dims) + '</div>'
-        +   '</div>'
-        +   '<div style="flex:1;min-width:0">'
-        +     '<div style="font-size:.78rem;color:var(--text);font-weight:700;margin-bottom:3px">' + _escHtml(cat.name || '(unknown card)') + '</div>'
-        +     (setLine ? '<div style="font-size:.62rem;color:var(--muted);margin-bottom:8px">' + _escHtml(setLine) + '</div>' : '')
-        +     '<div style="font-size:.58rem;color:var(--muted);margin-bottom:8px;line-height:1.5">'
-        +       '<div><span style="color:var(--accent)">By</span> ' + _escHtml(prof.username || prof.email || r.user_id.slice(0, 8)) + ' (' + _escHtml(tier) + ')</div>'
-        +       '<div><span style="color:var(--accent)">When</span> ' + _escHtml(submittedAgo) + '</div>'
-        +       '<div><span style="color:var(--accent)">Catalog id</span> <code style="color:var(--muted);font-size:.55rem">' + _escHtml(r.catalog_id) + '</code></div>'
-        +       (cat.image_url ? '<div style="color:var(--copper);margin-top:4px">Catalog row ALREADY has an image — this would replace it.</div>' : '')
-        +       (r.notes ? '<div style="margin-top:4px;color:var(--text)">Note: <em>' + _escHtml(r.notes) + '</em></div>' : '')
-        +     '</div>'
-        +     '<div style="display:flex;gap:6px">'
-        +       '<button onclick="adminApproveContribution(\'' + _escJsAttr(r.id) + '\')" '
-        +         'style="padding:7px 14px;border:1px solid var(--accent);background:var(--accent);color:var(--text-on-accent);font-family:\'Space Mono\',monospace;font-size:.62rem;font-weight:700;cursor:pointer;letter-spacing:.06em">'
-        +         'APPROVE'
-        +       '</button>'
-        +       '<button onclick="adminRejectContribution(\'' + _escJsAttr(r.id) + '\')" '
-        +         'style="padding:7px 14px;border:1px solid rgba(255,80,80,.5);background:transparent;color:rgba(255,100,100,.85);font-family:\'Space Mono\',monospace;font-size:.62rem;cursor:pointer;letter-spacing:.06em">'
-        +         'REJECT'
-        +       '</button>'
-        +       (cat.image_url
-          ? '<a href="' + _escHtml(cat.image_url) + '" target="_blank" rel="noopener" '
-            + 'style="padding:7px 14px;border:1px solid var(--copper-dim);background:transparent;color:var(--copper);font-family:\'Space Mono\',monospace;font-size:.62rem;cursor:pointer;letter-spacing:.06em;text-decoration:none;display:inline-block">'
-            + 'CURRENT IMG'
-            + '</a>'
-          : '')
-        +     '</div>'
-        +   '</div>'
-        + '</div>';
-      }).join('');
+      container.replaceChildren();
+      cdNode(container,'small',rows.length+' pending shown · Oldest first');
+      rows.forEach(r=>{
+        const cat=r.catalog||{},prof=r.profiles||{};
+        const card=cdNode(container,'article');
+        cdNode(card,'strong',cat.name||r.catalog_id);
+        cdNode(card,'small',[cat.set_name,cat.card_number && '#'+cat.card_number,cat.game_type].filter(Boolean).join(' · '));
+        const pair=cdNode(card,'div','','cd-pair');
+        cdPhoto(pair,'Current',cat.image_url);
+        cdPhoto(pair,'Submitted',r.image_url);
+        const size=r.image_width && r.image_height?r.image_width+' × '+r.image_height:'';
+        cdNode(card,'p',[prof.username||prof.email||'Contributor',prof.subscription_tier,size,
+          new Date(r.submitted_at).toLocaleDateString(),r.catalog_id].filter(Boolean).join(' · '));
+        if(r.notes)cdNode(card,'p',r.notes);
+        const controls=cdNode(card,'div','','cd-tools');
+        cdButton(controls,cat.image_url?'Replace photo':'Approve photo',()=>decide(true),'cd-primary');
+        cdButton(controls,'Reject',()=>decide(false),'cd-danger');
+        async function decide(approve){
+          if(!currentUser?.is_admin || controls.dataset.pending)return;
+          if(approve && cat.image_url && !confirm('Replace the current catalog photo for '+cat.name+'?'))return;
+          const reason=approve?null:prompt('Reason shown to the contributor. Rejection adds a strike.')?.trim();
+          if(!approve && !reason)return;
+          controls.dataset.pending='true';
+          controls.querySelectorAll('button').forEach(btn=>btn.disabled=true);
+          const args={p_contribution_id:r.id,p_reviewer_id:currentUser.id};
+          if(!approve)args.p_reason=reason;
+          try{
+            const result=await sb.rpc(approve?'apply_image_contribution':'reject_image_contribution',args);
+            if(result.error || result.data===false)throw result.error;
+            showToast(approve?'Catalog photo approved':'Contribution rejected');
+          }catch(_){showToast('Decision unconfirmed. Check the refreshed list.');}
+          await renderAdminContributionQueue();
+        }
+      });
     }
-
-    window.renderAdminContributionQueue = renderAdminContributionQueue;
-
-    async function adminApproveContribution(contribId) {
-      if (!currentUser?.is_admin) return;
-      try {
-        const r = await sb.rpc('apply_image_contribution', {
-          p_contribution_id: contribId,
-          p_reviewer_id:     currentUser.id,
-        });
-        if (r && r.error) { showToast('Approve failed: ' + r.error.message); return; }
-        showToast('Approved — catalog updated');
-        renderAdminContributionQueue();
-      } catch (e) {
-        showToast('Approve failed: ' + (e.message || 'unknown'));
-      }
-    }
-    window.adminApproveContribution = adminApproveContribution;
-
-    async function adminRejectContribution(contribId) {
-      if (!currentUser?.is_admin) return;
-      const reason = prompt('Reject reason (visible to contributor):', 'Image quality too low / watermarked / wrong card');
-      if (!reason) return;
-      try {
-        const r = await sb.rpc('reject_image_contribution', {
-          p_contribution_id: contribId,
-          p_reviewer_id:     currentUser.id,
-          p_reason:          reason,
-        });
-        if (r && r.error) { showToast('Reject failed: ' + r.error.message); return; }
-        showToast('Rejected');
-        renderAdminContributionQueue();
-      } catch (e) {
-        showToast('Reject failed: ' + (e.message || 'unknown'));
-      }
-    }
-    window.adminRejectContribution = adminRejectContribution;
+    window.renderAdminContributionQueue=renderAdminContributionQueue;
 
     // ─── Community Layout Reports (moderation queue) ───────────────────────
     // Flagged shared layouts (auto-hidden at 3 distinct reporters). Approve to
@@ -1630,26 +1671,28 @@ function _pbInjectAdminMarkup(){
     // ── Admin Card Editor — manages card_reports and card_overrides ──────
     var _adminCardReportsCache = [];
 
-    function _adminSetCRTab(active) {
-      var open     = document.getElementById('adminCRTabOpen');
-      var resolved = document.getElementById('adminCRTabResolved');
-      function activate(el)   { if (el) { el.style.borderColor='var(--copper)'; el.style.background='rgba(184,115,51,.12)'; el.style.color='var(--copper)'; } }
-      function deactivate(el) { if (el) { el.style.borderColor='var(--border)'; el.style.background='transparent'; el.style.color='var(--muted)'; } }
-      if (active === 'open')     { activate(open); deactivate(resolved); }
-      else if (active === 'resolved') { activate(resolved); deactivate(open); }
+    let cardReportFilter='open',editorTicket=0;
+    function _adminSetCRTab(active){
+      cardReportFilter=active;
+      for(const key of ['Open','Resolved','Dismissed']){
+        document.getElementById('adminCRTab'+key).setAttribute('aria-pressed',String(active===key.toLowerCase()));
+      }
     }
 
+    let cardReportTicket=0;
     async function adminLoadCardReports(filter) {
+      const ticket=++cardReportTicket;
       if (!currentUser?.is_admin) return;
       var list = document.getElementById('adminCardReportsList');
       if (!list) return;
       _adminSetCRTab(filter);
       list.innerHTML = '<div style="font-size:.62rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Loading reports…</div>';
 
-      var query = sb.from('card_reports').select('*').order('created_at', { ascending: false }).limit(60);
-      if (filter === 'open')     query = query.eq('status', 'open');
-      if (filter === 'resolved') query = query.eq('status', 'resolved');
-      var res = await query;
+      var query = sb.from('card_reports').select('*').order('created_at', { ascending: filter==='open' }).limit(60);
+      query = query.eq('status',filter);
+      let res;
+      try {res=await query;} catch(error){res={error};}
+      if(ticket!==cardReportTicket || !currentUser?.is_admin)return;
       if (res.error) {
         var msg = (res.error.message || '').toLowerCase();
         if (msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1) {
@@ -1677,65 +1720,36 @@ function _pbInjectAdminMarkup(){
         } catch(_) {}
       }
 
-      list.innerHTML = _adminCardReportsCache.map(function(r) {
-        var who   = nameMap[r.user_id] ? '@' + _escHtml(nameMap[r.user_id]) : 'Anonymous';
-        var when  = r.created_at ? new Date(r.created_at).toLocaleString() : '';
-        var card  = (r.card_name || 'Unknown card') + (r.set_name ? ' · ' + r.set_name : '');
-        var apiId = r.api_card_id || '';
-        var statusBadge = r.status === 'resolved'
-          ? '<span style="font-size:.55rem;color:var(--green);border:1px solid var(--green);padding:1px 6px;letter-spacing:.06em">RESOLVED</span>'
-          : '<span style="font-size:.55rem;color:var(--copper);border:1px solid var(--copper);padding:1px 6px;letter-spacing:.06em">OPEN</span>';
-        return (
-          '<div style="border:1px solid var(--border);background:var(--surface2);padding:10px 12px;font-family:\'Space Mono\',monospace">' +
-            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
-              '<div style="flex:1;min-width:0">' +
-                '<div style="display:flex;gap:8px;align-items:center;font-size:.62rem;color:var(--muted);margin-bottom:4px">' +
-                  statusBadge +
-                  '<span>' + _escHtml(who) + '</span>' +
-                  '<span>·</span>' +
-                  '<span>' + _escHtml(when) + '</span>' +
-                '</div>' +
-                '<div style="font-size:.78rem;font-weight:600;color:var(--text);margin-bottom:2px">' + _escHtml(card) + '</div>' +
-                (apiId ? '<div style="font-size:.58rem;color:rgba(26,199,160,.5)">api_card_id: ' + _escHtml(apiId) + '</div>' : '') +
-                '<div style="font-size:.7rem;color:rgba(210,240,255,.78);margin-top:6px;line-height:1.5;white-space:pre-wrap;border-left:2px solid rgba(184,115,51,.4);padding-left:8px">' + _escHtml(r.description || '') + '</div>' +
-              '</div>' +
-              '<div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">' +
-                (r.api_card_id
-                  ? '<button onclick="adminOpenCardOverrideEditor(\'' + r.api_card_id + '\',\'' + r.id + '\')" style="font-size:.6rem;padding:5px 11px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;font-family:inherit;letter-spacing:.04em">Edit Card Data</button>'
-                  : '<button disabled style="font-size:.6rem;padding:5px 11px;border:1px solid var(--border);background:transparent;color:var(--muted);font-family:inherit;letter-spacing:.04em;cursor:not-allowed" title="No api_card_id — manual override only">No API ID</button>'
-                ) +
-                (r.status === 'open'
-                  ? '<button onclick="adminResolveCardReport(\'' + r.id + '\', \'dismissed\')" style="font-size:.55rem;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;letter-spacing:.04em">Dismiss</button>'
-                  : '<button onclick="adminResolveCardReport(\'' + r.id + '\', \'open\')" style="font-size:.55rem;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;letter-spacing:.04em">Reopen</button>'
-                ) +
-              '</div>' +
-            '</div>' +
-          '</div>'
-        );
-      }).join('');
-    }
-
-    async function adminResolveCardReport(reportId, newStatus) {
-      if (!currentUser?.is_admin) return;
-      var patch = { status: newStatus };
-      if (newStatus === 'resolved') {
-        patch.resolved_at = new Date().toISOString();
-        patch.resolved_by = currentUser.id;
-      } else if (newStatus === 'open') {
-        patch.resolved_at = null;
-        patch.resolved_by = null;
+      if(ticket!==cardReportTicket || !currentUser?.is_admin)return;
+      list.replaceChildren();
+      cdNode(list,'small',_adminCardReportsCache.length+' shown · '+(filter==='open'?'Oldest first':'Newest first'));
+      for(const report of _adminCardReportsCache){
+        const row=cdNode(list,'article');
+        cdNode(row,'strong',[report.card_name||'Unknown card',report.set_name].filter(Boolean).join(' · '));
+        cdNode(row,'small',[report.status,nameMap[report.user_id]?'@'+nameMap[report.user_id]:'Anonymous',
+          report.created_at && new Date(report.created_at).toLocaleDateString(),report.api_card_id].filter(Boolean).join(' · '));
+        cdNode(row,'p',report.description||'No description supplied.');
+        const controls=cdNode(row,'div','','cd-tools');
+        if(report.api_card_id)cdButton(controls,'Edit correction',()=>adminOpenCardOverrideEditor(report.api_card_id,report.status==='open'?report.id:null),'cd-primary');
+        const open=report.status==='open';
+        cdButton(controls,open?'Dismiss':'Reopen',()=>adminResolveCardReport(report.id,open?'dismissed':'open',filter));
       }
-      var res = await sb.from('card_reports').update(patch).eq('id', reportId);
-      if (res.error) { showToast('Error: ' + res.error.message); return; }
-      showToast('Report ' + newStatus);
-      // Refresh whichever tab is currently active
-      var activeOpen = document.getElementById('adminCRTabOpen');
-      var current = (activeOpen && activeOpen.style.background.indexOf('184,115,51') !== -1) ? 'open' : 'resolved';
-      adminLoadCardReports(current);
     }
 
-    // Override editor — opens an inline form keyed by api_card_id.
-    // Pass reportId to auto-resolve the linked report on save.
+    async function changeReport(id,status,expected){
+      const patch={status,resolved_at:status==='open'?null:new Date().toISOString(),resolved_by:status==='open'?null:currentUser.id};
+      const result=await sb.from('card_reports').update(patch).eq('id',id).eq('status',expected).select('id');
+      if(result.error || result.data?.length!==1)throw Error('Report change unconfirmed');
+    }
+    async function adminResolveCardReport(id,next,expected){
+      if(!currentUser?.is_admin)return;
+      try{
+        await changeReport(id,next,expected);
+        showToast(next==='open'?'Report reopened':'Report dismissed');
+      }catch(_){showToast('Report change unconfirmed. Check the refreshed list.');}
+      adminLoadCardReports(cardReportFilter);
+    }
+
     async function adminOpenCardOverrideEditor(apiCardId, reportId) {
       if (!currentUser?.is_admin) return;
       // If apiCardId is null we're in "manual" mode — let the admin type it
@@ -1746,12 +1760,16 @@ function _pbInjectAdminMarkup(){
         prompted = prompted.trim();
       }
 
+      if(typeof prompted!=='string' || !prompted.trim()){showToast('Invalid card ID');return;}
+      if(document.getElementById('adminOverrideEditor') && !confirm('Discard the current correction draft?'))return;
+      const ticket=++editorTicket;
       // Fetch existing override (if any) + the live API data for context
       var override = null, apiData = null;
       try {
         var ov = await sb.from('card_overrides').select('*').eq('api_card_id', prompted).maybeSingle();
+        if(ov.error)throw ov.error;
         override = ov.data || null;
-      } catch(_) {}
+      } catch(_) {showToast('Unable to check existing corrections. Try again.');return;}
       try {
         var ar = await fetch('https://api.pokemontcg.io/v2/cards/' + encodeURIComponent(prompted));
         if (ar.ok) {
@@ -1760,8 +1778,8 @@ function _pbInjectAdminMarkup(){
         }
       } catch(_) {}
 
-      // Render the editor inline at the top of the reports list
-      var list = document.getElementById('adminCardReportsList');
+      if(ticket!==editorTicket || !currentUser?.is_admin)return;
+      var list = document.getElementById('cdEditor');
       if (!list) return;
       var current = function(field, fallback) {
         if (override && override[field] != null && override[field] !== '') return override[field];
@@ -1784,7 +1802,7 @@ function _pbInjectAdminMarkup(){
           '</div>' +
           (apiData
             ? '<div style="display:flex;gap:12px;margin-bottom:12px">' +
-                (apiImg ? '<img src="' + apiImg + '" style="width:80px;height:auto;flex-shrink:0;border:1px solid var(--border)" alt="" loading="lazy" decoding="async">' : '') +
+                (apiImg ? '<img src="' + _escHtml(apiImg) + '" style="width:80px;height:auto;flex-shrink:0;border:1px solid var(--border)" alt="" loading="lazy" decoding="async">' : '') +
                 '<div style="flex:1;font-size:.6rem;color:var(--muted);line-height:1.6">' +
                   '<div style="color:var(--text);font-size:.66rem;font-weight:600;margin-bottom:2px">CATALOG (live):</div>' +
                   '<div>' + _escHtml(apiName || '—') + '</div>' +
@@ -1804,9 +1822,9 @@ function _pbInjectAdminMarkup(){
           '<label style="font-size:.58rem;color:var(--muted);letter-spacing:.06em;display:block;margin-bottom:4px">Admin notes (optional)</label>' +
           '<textarea id="ovNotes" rows="2" style="width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 8px;font-family:inherit;font-size:.65rem;box-sizing:border-box;margin-bottom:10px">' + _escHtml(current('notes', '')) + '</textarea>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-            '<button onclick="adminSaveCardOverride(\'' + prompted + '\',' + (reportId ? '\'' + reportId + '\'' : 'null') + ')" style="font-size:.65rem;padding:7px 14px;border:1px solid var(--copper);background:var(--copper);color:#000;cursor:pointer;font-family:inherit;letter-spacing:.04em;font-weight:700">Save Override' + (reportId ? ' + Resolve Report' : '') + '</button>' +
+            '<button id="cdSave" style="font-size:.65rem;padding:7px 14px;border:1px solid var(--copper);background:var(--copper);color:#000;cursor:pointer;font-family:inherit;letter-spacing:.04em;font-weight:700">Save Override' + (reportId ? ' + Resolve Report' : '') + '</button>' +
             (override
-              ? '<button onclick="adminDeleteCardOverride(\'' + prompted + '\')" style="font-size:.6rem;padding:7px 14px;border:1px solid #ff6b6b;background:transparent;color:#ff6b6b;cursor:pointer;font-family:inherit;letter-spacing:.04em">Delete Override</button>'
+              ? '<button id="cdDelete" style="font-size:.6rem;padding:7px 14px;border:1px solid #ff6b6b;background:transparent;color:#ff6b6b;cursor:pointer;font-family:inherit;letter-spacing:.04em">Delete Override</button>'
               : '') +
             '<button onclick="adminPrefillFromCatalog(' + (apiData ? 'true' : 'false') + ')" style="font-size:.6rem;padding:7px 14px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-family:inherit;letter-spacing:.04em">Prefill from Catalog</button>' +
           '</div>' +
@@ -1817,8 +1835,12 @@ function _pbInjectAdminMarkup(){
       var existing = document.getElementById('adminOverrideEditor');
       if (existing) existing.remove();
       list.insertAdjacentHTML('afterbegin', editor);
+      list.querySelector('#cdSave').onclick=()=>adminSaveCardOverride(prompted,reportId);
+      const remove=list.querySelector('#cdDelete');
+      if(remove)remove.onclick=()=>adminDeleteCardOverride(prompted);
       // Stash live API data so prefill button works without refetching
       window._adminLastApiData = apiData;
+      list.scrollIntoView({block:'nearest'});
     }
 
     function _ovField(label, id, value, placeholder) {
@@ -1862,8 +1884,14 @@ function _pbInjectAdminMarkup(){
         updated_at:     new Date().toISOString(),
         updated_by:     currentUser.id
       };
-      if (st) _setProcessingText(st, 'Saving override…');
-      var res = await sb.from('card_overrides').upsert(payload, { onConflict: 'api_card_id' });
+      if(!st || st.dataset.busy)return;
+      _setProcessingText(st,'Saving override…');
+      st.dataset.busy='yes';
+      let res;
+      try{res=await sb.from('card_overrides').upsert(payload,{onConflict:'api_card_id'}).select('api_card_id');
+        if(!res.error && res.data?.length!==1)throw Error('No saved row returned');
+      }catch(error){res={error};}
+      if(res.error)delete st.dataset.busy;
       if (res.error) {
         var msg = (res.error.message || '').toLowerCase();
         if (msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1) {
@@ -1876,32 +1904,35 @@ function _pbInjectAdminMarkup(){
       }
 
       // If a report was attached, mark it resolved
-      if (reportId) {
-        await sb.from('card_reports').update({
-          status: 'resolved',
-          resolved_at: new Date().toISOString(),
-          resolved_by: currentUser.id
-        }).eq('id', reportId);
+      let resolved=false;
+      if(reportId){
+        try{await changeReport(reportId,'resolved','open');resolved=true;}catch(_){}
       }
-      // Refresh in-memory override cache so the new values flow to all
-      // subsequent add-card operations in this session.
-      try { await _loadCardOverrides(); } catch(_) {}
-
-      if (st) _setProcessingText(st, 'Saved');
-      showToast('Override saved' + (reportId ? ' · report resolved' : ''));
-      var existing = document.getElementById('adminOverrideEditor');
-      if (existing) existing.remove();
-      adminLoadCardReports(reportId ? 'open' : 'open');
+      try{await _loadCardOverrides();}catch(_){}
+      const message=!reportId?'Correction saved':resolved?'Correction saved · report resolved':
+        'Correction saved. Report update unconfirmed. Check the refreshed list.';
+      showToast(message);
+      st.closest('#adminOverrideEditor')?.remove();
+      adminLoadCardReports(cardReportFilter);
     }
 
     async function adminDeleteCardOverride(apiCardId) {
       if (!currentUser?.is_admin) return;
       if (!confirm('Delete the override for ' + apiCardId + '? Catalog data will be used as-is again.')) return;
-      var res = await sb.from('card_overrides').delete().eq('api_card_id', apiCardId);
-      if (res.error) { showToast('Delete failed: ' + res.error.message); return; }
+      const status=document.getElementById('ovStatus');
+      if(!status || status.dataset.busy)return;
+      status.dataset.busy='yes';
+      try{
+        const res=await sb.from('card_overrides').delete().eq('api_card_id',apiCardId).select('api_card_id');
+        if(res.error || res.data?.length!==1)throw Error('Delete unconfirmed');
+      }catch(_){
+        delete status.dataset.busy;
+        showToast('Deletion unconfirmed. Reload the correction before retrying.');
+        return;
+      }
+      try{await _loadCardOverrides();}catch(_){}
       showToast('Override deleted');
-      var existing = document.getElementById('adminOverrideEditor');
-      if (existing) existing.remove();
+      status.closest('#adminOverrideEditor')?.remove();
     }
     // ── End Admin Card Editor ─────────────────────────────────────────────
 
@@ -1909,18 +1940,27 @@ function _pbInjectAdminMarkup(){
 // Mirrors the account-page tab pattern: one .admin-panel per tab, shown
 // via .active. Re-renders the Overview metrics each time it's opened.
 // ── Content reports (abuse/UGC) admin queue — App Store Guideline 1.2 ────
+let reportTicket=0;
 async function loadContentReports(){
   var box = document.getElementById('adminContentReportsList');
   var cntEl = document.getElementById('adminContentReportsCount');
   if (!box) return;
   var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
   box.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Loading…</div>';
-  var res = await sb.from('content_reports').select('*').order('created_at', { ascending: false }).limit(80);
-  if (res.error) { box.innerHTML = '<div style="color:var(--red);font-size:.8rem">Could not load reports (is migration_content_reports.sql applied?).</div>'; return; }
-  var rows = res.data || [];
-  var open = rows.filter(function(r){ return r.status === 'open'; });
-  if (cntEl) cntEl.textContent = '(' + open.length + ' open)';
-  if (!rows.length) { box.innerHTML = '<div style="color:var(--muted);font-size:.8rem">No reports yet.</div>'; return; }
+  const ticket=++reportTicket;
+  const openOnly=document.getElementById('reportView').value==='open';
+  if(cntEl)cntEl.textContent='';
+  let query=sb.from('content_reports').select('*',{count:'exact'});
+  if(openOnly)query=query.eq('status','open');
+  let res;
+  try {res=await query.order('created_at',{ascending:openOnly}).limit(80);}
+  catch(error){res={error};}
+  if(ticket!==reportTicket)return;
+  if(res.error){box.textContent='Could not load reports. Try Refresh.';return;}
+  var rows=res.data||[];
+  const total=res.count??rows.length;
+  if(cntEl)cntEl.textContent='('+ (total>rows.length?rows.length+' of ':'')+total+(openOnly?' open':' total')+')';
+  if(!rows.length){box.textContent=openOnly?'No open reports.':'No reports yet.';return;}
   box.innerHTML = rows.map(function(r){
     var badge = r.status === 'open' ? 'var(--yellow)' : r.status === 'actioned' ? 'var(--red)' : 'var(--muted)';
     return '<div style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;background:var(--surface2)">'
@@ -1947,7 +1987,7 @@ async function _setContentReportStatus(id, status){
   try {
     var res = await sb.from('content_reports').update({ status: status, reviewed_at: new Date().toISOString() }).eq('id', id);
     if (res.error) throw res.error;
-  } catch(e){ console.error('[content report update]', e); }
+  } catch(e){ console.error('[content report update]', e); showToast('Report update failed. Check the refreshed list.'); }
   loadContentReports();
 }
 window.loadContentReports = loadContentReports;
@@ -1978,7 +2018,7 @@ async function _moderateSuspendFromReport(reportId, listingId){
 }
 window._moderateSuspendFromReport = _moderateSuspendFromReport;
 
-function switchAdminTab(tab){
+function switchAdminTab(tab,queue){
   try{
     var root = document.getElementById('adminPage');
     if (!root) return;
@@ -1990,10 +2030,142 @@ function switchAdminTab(tab){
       t.setAttribute('aria-pressed', String(t === active));
     });
     root.querySelectorAll('.admin-panel').forEach(function(p){ p.classList.toggle('active', p.id === tab); });
+    if(tab==='adminSystem' && typeof currentUser!=='undefined' && typeof loadSystemHealth==='function')loadSystemHealth();
+    if(tab==='adminCardData')cardDataView(queue==='adminContributionQueue'?'photos':'reports');
     if (tab === 'adminOverview' && typeof renderAdminOverview === 'function') renderAdminOverview();
     if (tab === 'adminModeration' && typeof loadContentReports === 'function') loadContentReports();
     if (tab === 'adminGiveaways' && typeof renderAdminGiveaways === 'function') renderAdminGiveaways();
   } catch(e){ console.warn('[admin] switchAdminTab', e); }
+}
+
+function cardDataView(key){
+  const root=document.getElementById('adminCardData');
+  root.querySelectorAll('[data-card-pane]').forEach(el=>el.hidden=el.dataset.cardPane!==key);
+  root.querySelectorAll('[data-card-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.cardTab===key)));
+  if(key==='reports' && typeof adminLoadCardReports==='function')adminLoadCardReports('open');
+  if(key==='photos' && typeof renderAdminContributionQueue==='function')renderAdminContributionQueue();
+}
+function cdNode(parent,tag,text,cls){
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  el.textContent=text??'';
+  parent.append(el);
+  return el;
+}
+function cdButton(parent,text,run,cls){
+  const button=cdNode(parent,'button',text,cls);
+  button.type='button';button.onclick=run;
+  return button;
+}
+function cdLink(parent,url,text){
+  try{
+    const parsed=new URL(url);
+    if(parsed.protocol==='https:'){
+      const link=cdNode(parent,'a',text);
+      link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';
+      return link;
+    }
+  }catch(_){}
+  return cdNode(parent,'span',text);
+}
+function cdPhoto(root,title,url){
+  const figure=cdNode(root,'figure');
+  cdNode(figure,'figcaption',title);
+  if(!url){cdNode(figure,'small','No image');return;}
+  const link=cdLink(figure,url,'');
+  if(!link.href){link.textContent='Image unavailable';return;}
+  const img=cdNode(link,'img');
+  img.alt=title;img.loading='lazy';img.referrerPolicy='no-referrer';
+  img.onerror=()=>{link.textContent='Could not load image';};
+  img.src=link.href;
+}
+
+let healthTicket=0;
+const healthJobs=[
+  ['ebay-reconcile','eBay inventory','Every 15 min',35],
+  ['spike-alerts','Price alerts','15:00 UTC',1560],
+  ['expire-grants','Access expiry','16:00 UTC',1560],
+  ['discord-movers','Discord movers','17:00 UTC',1560],
+  ['resolve-calls','Call It results','18:00 UTC',1560]
+];
+async function loadSystemHealth(){
+  if(!currentUser?.is_admin)return;
+  const owner=currentUser.id,ticket=++healthTicket;
+  const box=document.getElementById('phResults'),run=document.getElementById('phRun'),status=document.getElementById('phStatus');
+  box.replaceChildren();run.disabled=true;status.textContent='Checking services, prices and scheduled jobs…';
+  async function check(work){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),8000);
+    try{return await work(controller.signal);}
+    catch(_){return {problem:controller.signal.aborted?'Timed out':'Unavailable'};}
+    finally{clearTimeout(timer);}
+  }
+  const ping=path=>check(async signal=>{
+    const start=performance.now();
+    const response=await fetch(path,{signal,cache:'no-store'});
+    if(!response.ok)return {problem:'HTTP '+response.status};
+    const data=await response.json();
+    if(data?.ok!==true || data.service!=='pathbinder-discord-bot')return {problem:'Unexpected response'};
+    return {ms:Math.round(performance.now()-start)};
+  });
+  const query=build=>check(async signal=>{
+    const {data,error}=await build().abortSignal(signal);
+    if(error || !Array.isArray(data))throw Error('Read failed');
+    return {data};
+  });
+  const newest=table=>query(()=>{
+    let q=sb.from(table).select('recorded_at');
+    if(table==='card_prices')q=q.eq('source','tcgplayer');
+    return q.order('recorded_at',{ascending:false,nullsFirst:false}).limit(1);
+  });
+  const results=await Promise.all([ping('/api/keepalive'),ping('/api/discord-bot?warm=1'),
+    newest('catalog_price_history'),newest('card_prices'),query(()=>sb.rpc('pb_admin_job_health'))]);
+  if(ticket!==healthTicket)return;
+  run.disabled=false;
+  if(!currentUser?.is_admin || currentUser.id!==owner){status.textContent='Reopen System to check again.';return;}
+  paintSystemHealth(box,status,results);
+}
+function paintSystemHealth(box,status,[api,bot,snap,tcg,jobs]){
+  const now=Date.now(),stamp=t=>new Date(t).toLocaleString();
+  let issues=0,unknown=0;
+  const group=label=>cdNode(box,'h4',label);
+  function row(label,state,badge,note){
+    if(state==='warn'||state==='bad')issues++;
+    if(state==='unknown')unknown++;
+    const item=cdNode(box,'article');
+    item.dataset.state=state;
+    cdNode(item,'strong',label);cdNode(item,'span',badge);cdNode(item,'p',note);
+  }
+  group('API responses');
+  for(const [name,test,path] of [['Web API',api,'/api/keepalive'],['Discord handler',bot,'/api/discord-bot?warm=1']]){
+    if(test.problem)row(name,'bad',test.problem,'Retry on this network, then inspect '+path+' in Vercel logs.');
+    else row(name,'good','Reachable',test.ms+' ms · '+path);
+  }
+  group('Price freshness');
+  for(const [label,result,task] of [['Catalog snapshot',snap,'nightly catalog refresh'],['TCGplayer',tcg,'TCGplayer import']]){
+    if(result.problem){row(label,'unknown',result.problem,'Check Supabase connectivity and read permissions.');continue;}
+    const raw=result.data[0]?.recorded_at,time=Date.parse(raw);
+    if(!Number.isFinite(time)||time>now+300000){row(label,'unknown','No valid date','Verify the '+task+'.');continue;}
+    const late=now-time>=48*3600000;
+    row(label,late?'warn':'good',late?'Stale':'Recent',(raw.length===10?raw+' UTC':stamp(time))+(late?' · Check the '+task+'.':''));
+  }
+  group('Scheduled jobs');
+  if(jobs.problem){
+    row('Job reporting','unknown',jobs.problem,'Verify admin access and the D6 migration, then refresh. Job outcomes are unknown.');
+  }else for(const [id,name,schedule,minutes] of healthJobs){
+    const job=jobs.data.find(j=>j.job===id),time=Date.parse(job?.finished_at);
+    if(!Number.isFinite(time)||time>now+300000 || !['ok','partial','failed','skipped'].includes(job.outcome)){
+      row(name,'unknown','No result',schedule+' · Check the schedule and /api/'+id+'-cron logs after the next run.');continue;
+    }
+    const late=now-time>minutes*60000,fail=job.outcome==='failed',partial=job.outcome==='partial';
+    const badge={ok:'Completed',partial:'Partial',failed:'Failed',skipped:'Skipped'}[job.outcome];
+    let note=schedule+' · Last result '+stamp(time);
+    if(fail||partial||late)note+=' · Inspect /api/'+id+'-cron in Vercel logs.';
+    else if(job.outcome==='skipped')note+=id==='ebay-reconcile'?' · eBay is not configured.':' · No movers to post.';
+    if(!fail&&!partial&&job.last_issue)note+=' · Last issue '+stamp(job.last_issue);
+    row(name,fail?'bad':late||partial?'warn':job.outcome==='ok'?'good':'neutral',late?'Overdue · '+badge:badge,note);
+  }
+  status.textContent=issues+(issues===1?' needs attention · ':' need attention · ')+unknown+' unknown · Checked '+new Date(now).toLocaleTimeString();
 }
 
 // ── Giveaways admin ────────────────────────────────────────────────────────
@@ -2876,11 +3048,75 @@ async function adminEmailWinners(id){
   } catch(e){ showToast('Email send failed: ' + (e.message || e)); }
 }
 
+const adminQueues=[
+  ['adminDisputesPanel','Open disputes','orders','disputed','disputed_at'],
+  ['adminContentReportsPanel','Content reports','content_reports','open','created_at'],
+  ['adminCardReportsList','Card reports','card_reports','open','created_at'],
+  ['adminContributionQueue','Pending photos','catalog_image_contributions','pending','submitted_at'],
+  ['adminSuspendedList','Suspended listings','listings','suspended','suspended_at']
+];
+let queueTicket=0;
+async function loadAdminQueues(){
+  const host=document.getElementById('ovModeration'),status=document.getElementById('queueStatus');
+  if(!host || !status || !currentUser?.is_admin)return;
+  const ticket=++queueTicket,owner=currentUser.id;
+  status.textContent='Checking queues…';
+  host.setAttribute('aria-busy','true');
+  const rows=await Promise.all(adminQueues.map(async ([id,label,table,state,date])=>{
+    try {
+      // Only retrieve the oldest timestamp. Count all matching records, including legacy rows.
+      const {data,count,error}=await sb.from(table).select(date,{count:'exact'}).eq('status',state)
+        .order(date,{ascending:true,nullsFirst:false}).limit(1);
+      if(error || !Number.isInteger(count))throw error;
+      return {id,label,count,oldest:Date.parse(data?.[0]?.[date])};
+    }catch(_){return {id,label,count:null};}
+  }));
+  if(ticket!==queueTicket || owner!==currentUser?.id || !currentUser?.is_admin || !host.isConnected)return;
+  const now=Date.now();
+  const pending=rows.filter(r=>r.id!=='adminSuspendedList');
+  const total=pending.reduce((sum,r)=>sum+(r.count||0),0);
+  const missing=rows.filter(r=>r.count===null).length;
+  status.textContent=(missing?'Partial results · '+missing+' unavailable':total?total+' awaiting review':'Review queues clear')+
+    ' · Updated '+new Date(now).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  // Suspensions are an existing state, not a backlog of moderation requests.
+  function priority(row){
+    if(row.id==='adminSuspendedList')return 4;
+    if(row.count===null)return 2;
+    if(!row.count)return 3;
+    return row.id==='adminDisputesPanel'?0:1;
+  }
+  rows.sort((a,b)=>priority(a)-priority(b) || (a.oldest||Infinity)-(b.oldest||Infinity));
+  const buttons=rows.map(({id,label,count,oldest})=>{
+    const held=id==='adminSuspendedList';
+    const minutes=Math.max(0,Math.floor((now-oldest)/60000));
+    const age=minutes<1?'just now':minutes<60?minutes+'m ago':minutes<1440?Math.floor(minutes/60)+'h ago':Math.floor(minutes/1440)+'d ago';
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='queue-row';
+    button.dataset.queue=id;
+    button.dataset.state=count===null?'unknown':held?'held':!count?'clear':id==='adminDisputesPanel'?'urgent':'waiting';
+    button.onclick=()=>openAdminQueue(id);
+    const value=document.createElement('strong'),name=document.createElement('span'),hint=document.createElement('small');
+    value.textContent=count===null?'—':count.toLocaleString();
+    name.textContent=label;
+    hint.textContent=count===null?'Unavailable':!count?'Clear':held?'Off market':
+      Number.isFinite(minutes)?'Oldest · '+age:'Age unknown';
+    if(!held && count && Number.isFinite(oldest))hint.title=new Date(oldest).toLocaleString();
+    button.append(value,name,hint);
+    return button;
+  });
+  host.replaceChildren(...buttons);
+  host.setAttribute('aria-busy','false');
+}
+
 function openAdminQueue(id){
   const target = document.getElementById(id);
   const panel = target?.closest('.admin-panel');
   if (!panel) return;
-  switchAdminTab(panel.id);
+  if(id==='adminContentReportsPanel')document.getElementById('reportView').value='open';
+  switchAdminTab(panel.id,id);
+  if(id==='adminDisputesPanel' && typeof loadAdminDisputes==='function')loadAdminDisputes();
+  if(id==='adminSuspendedList' && typeof loadSuspendedListings==='function')loadSuspendedListings();
   let section = target;
   while (section.parentElement !== panel) section = section.parentElement;
   section.tabIndex = -1;
@@ -2900,83 +3136,91 @@ function _ovTile(val, lbl, sub, target){
 // TCGplayer (card_prices source=tcgplayer) disagree by >= the ratio — the
 // signature of a mis-linked PriceCharting product. Client-side join so no
 // migration/RPC is needed; bounded so it stays an admin spot-tool.
+let cdAudit=null,cdChecking=false,cdClearing=false;
 async function renderAdminPriceMismatch(){
-  var box = document.getElementById('adminPriceMismatchList');
-  if (!box) return;
-  var threshold = Math.max(2, Number((document.getElementById('adminPmThreshold')||{}).value) || 4);
-  box.innerHTML = '<div style="font-size:.62rem;color:var(--muted)">Scanning…</div>';
-  try {
-    // 1) Pull TCGplayer comps (bounded to ~8k rows).
-    var tcg = {}, scanned = 0, page = 0, PAGE = 1000;
-    while (page < 8) {
-      var r = await sb.from('card_prices').select('catalog_id, value, source_url').eq('source','tcgplayer').gt('value', 0).range(page*PAGE, page*PAGE + PAGE - 1);
-      if (r.error || !r.data || !r.data.length) break;
-      r.data.forEach(function(x){ tcg[x.catalog_id] = { v: Number(x.value), url: x.source_url }; });
-      scanned += r.data.length;
-      if (r.data.length < PAGE) break;
-      page++;
+  if(!currentUser?.is_admin || cdChecking || cdClearing)return;
+  const owner=currentUser.id,box=document.getElementById('adminPriceMismatchList');
+  const button=document.getElementById('cdRun');
+  cdChecking=true;button.disabled=true;cdAudit=null;
+  box.textContent='Loading TCGplayer prices…';
+  try{
+    const comps=new Map(),rows=[];
+    let scanned=0;
+    while(scanned<8000){
+      const {data,error}=await sb.from('card_prices').select('catalog_id,value,source_url')
+        .eq('source','tcgplayer').gt('value',0).order('catalog_id',{ascending:true}).range(scanned,scanned+999);
+      if(error || !data)throw error;
+      data.forEach(c=>comps.set(c.catalog_id,c));
+      scanned+=data.length;
+      if(data.length<1000)break;
     }
-    var ids = Object.keys(tcg);
-    if (!ids.length) { box.innerHTML = '<div style="font-size:.62rem;color:var(--muted)">No TCGplayer comps found.</div>'; return; }
-    // 2) Pull catalog current_value for those ids (chunked) and compare.
-    var rows = [];
-    for (var i = 0; i < ids.length; i += 200) {
-      var cr = await sb.from('catalog').select('id,name,set_name,card_number,current_value,price_source_url,pricecharting_id,image_url').in('id', ids.slice(i, i + 200));
-      if (cr.data) cr.data.forEach(function(c){
-        var pc = Number(c.current_value) || 0, t = (tcg[c.id]||{}).v || 0;
-        if (pc > 0 && t > 0) {
-          var ratio = Math.max(pc, t) / Math.min(pc, t);
-          if (ratio >= threshold) rows.push({ c: c, pc: pc, tcg: t, ratio: ratio, tcgUrl: (tcg[c.id]||{}).url });
-        }
-      });
+    const ids=[...comps.keys()];
+    for(let i=0;i<ids.length;i+=150){
+      if(currentUser?.id!==owner || !currentUser.is_admin)return;
+      box.textContent='Checking '+Math.min(ids.length,i+150)+' of '+ids.length+' catalog records…';
+      const {data,error}=await sb.from('catalog').select('id,name,set_name,card_number,current_value,price_source_url,pricecharting_id')
+        .in('id',ids.slice(i,i+150));
+      if(error || !data)throw error;
+      for(const card of data){
+        const comp=comps.get(card.id),a=Number(card.current_value),b=Number(comp?.value);
+        if(a>0 && b>0)rows.push({card,comp,ratio:Math.max(a,b)/Math.min(a,b),gap:Math.abs(a-b)});
+      }
     }
-    rows.sort(function(a, b){ return b.ratio - a.ratio; });
-    if (!rows.length) { box.innerHTML = '<div style="font-size:.62rem;color:var(--muted)">No divergences ≥ ' + threshold + '× found (scanned ' + scanned + ' TCGplayer comps).</div>'; return; }
-    var top = rows.slice(0, 80);
-    box.innerHTML = '<div style="font-size:.58rem;color:var(--muted);margin-bottom:6px">' + rows.length + ' divergent card(s) ≥ ' + threshold + '× · showing ' + top.length + '</div>' + top.map(_pmRowHtml).join('');
-  } catch(e) { box.innerHTML = '<div style="font-size:.62rem;color:var(--red)">Scan failed: ' + (e.message || 'error') + '</div>'; }
+    if(currentUser?.id!==owner || !currentUser.is_admin)return;
+    cdAudit={rows,scanned,owner};
+    paintPriceAudit();
+  }catch(_){box.textContent='Check incomplete. A price source did not load. Run the check again.';}
+  finally{button.disabled=false;cdChecking=false;}
 }
-function _pmRowHtml(r){
-  var c = r.c;
-  var pcUrl = c.price_source_url || (c.pricecharting_id ? 'https://www.pricecharting.com/offers?product=' + encodeURIComponent(c.pricecharting_id) : null);
-  var tcgUrl = r.tcgUrl || ('https://www.tcgplayer.com/search/all/product?q=' + encodeURIComponent(c.name || ''));
-  if (window.tcgAffiliateUrl) tcgUrl = window.tcgAffiliateUrl(tcgUrl, 'admin-pricemon');
-  var rid = 'pm_' + String(c.id).replace(/[^a-z0-9]/gi, '_');
-  return '<div id="' + rid + '" style="display:flex;gap:10px;align-items:center;border:1px solid var(--border);background:var(--surface2);padding:8px 10px">'
-    + (c.image_url ? '<img src="' + c.image_url + '" loading="lazy" decoding="async" style="width:34px;height:47px;object-fit:contain;flex-shrink:0;background:var(--surface)">' : '')
-    + '<div style="flex:1;min-width:0">'
-    +   '<div style="font-size:.66rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(c.name || '?') + '</div>'
-    +   '<div style="font-size:.56rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _escHtml(c.set_name || '') + (c.card_number ? (' #' + c.card_number) : '') + '</div>'
-    + '</div>'
-    + '<div style="text-align:right;flex-shrink:0;font-family:\'Space Mono\',monospace">'
-    +   '<div style="font-size:.6rem"><a href="' + (pcUrl || '#') + '" target="_blank" rel="noopener" style="color:var(--copper);text-decoration:none">PC $' + r.pc.toFixed(2) + ' ↗</a></div>'
-    +   '<div style="font-size:.6rem"><a href="' + tcgUrl + '" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">TCG $' + r.tcg.toFixed(2) + ' ↗</a></div>'
-    + '</div>'
-    + '<div style="flex-shrink:0;text-align:center;min-width:46px">'
-    +   '<div style="font-size:.68rem;font-weight:700;color:var(--red)">' + r.ratio.toFixed(1) + '×</div>'
-    +   '<button onclick="adminClearPcLink(\'' + c.id + '\')" style="margin-top:3px;font-size:.54rem;padding:3px 7px;border:1px solid var(--red);background:transparent;color:var(--red);cursor:pointer;font-family:inherit">Clear PC</button>'
-    + '</div>'
-  + '</div>';
-}
-async function adminClearPcLink(catalogId){
-  if (typeof pbConfirm === 'function') {
-    var ok = await pbConfirm('Clear the PriceCharting link + value for this card? The suggested price falls back to TCGplayer until the next enrichment re-matches it.', { confirmText: 'CLEAR', danger: true });
-    if (!ok) return;
+function paintPriceAudit(limit=20){
+  const audit=cdAudit;
+  if(!audit || currentUser?.id!==audit.owner || !currentUser.is_admin)return;
+  const box=document.getElementById('adminPriceMismatchList');
+  const threshold=Number(document.getElementById('adminPmThreshold').value);
+  if(!Number.isFinite(threshold)||threshold<2){box.textContent='Choose a ratio of 2 or higher.';return;}
+  const key=document.getElementById('cdSort').value==='gap'?'gap':'ratio';
+  const rows=audit.rows.filter(r=>r.ratio>=threshold).sort((a,b)=>b[key]-a[key]);
+  const usd=n=>'$'+Number(n).toFixed(2);
+  box.replaceChildren();
+  cdNode(box,'p',audit.rows.length+' comparable cards from '+audit.scanned+' prices · '+rows.length+' at least '+threshold+'× apart');
+  if(!audit.rows.length)cdNode(box,'small','No comparable prices available.');
+  for(const entry of rows.slice(0,limit)){
+    const {card,comp,ratio,gap}=entry;
+    const row=cdNode(box,'article');
+    cdNode(row,'strong',card.name);
+    cdNode(row,'small',[card.set_name,card.card_number && '#'+card.card_number,card.id].filter(Boolean).join(' · '));
+    cdNode(row,'div',ratio.toFixed(1)+'× · '+usd(gap)+' difference','cd-price');
+    const links=cdNode(row,'div','','cd-tools');
+    const pc=card.price_source_url || (card.pricecharting_id?'https://www.pricecharting.com/offers?product='+encodeURIComponent(card.pricecharting_id):null);
+    cdLink(links,pc,'Catalog '+usd(card.current_value));
+    let url=comp.source_url||'https://www.tcgplayer.com/search/all/product?q='+encodeURIComponent(card.name);
+    if(window.tcgAffiliateUrl)url=tcgAffiliateUrl(url,'admin-pricemon');
+    cdLink(links,url,'TCGplayer '+usd(comp.value));
+    if(card.pricecharting_id || /^https:\/\/(www\.)?pricecharting\.com\//i.test(pc))
+      cdButton(links,'Clear PriceCharting link',()=>clearReviewedPrice(entry,limit),'cd-danger');
   }
-  try {
-    var r = await sb.from('catalog').update({ price_source_url: null, pricecharting_id: null, current_value: null }).eq('id', catalogId).select('id');
-    if (r.error) { showToast('Failed: ' + r.error.message); return; }
-    var row = document.getElementById('pm_' + String(catalogId).replace(/[^a-z0-9]/gi, '_'));
-    if (row) row.style.display = 'none';
-    showToast('PC link cleared — re-matches on next sync');
-  } catch(e) { showToast('Failed: ' + (e.message || 'error')); }
+  if(rows.length>limit)cdButton(box,'Show more',()=>paintPriceAudit(limit+20));
+}
+async function clearReviewedPrice(entry,limit){
+  const audit=cdAudit,card=entry.card;
+  if(cdClearing || cdChecking || !currentUser?.is_admin || audit?.owner!==currentUser.id || !audit.rows.includes(entry))return;
+  cdClearing=true;
+  try{
+    const question='Clear the PriceCharting link and catalog value for '+card.name+' ('+card.id+')? This affects the shared catalog.';
+    if(!(await (typeof pbConfirm==='function'?pbConfirm(question):confirm(question))))return;
+    if(currentUser?.id!==audit.owner || !currentUser.is_admin)return;
+    let q=sb.from('catalog').update({price_source_url:null,pricecharting_id:null,current_value:null}).eq('id',card.id);
+    for(const field of ['price_source_url','pricecharting_id','current_value']){
+      q=card[field]==null?q.is(field,null):q.eq(field,card[field]);
+    }
+    const result=await q.select('id');
+    if(result.error || result.data?.length!==1)throw Error('Catalog changed');
+    audit.rows=audit.rows.filter(r=>r!==entry);
+    paintPriceAudit(limit);showToast('PriceCharting link cleared');
+  }catch(_){showToast('Change unconfirmed. Run the price check again.');}
+  finally{cdClearing=false;}
 }
 
-// Real app/site metrics for the Overview tab. All queries are defensive:
-// a failed/blocked query renders an em-dash rather than throwing. Money
-// fields (orders.platform_fee / orders.amount / shop_sales.total_price)
-// are treated as dollar-denominated, matching the Payments page.
-// Insights show observed outcomes only. Replacements are actions, not adjudicated errors.
 let pbInsightTicket = 0;
 async function loadAdminInsights() {
   const host=document.getElementById('pbInsights');
@@ -3099,6 +3343,7 @@ function paintMarketHealth(host,m){
 }
 
 async function renderAdminOverview(){
+  loadAdminQueues();
   loadAdminInsights();
   loadMarketHealth();
   function $(id){ return document.getElementById(id); }
@@ -3143,13 +3388,6 @@ async function renderAdminOverview(){
   var cat  = await cnt('catalog');
   var active = await cnt('listings', function(q){ return q.eq('status','active'); });
 
-  // Moderation queues
-  var disp    = await cnt('orders', function(q){ return q.eq('status','disputed'); });
-  var susp    = await cnt('listings', function(q){ return q.eq('status','suspended'); });
-  var contrib = await cnt('catalog_image_contributions', function(q){ return q.eq('status','pending'); });
-  var reports = await cnt('card_reports', function(q){ return q.eq('status','open'); });
-  var creports = await cnt('content_reports', function(q){ return q.eq('status','open'); });
-
   if ($('ovRevenue')) $('ovRevenue').innerHTML =
       _ovTile(mrr==null?'—':money(mrr), 'Estimated monthly subscriptions', 'Current tier prices, excluding known beta grants. Actual billing may differ.');
 
@@ -3165,11 +3403,4 @@ async function renderAdminOverview(){
       _ovTile(show(coll), 'Collection items', 'tracked across users')
     + _ovTile(show(cat), 'Catalog cards', '')
     + _ovTile(show(active), 'Active listings', 'on marketplace');
-
-  if ($('ovModeration')) $('ovModeration').innerHTML =
-      _ovTile(show(disp), 'Open disputes', '', 'adminDisputesPanel')
-    + _ovTile(show(susp), 'Suspended listings', '', 'adminSuspendedList')
-    + _ovTile(show(contrib), 'Pending photos', '', 'adminContributionQueue')
-    + _ovTile(show(reports), 'Open card reports', '', 'adminCardReportsList')
-    + _ovTile(show(creports), 'Open content reports', '', 'adminContentReportsPanel');
 }

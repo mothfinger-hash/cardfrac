@@ -24,16 +24,22 @@ const ebay = require('./_lib/ebay');
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
+const jobResponse = require('./_lib/job-health');
 module.exports = async function handler(req, res) {
+  const finish = jobResponse(sb,res,'ebay-reconcile');
   res.setHeader('Cache-Control', 'no-store');
   if (process.env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET) {
     return res.status(401).json({ error: 'unauthorized' });
   }
-  if (!ebay.isConfigured()) return res.status(200).json({ ok: true, skipped: 'ebay_not_configured' });
+  return reconcile(finish).catch(() => finish(500, { ok:false, error:'Reconciliation failed' }));
+};
+
+async function reconcile(finish) {
+  if (!ebay.isConfigured()) return finish(200, { ok: true, skipped: 'ebay_not_configured' });
 
   const { data: conns, error: cErr } = await sb.from('ebay_connections')
     .select('user_id').eq('status', 'active').limit(500);
-  if (cErr) return res.status(200).json({ ok: false, error: cErr.message });
+  if (cErr) return finish(200, { ok: false, error: cErr.message });
 
   let sellers = 0, checked = 0, changed = 0, deactivated = 0, errors = 0;
 
@@ -48,11 +54,12 @@ module.exports = async function handler(req, res) {
 
     // Only PathBinder-PUSHED listings (listing_id present) are reverse-managed; a
     // pull-only link has no PathBinder listing to adjust.
-    const { data: links } = await sb.from('ebay_listing_links')
+    const { data: links, error: linksError } = await sb.from('ebay_listing_links')
       .select('id, listing_id, ebay_item_id, quantity')
       .eq('user_id', userId)
       .not('listing_id', 'is', null).not('ebay_item_id', 'is', null);
 
+    if (linksError) { errors++; continue; }
     for (const link of (links || [])) {
       checked++;
       const present = Object.prototype.hasOwnProperty.call(snap.quantities, link.ebay_item_id);
@@ -68,10 +75,11 @@ module.exports = async function handler(req, res) {
       if (Number(link.quantity) === target) continue;   // already in sync
 
       // Anchor first, so the forward webhook the listings write triggers is a no-op.
-      await sb.from('ebay_listing_links')
+      const anchor = await sb.from('ebay_listing_links')
         .update({ quantity: target, last_synced_at: new Date().toISOString() })
         .eq('id', link.id);
 
+      if (anchor.error) errors++;
       const patch = (target <= 0) ? { status: 'inactive', quantity: 0 } : { quantity: target };
       const upd = await sb.from('listings').update(patch).eq('id', link.listing_id);
       if (upd.error) { errors++; continue; }
@@ -80,5 +88,5 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  return res.status(200).json({ ok: true, sellers, checked, changed, deactivated, errors });
+  return finish(200, { ok: true, sellers, checked, changed, deactivated, errors });
 };

@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js?v=786';
+  s.src = '/pb-admin.js?v=791';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -15530,7 +15530,7 @@ function _loadAdmin(){
       if (data) {
         statusEl.style.display = 'block';
         if (data.status === 'pending') {
-          statusEl.style.background = 'var(--accent)'; statusEl.style.color = 'var(--accent)';
+          statusEl.style.background = 'rgba(26,199,160,.1)'; statusEl.style.color = 'var(--accent)';
           statusEl.textContent = '⏳ Your application is pending review. We\'ll be in touch soon.';
         } else if (data.status === 'approved') {
           statusEl.style.background = 'rgba(210,120,40,.1)'; statusEl.style.color = 'var(--green)';
@@ -28075,14 +28075,6 @@ function _loadAdmin(){
       console.log(sql);
     }
 
-    // Collapse/expand cache (defaults: all expanded)
-    var _betaCollapsed = { founding: false, founding_shop: false, enthusiast: false, vendor: false, shop: false };
-    // Tier → suffix used in DOM ids (PascalCase) so toggling/rendering can
-    // resolve the right elements from a single tier string.
-    // founding kept as the historical "early supporter" bucket that grants
-    // Enthusiast on claim; 'enthusiast' is the canonical name going forward.
-    // vendor is the NEW $75/mo tier (post-rename), distinct from old vendor
-    // which was renamed to enthusiast.
     var _BETA_TIER_SUFFIX = {
       founding:      'Founding',
       founding_shop: 'FoundingShop',
@@ -28097,15 +28089,6 @@ function _loadAdmin(){
       vendor:        5,
       shop:          3,
     };
-
-    function adminToggleBetaSection(tier) {
-      var suffix = _BETA_TIER_SUFFIX[tier]; if (!suffix) return;
-      _betaCollapsed[tier] = !_betaCollapsed[tier];
-      var body  = document.getElementById('betaBody'  + suffix);
-      var caret = document.getElementById('betaCaret' + suffix);
-      if (body)  body.style.display = _betaCollapsed[tier] ? 'none' : '';
-      if (caret) caret.style.transform = _betaCollapsed[tier] ? 'rotate(-90deg)' : 'rotate(0)';
-    }
 
     function _fmtBetaDate(s) {
       if (!s) return '';
@@ -28127,93 +28110,6 @@ function _loadAdmin(){
       (window.crypto || window.msCrypto).getRandomValues(arr);
       for (var i = 0; i < 12; i++) out += chars[arr[i] % chars.length];
       return out.slice(0,4) + '-' + out.slice(4,8) + '-' + out.slice(8,12);
-    }
-
-    async function renderAdminBetaTesters() {
-      if (!currentUser?.is_admin) return;
-      // Pull all tiers in one query, then render each list independently
-      var res = await sb.from('beta_testers')
-        .select('id, tier, invited_email, invite_code, user_id, invited_at, claimed_at, expires_at, notes, profile:user_id (id, username, email, subscription_tier)')
-        .is('revoked_at', null)
-        .order('invited_at', { ascending: true });
-
-      if (res.error) {
-        var msg = (res.error.message || '').toLowerCase();
-        var lF  = document.getElementById('betaListFounding');
-        var lFS = document.getElementById('betaListFoundingShop');
-        var lE  = document.getElementById('betaListEnthusiast');
-        var lV  = document.getElementById('betaListVendor');
-        var lS  = document.getElementById('betaListShop');
-        if (msg.indexOf('relation') !== -1 || msg.indexOf('does not exist') !== -1 || msg.indexOf('schema') !== -1 || msg.indexOf('column') !== -1) {
-          var warn = '<div style="font-size:.6rem;color:var(--copper)">Run migration_beta_founding_shop_and_cleanup.sql in Supabase, then reload.</div>';
-          [lF, lFS, lE, lV, lS].forEach(function(el){ if (el) el.innerHTML = warn; });
-        } else {
-          var err = '<div style="font-size:.6rem;color:var(--red)">Error: ' + res.error.message + '</div>';
-          [lF, lFS, lE, lV, lS].forEach(function(el){ if (el) el.innerHTML = err; });
-        }
-        return;
-      }
-
-      var rows = res.data || [];
-      _renderBetaList('Founding',     rows.filter(function(r){ return r.tier === 'founding';      }), 25);
-      _renderBetaList('FoundingShop', rows.filter(function(r){ return r.tier === 'founding_shop'; }), 1);
-      _renderBetaList('Enthusiast',   rows.filter(function(r){ return r.tier === 'enthusiast';    }), 20);
-      _renderBetaList('Vendor',       rows.filter(function(r){ return r.tier === 'vendor';        }), 5);
-      _renderBetaList('Shop',         rows.filter(function(r){ return r.tier === 'shop';          }), 3);
-    }
-
-    function _renderBetaList(label, rows, cap) {
-      var list  = document.getElementById('betaList'  + label);
-      var count = document.getElementById('betaCount' + label);
-      if (count) count.textContent = rows.length + ' / ' + cap;
-      if (!list) return;
-
-      if (!rows.length) {
-        list.innerHTML = '<div style="font-size:.6rem;color:var(--muted);letter-spacing:.06em;padding:6px 0">No beta testers yet. Invite one below.</div>';
-        return;
-      }
-
-      list.innerHTML = rows.map(function(r, i) {
-        var n      = i + 1;
-        var prof   = r.profile;
-        var who    = prof ? (prof.username || prof.email) : (r.invited_email || '(code: ' + (r.invite_code || '—') + ')');
-        var status = prof ? 'claimed' : (r.invite_code ? 'code pending' : 'email pending');
-        var statusColor = prof ? 'var(--accent)' : 'var(--copper)';
-        var sub    = prof ? (prof.subscription_tier || 'free') : '';
-        // Shop-tier rows carry a 1-year expires_at — render it inline so
-        // admins can spot which betas are about to lapse.
-        var expStr = '';
-        if (r.expires_at) {
-          var expDate = _fmtBetaDate(r.expires_at);
-          var lapsed  = (new Date(r.expires_at).getTime() < Date.now());
-          var expColor = lapsed ? 'rgba(255,100,100,.85)' : 'rgba(255,233,74,.85)';
-          expStr = '<span style="font-family:\'Space Mono\',monospace;font-size:.55rem;color:' + expColor + ';letter-spacing:.06em">' +
-                   (lapsed ? 'EXPIRED ' : 'expires ') + _escHtml(expDate) + '</span>';
-        }
-
-        // Email change history line (lazy loaded on expand)
-        var historyId = 'betaHist_' + r.id;
-        var safeCode = _escJsAttr(r.invite_code);
-        var safeId   = _escJsAttr(r.id);
-        var safeWho  = _escJsAttr(who);
-        var copyBtn = r.invite_code
-          ? '<button onclick="event.stopPropagation();navigator.clipboard.writeText(\'' + safeCode + '\');showToast(\'Code copied: ' + safeCode + '\')" style="font-family:\'Space Mono\',monospace;font-size:.5rem;letter-spacing:.04em;padding:2px 6px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">Copy ' + _escHtml(r.invite_code) + '</button>'
-          : '';
-
-        return '<div style="border:1px solid var(--border);background:rgba(0,0,0,.2);padding:8px 10px">' +
-          '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
-            '<span style="font-family:\'Space Mono\',monospace;font-size:.6rem;color:var(--muted);min-width:24px">' + String(n).padStart(2,'0') + '.</span>' +
-            '<span style="flex:1;font-family:\'Space Mono\',monospace;font-size:.65rem;color:var(--text);min-width:140px">' + _escHtml(who) + '</span>' +
-            '<span style="font-family:\'Space Mono\',monospace;font-size:.55rem;color:' + statusColor + ';letter-spacing:.06em">' + status + (sub ? ' · ' + _escHtml(sub) : '') + '</span>' +
-            '<span style="font-family:\'Space Mono\',monospace;font-size:.55rem;color:var(--muted)">' + _fmtBetaDate(r.invited_at) + '</span>' +
-            expStr +
-            copyBtn +
-            (prof ? '<button onclick="event.stopPropagation();adminToggleBetaHistory(\'' + safeId + '\')" style="font-family:\'Space Mono\',monospace;font-size:.5rem;letter-spacing:.04em;padding:2px 6px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">Log</button>' : '') +
-            '<button onclick="event.stopPropagation();adminRevokeBetaTester(\'' + safeId + '\',\'' + safeWho + '\')" style="font-family:\'Space Mono\',monospace;font-size:.5rem;letter-spacing:.04em;padding:2px 6px;border:1px solid rgba(255,60,60,.5);background:transparent;color:rgba(255,100,100,.85);cursor:pointer">Revoke</button>' +
-          '</div>' +
-          '<div id="' + historyId + '" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid rgba(var(--accent-rgb),.1);font-family:\'Space Mono\',monospace;font-size:.55rem;color:var(--muted)"></div>' +
-        '</div>';
-      }).join('');
     }
 
     function _escHtml(s) {
@@ -28291,8 +28187,8 @@ function _loadAdmin(){
       if (mode === 'code') {
         // Code-only mode (no email given) — copy code to clipboard for the
         // admin to share manually. Skip the email send.
-        try { await navigator.clipboard.writeText(code); } catch(_) {}
-        showToast('Code generated and copied: ' + code);
+        try { await navigator.clipboard.writeText(code); showToast('Code generated and copied'); }
+        catch(_) { prompt('Copy the generated code',code); }
       } else {
         // Email mode — fire the Resend invite email immediately.
         // Best-effort: if Resend isn't configured the admin still sees
@@ -28330,9 +28226,9 @@ function _loadAdmin(){
       loadBetaUserCache().then(function() { try { renderBrowse(); } catch(_) {} updateAuthUI(); });
     }
 
-    async function adminRevokeBetaTester(testerId, label) {
+    async function adminRevokeBetaTester(testerId, label, unclaimed=false) {
       if (!currentUser?.is_admin) return;
-      if (!confirm('Revoke beta access for ' + (label || 'this user') + '?\n\nTheir subscription_tier will drop to free.')) return;
+      if (!confirm(unclaimed ? 'Cancel the unclaimed invite for '+label+'?' : 'Revoke beta access for ' + (label || 'this user') + '?\n\nTheir subscription_tier will drop to free.')) return;
       var res = await sb.rpc('admin_revoke_beta', { p_id: testerId });
       if (res.error) { showToast('Revoke failed: ' + res.error.message); return; }
       showToast('Beta access revoked');

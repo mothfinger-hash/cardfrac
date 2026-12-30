@@ -29,14 +29,18 @@ for(const t of tabs){
   assert.equal(doc.querySelector('[aria-pressed=true]').dataset.tab,t.dataset.tab);
   assert.equal(doc.querySelector('#adminSectionTitle').textContent,t.textContent);
 }
-const targets=[...admin.matchAll(/_ovTile\(show\(\w+\), '[^']+', '', '(admin\w+)'\)/g)];
-assert.equal(targets.length,5);
-for(const [,id] of targets){
+const targets=['adminDisputesPanel','adminSuspendedList','adminContributionQueue','adminCardReportsList','adminContentReportsPanel'];
+const routes=[];
+window.adminLoadCardReports=filter=>routes.push(filter);
+doc.getElementById('reportView').value='recent';
+for(const id of targets){
   window.switchAdminTab('adminOverview');
   window.openAdminQueue(id);
   assert.ok(doc.getElementById(id).closest('.admin-panel.active'),id);
   assert.ok(doc.activeElement.contains(doc.getElementById(id)),id);
 }
+assert.deepEqual(routes,['open']);
+assert.equal(doc.getElementById('reportView').value,'open');
 const ctx={window:{},currentUser:{id:'buyer'}};
 vm.runInNewContext(section(app,'function publicSellerScore','function renderBrowse()')+
  section(app,'function canRateOrder','function openRateSellerModal'),ctx);
@@ -54,6 +58,7 @@ const health=doc.getElementById('pbMarketHealth');
 const metrics={volume:310.25,orders:5,average:62.05,sellers:3,shop:0,fees:null,timed:0,waiting:7,aged:2,returns:0,disputes:1};
 window.paintMarketHealth(health,metrics);
 assert.match(health.textContent,/\$310.25/);
+assert.ok(health.querySelector('button[data-queue="adminDisputesPanel"]'));
 assert.match(health.textContent,/No eligible search data/);
 assert.match(health.textContent,/—Platform fees/);
 window.paintMarketHealth(health,{...metrics,searches:{empty:3,total:7,terms:[{term:'<img src=x>',collectors:3}]}});
