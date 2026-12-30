@@ -13,7 +13,7 @@ begin
   if p_days is null or p_days not in (1,7,30,90) then raise exception 'invalid period'; end if;
   start_at := (((now() at time zone 'UTC')::date-p_days+1)::timestamp at time zone 'UTC');
 
-  with sold as (
+  summary := (with sold as (
     select o.amount,o.platform_fee,o.seller_id,o.created_at,l.created_at as listed_at
     from public.orders o left join public.listings l on l.id=o.listing_id
     where o.created_at between start_at and now()
@@ -27,22 +27,22 @@ begin
     'median_hours',round((percentile_cont(0.5) within group(order by extract(epoch from created_at-listed_at)/3600)
        filter(where created_at>=listed_at))::numeric,1),
     'timed',count(*) filter(where created_at>=listed_at)
-  ) into summary from sold;
+  ) from sold);
 
   -- Backlog is intentionally independent of the selected sales period.
-  select summary || jsonb_build_object(
+  summary := (select summary || jsonb_build_object(
     'waiting',count(*) filter(where status='paid'),
     'aged',count(*) filter(where status='paid' and created_at <= now()-interval '48 hours'),
     'returns',count(*) filter(where status='return_requested'),
     'disputes',count(*) filter(where status='disputed')
-  ) into summary from public.orders where status in ('paid','return_requested','disputed');
+  ) from public.orders where status in ('paid','return_requested','disputed'));
 
   if to_regclass('public.shop_sales') is not null then
-    select coalesce(sum(total_price),0) into shop_volume from public.shop_sales where sold_at between start_at and now();
+    shop_volume := (select coalesce(sum(total_price),0) from public.shop_sales where sold_at between start_at and now());
   end if;
   if to_regclass('public.marketplace_searches') is not null then
     -- Suppress one-offs, anonymous searches, handles and email-like queries.
-    with searches as (
+    demand := (with searches as (
       select lower(trim(query)) term,user_id,result_count from public.marketplace_searches
       where created_at between start_at and now() and user_id is not null
         and result_count >= 0 and length(trim(query)) between 2 and 64 and query not like '%@%'
@@ -52,7 +52,7 @@ begin
     )
     select jsonb_build_object('total',count(*),'empty',count(*) filter(where result_count=0),
       'terms',coalesce((select jsonb_agg(misses order by collectors desc,term) from misses),'[]'::jsonb))
-    into demand from searches;
+    from searches);
   end if;
   return summary || jsonb_build_object('shop',shop_volume,'searches',demand);
 end $$;

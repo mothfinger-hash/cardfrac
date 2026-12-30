@@ -48,8 +48,8 @@ begin
   if not exists(select 1 from public.profiles where id=auth.uid() and is_admin is true)
     then raise exception 'admin only'; end if;
   if p_days is null or p_days not in (1,7,30,90) then raise exception 'invalid period'; end if;
-  select min(day) into since_day from public.pb_activity_days;
-  with people as (
+  since_day := (select min(day) from public.pb_activity_days);
+  result := (with people as (
     select id,(created_at at time zone 'UTC')::date as joined from public.profiles
     where created_at >= ((first_day-greatest(p_days,31))::timestamp at time zone 'UTC')
   ), cohort as (
@@ -83,7 +83,7 @@ begin
     'mau',(select count(distinct account) from public.pb_activity_days where day>=today-29),
     'retention',(select jsonb_agg(retention order by n) from retention),
     'scans',coalesce((select jsonb_agg(scans order by mode) from scans),'[]'::jsonb)
-  ) into result;
+  ));
   return result;
 end $$;
 revoke all on function public.pb_admin_insights(int) from public,anon;
