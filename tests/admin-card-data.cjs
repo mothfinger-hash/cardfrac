@@ -15,15 +15,20 @@ let failed=false;
 const rows={
   card_reports:[{id:1,api_card_id:'abc',description:'<img>',status:'dismissed'}],
   catalog_image_contributions:[{id:2,catalog:{name:'A',image_url:'https://example.com/a'},image_url:'https://example.com/b'}],
-  card_prices:[{catalog_id:1,value:10},{catalog_id:2,value:100}],
-  catalog:[{id:1,name:'Ratio',current_value:100,pricecharting_id:3},{id:2,name:'Gap',current_value:500,pricecharting_id:4}]
+  card_prices:[
+    {catalog_id:1,value:10,catalog:{name:'Small',current_value:10.01,market_price_source:'tcgplayer'}},
+    {catalog_id:2,value:100,catalog:{name:'Gap',current_value:500,market_price_source:'tcgplayer'}},
+    {catalog_id:3,value:25,catalog:{name:'Match',current_value:25,market_price_source:'tcgplayer'}},
+    {catalog_id:4,value:50,catalog:null},
+    {catalog_id:5,value:50,catalog:{name:'Legacy',current_value:50,market_price_source:null}}
+  ]
 };
 const sb={
   rpc(name,args){calls.push({name,args});return {data:true};},
   from(table){
     const call={table,where:{}};
     const q={
-      select(){return q},order(){return q},limit(){return q},in(){return q},range(){return q},gt(){return q},
+      select(){return q},order(){return q},limit(){return q},in(){return q},range(){return q},gt(k,v){call.where[k]=v;return q},
       eq(k,v){call.where[k]=v;return q},is(k,v){return q.eq(k,v)},
       update(){call.write=true;return q},upsert(){call.save=true;return q},maybeSingle(){return {data:null}},
       then(ok,bad){
@@ -64,17 +69,19 @@ w._pbInjectAdminMarkup();
   w.cardDataView('prices');
   await w.renderAdminPriceMismatch();
   const box=get('adminPriceMismatchList'),count=calls.length;
-  assert.equal(box.querySelector('strong').textContent,'Ratio');
-  get('cdSort').value='gap';w.paintPriceAudit();
+  assert.match(box.textContent,/5 sampled · 1 in sync · 2 out of sync · 1 missing · 1 other/);
   assert.equal(box.querySelector('strong').textContent,'Gap');
-  get('adminPmThreshold').value='6';w.paintPriceAudit();
-  assert.equal(box.querySelectorAll('article').length,1);
-  box.querySelector('button').click();await tick();
+  assert.equal(box.querySelectorAll('article').length,4);
+  assert.equal(box.querySelector('button'),null);
   assert.equal(calls.length,count);
-  w.confirm=()=>true;box.querySelector('button').click();await tick();
-  assert.equal(calls.at(-1).where.current_value,100);
-  assert.match(messages.at(-1),/unconfirmed/);
-  assert.ok(box.querySelector('article'));
+  rows.card_prices=Array.from({length:501},(_,i)=>({catalog_id:'id-'+i,value:1,catalog:{market_price_source:'tcgplayer',current_value:1}}));
+  await w.renderAdminPriceMismatch();
+  assert.match(box.textContent,/500 sampled · 500 in sync/);
+  rows.card_prices=[];
+  box.querySelector('button').click();await tick();
+  assert.equal(calls.at(-1).where.catalog_id,'id-499');
+  await w.renderAdminPriceMismatch();
+  assert.match(box.textContent,/unknown/);
   failed=true;await w.renderAdminPriceMismatch();
   assert.match(box.textContent,/Check incomplete/);
   assert.equal(get('cdRun').disabled,false);
