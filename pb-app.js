@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js?v=784';
+  s.src = '/pb-admin.js?v=785';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);
@@ -2302,7 +2302,10 @@ function _loadAdmin(){
       } catch (_) { /* telemetry must never interfere with scanner review */ }
     }
 
+    var staffDirectoryOwner;
     function updateAuthUI() {
+      if (staffDirectoryOwner !== currentUser?.id || !currentUser?.is_admin) window.resetDirectory?.();
+      staffDirectoryOwner = currentUser?.id;
       pbVisitDay();
       renderBinderSidebar();
       const authSection = document.getElementById('authSection');
