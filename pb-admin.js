@@ -1747,7 +1747,10 @@ async function loadContentReports(){
       + '<div style="font-size:.6rem;color:var(--muted);margin-bottom:8px">target: ' + esc(r.target_id) + ' · ' + new Date(r.created_at).toLocaleString() + '</div>'
       + (r.status === 'open'
           ? '<div style="display:flex;gap:6px;flex-wrap:wrap">'
-            + '<button onclick="_setContentReportStatus(\'' + r.id + '\',\'actioned\')" style="border:1px solid var(--red);background:transparent;color:var(--red);font-family:\'Space Mono\',monospace;font-size:.66rem;padding:4px 10px;cursor:pointer">Mark actioned</button>'
+            + (r.target_type === 'listing'
+                ? '<button onclick="_moderateSuspendFromReport(\'' + r.id + '\',\'' + r.target_id + '\')" style="border:1px solid var(--red);background:var(--red);color:#fff;font-weight:700;font-family:\'Space Mono\',monospace;font-size:.66rem;padding:4px 10px;cursor:pointer">Suspend listing</button>'
+                : '')
+            + '<button onclick="_setContentReportStatus(\'' + r.id + '\',\'actioned\')" style="border:1px solid var(--red);background:transparent;color:var(--red);font-family:\'Space Mono\',monospace;font-size:.66rem;padding:4px 10px;cursor:pointer" title="Close the report as handled, without changing the listing">Mark actioned</button>'
             + '<button onclick="_setContentReportStatus(\'' + r.id + '\',\'dismissed\')" style="border:1px solid var(--border);background:transparent;color:var(--muted);font-family:\'Space Mono\',monospace;font-size:.66rem;padding:4px 10px;cursor:pointer">Dismiss</button>'
             + '</div>'
           : '')
@@ -1763,6 +1766,31 @@ async function _setContentReportStatus(id, status){
 }
 window.loadContentReports = loadContentReports;
 window._setContentReportStatus = _setContentReportStatus;
+
+// Real moderation action for a LISTING report: suspend the reported listing
+// (pulls it from the marketplace via the same RPC as the Suspended Listings
+// panel) AND mark the report actioned, in one step. "Mark actioned" / "Dismiss"
+// only change the report's status; this is the one that actually acts on the
+// listing.
+async function _moderateSuspendFromReport(reportId, listingId){
+  var reason = prompt('Suspend this listing and mark the report actioned?\n\nThe listing is pulled from the marketplace immediately. The reason below is shown to the seller:', 'Violates marketplace policy');
+  if (reason === null) return;                 // cancelled
+  reason = String(reason).trim();
+  if (reason.length < 5) { showToast('Reason must be at least 5 characters.'); return; }
+  try {
+    var sus = await sb.rpc('admin_set_listing_suspended', { p_listing_id: listingId, p_suspended: true, p_reason: reason });
+    if (sus.error) throw sus.error;
+    var upd = await sb.from('content_reports').update({ status: 'actioned', reviewed_at: new Date().toISOString() }).eq('id', reportId);
+    if (upd.error) throw upd.error;
+    showToast('Listing suspended; report marked actioned.');
+    loadContentReports();
+    if (typeof loadSuspendedListings === 'function') loadSuspendedListings();
+  } catch(e){
+    console.error('[moderate suspend]', e);
+    showToast('Could not suspend: ' + (e.message || e));
+  }
+}
+window._moderateSuspendFromReport = _moderateSuspendFromReport;
 
 function switchAdminTab(tab){
   try{
