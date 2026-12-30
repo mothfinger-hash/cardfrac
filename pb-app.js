@@ -73,7 +73,7 @@ function _loadAdmin(){
   if (_adminBundleLoading) return;   // a load is already in flight; its onload renders
   _adminBundleLoading = true;
   var s = document.createElement('script');
-  s.src = '/pb-admin.js?v=790';
+  s.src = '/pb-admin.js?v=791';
   s.onload = function(){ _adminBundleLoaded = true; _adminBundleLoading = false; go(); };
   s.onerror = function(){ _adminBundleLoading = false; if (typeof showToast === 'function') showToast('Failed to load admin panel'); };
   document.head.appendChild(s);

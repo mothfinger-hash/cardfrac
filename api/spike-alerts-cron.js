@@ -42,7 +42,9 @@ const DAYS_BACK      = 1;    // 24h move ("just spiked")
 const DEDUP_DAYS     = 7;    // don't re-notify the same card within 7 days...
 const DEDUP_GROW_PTS = 10;   // ...unless it climbed another 10 points
 
+const jobResponse = require('./_lib/job-health');
 module.exports = async function handler(req, res) {
+  const finish = jobResponse(sb,res,'spike-alerts');
   // Vercel sends `Authorization: Bearer $CRON_SECRET` on scheduled runs when
   // CRON_SECRET is set. Accept that; also allow ?secret= for manual testing.
   const secret = process.env.CRON_SECRET;
@@ -58,10 +60,10 @@ module.exports = async function handler(req, res) {
     });
     if (error) {
       console.error('[spike-cron] RPC error', error.message);
-      return res.status(500).json({ error: error.message });
+      return finish(500, { error: error.message });
     }
     if (!spikes || !spikes.length) {
-      return res.status(200).json({ ok: true, users: 0, note: 'no spikes today' });
+      return finish(200, { ok: true, users: 0, note: 'no spikes today' });
     }
 
     // Group spikes by user.
@@ -73,7 +75,7 @@ module.exports = async function handler(req, res) {
 
     // Pull recent notifications for dedup (one query for everyone).
     const since = new Date(Date.now() - DEDUP_DAYS * 86400000).toISOString();
-    const { data: recent } = await sb
+    const { data: recent, error: recentError } = await sb
       .from('price_spike_notifications')
       .select('user_id, api_card_id, notified_pct')
       .gte('notified_at', since);
@@ -82,6 +84,7 @@ module.exports = async function handler(req, res) {
       lastPct.set(r.user_id + '|' + r.api_card_id, Number(r.notified_pct) || 0);
     }
 
+    let partial = !!recentError;
     let sent = 0, cardsRecorded = 0;
     for (const [userId, list] of byUser) {
       // Keep only cards not notified recently (or that grew enough since).
@@ -110,18 +113,20 @@ module.exports = async function handler(req, res) {
         const rows = fresh.map(s => ({
           user_id: userId, api_card_id: s.api_card_id, notified_pct: s.delta_pct,
         }));
-        await sb.from('price_spike_notifications').insert(rows);
+        const saved = await sb.from('price_spike_notifications').insert(rows);
+        if (saved.error) partial = true;
         cardsRecorded += rows.length;
       } catch (e) {
+        partial = true;
         // One user's failure shouldn't stop the run; don't record so it can retry.
         console.error('[spike-cron] send failed', userId, e && e.message);
       }
     }
 
-    return res.status(200).json({ ok: true, users: sent, cards: cardsRecorded });
+    return finish(200, { ok: true, users: sent, cards: cardsRecorded }, partial);
   } catch (e) {
     console.error('[spike-cron]', e && e.message);
-    return res.status(500).json({ error: String((e && e.message) || e) });
+    return finish(500, { error: String((e && e.message) || e) });
   }
 };
 

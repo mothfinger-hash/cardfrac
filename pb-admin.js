@@ -19,6 +19,23 @@ function _pbInjectAdminMarkup(){
     </div>
     <div id="priceRefreshStatus" style="display:none;font-size:.82rem;padding:10px 14px;border:1px solid var(--border);background:var(--surface2);margin-bottom:16px"></div>
 <style>
+    #pbHealth,#adminSystem>details{border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);padding:clamp(12px,2vw,22px);font:14px/1.5 'Space Mono',monospace;overflow-wrap:anywhere}
+    #adminSystem>details{margin-top:12px}
+    #adminSystem summary{cursor:pointer;padding:7px 0}
+    #adminSystem>details:last-child>summary{color:var(--red)}
+    #pbHealth .ph-head,#pbHealth article{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+    #pbHealth small,#pbHealth h4{color:var(--accent);font-weight:bold;letter-spacing:.08em;text-transform:uppercase}
+    #pbHealth h3{margin:0;font:800 20px 'Orbitron',monospace}
+    #pbHealth h4{font-size:13px;margin:20px 0 8px}
+    #pbHealth button{border-radius:9px;padding:10px 14px;min-height:44px;font:bold 13px monospace;color:#041e1b;cursor:pointer;background:var(--accent);border:0}
+    #pbHealth button:disabled{opacity:.6}
+    #pbHealth article{border:1px solid var(--border);background:var(--surface2);padding:12px;margin:6px 0;border-radius:10px}
+    #pbHealth article span{border:1px solid currentColor;border-radius:14px;padding:2px 9px;font-size:12px;color:var(--muted)}
+    #pbHealth article p,#pbHealth details{color:var(--muted);font-size:13px;flex-basis:100%;margin:0}
+    #pbHealth [data-state=good] span{color:var(--accent)}
+    #pbHealth [data-state=warn] span,#pbHealth #phStatus{color:var(--copper)}
+    #pbHealth [data-state=bad] span{color:var(--red)}
+    #pbHealth details{margin-top:16px}
     #adminCardData [hidden]{display:none!important}
     #adminCardData .cd-pane{background:var(--surface);padding:clamp(10px,2vw,20px);border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
     #adminCardData .cd-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
@@ -445,6 +462,21 @@ function _pbInjectAdminMarkup(){
     </div>
 </div>
 <div class="admin-panel" id="adminSystem">
+    <section id="pbHealth">
+      <div class="ph-head">
+        <div><small>PATHBINDER / OPERATIONS</small><h3>System health</h3></div>
+        <button type="button" id="phRun" onclick="loadSystemHealth()">Refresh checks</button>
+      </div>
+      <p id="phStatus" role="status">Open System to check services.</p>
+      <div id="phResults"></div>
+      <details><summary>How to read these checks</summary>
+        Requests time out after 8 seconds. The API tests check two lightweight endpoints from this device.
+        Price dates show the newest record across all games. Coverage may vary by set.
+        Prices are flagged after 48 hours. Daily jobs are overdue after 26 hours, eBay after 35 minutes.
+        A missing receipt can mean the job stopped or reporting failed. Check Vercel logs before retrying a job.
+      </details>
+    </section>
+    <details><summary>Shop metrics</summary>
     <!-- Shop Tier Metrics -->
     <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
@@ -458,6 +490,8 @@ function _pbInjectAdminMarkup(){
       <div id="adminShopMetricsPanel" style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted)">Click Refresh to load.</div>
     </div>
 
+    </details>
+    <details><summary>Sealed product setup</summary>
     <!-- Sealed Products Migration + Sync -->
     <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
@@ -474,6 +508,8 @@ function _pbInjectAdminMarkup(){
       </div>
     </div>
 
+    </details>
+    <details ontoggle="if(this.open)loadAdminClearCollectionUsers()"><summary>Danger zone · Clear a collection</summary>
     <!-- Danger Zone -->
     <div style="margin-top:24px;border:1px solid rgba(255,60,60,.35);background:rgba(255,60,60,.04);padding:16px 18px">
       <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:rgba(255,100,100,.85);margin-bottom:14px;text-transform:uppercase">Danger Zone</div>
@@ -484,6 +520,7 @@ function _pbInjectAdminMarkup(){
         <div style="font-size:.6rem;color:rgba(26,199,160,.4);letter-spacing:.08em">Loading users…</div>
       </div>
     </div>
+    </details>
     </div>
 <div class="admin-panel" id="adminGiveaways">
     <div style="margin-top:4px;border:1px solid var(--border);background:var(--surface);padding:16px 18px;margin-bottom:20px">
@@ -780,7 +817,6 @@ function _pbInjectAdminMarkup(){
     function renderAdmin() {
       renderAdminOverview();
       refreshVendorAccess();
-      loadAdminClearCollectionUsers();
       renderAdminImageReviewQueue();
       // Community Layout moderation (flagged shared layouts). No-op /
       // migration hint when migration_community_layouts.sql isn't applied.
@@ -1994,6 +2030,7 @@ function switchAdminTab(tab,queue){
       t.setAttribute('aria-pressed', String(t === active));
     });
     root.querySelectorAll('.admin-panel').forEach(function(p){ p.classList.toggle('active', p.id === tab); });
+    if(tab==='adminSystem' && typeof currentUser!=='undefined' && typeof loadSystemHealth==='function')loadSystemHealth();
     if(tab==='adminCardData')cardDataView(queue==='adminContributionQueue'?'photos':'reports');
     if (tab === 'adminOverview' && typeof renderAdminOverview === 'function') renderAdminOverview();
     if (tab === 'adminModeration' && typeof loadContentReports === 'function') loadContentReports();
@@ -2041,6 +2078,94 @@ function cdPhoto(root,title,url){
   img.alt=title;img.loading='lazy';img.referrerPolicy='no-referrer';
   img.onerror=()=>{link.textContent='Could not load image';};
   img.src=link.href;
+}
+
+let healthTicket=0;
+const healthJobs=[
+  ['ebay-reconcile','eBay inventory','Every 15 min',35],
+  ['spike-alerts','Price alerts','15:00 UTC',1560],
+  ['expire-grants','Access expiry','16:00 UTC',1560],
+  ['discord-movers','Discord movers','17:00 UTC',1560],
+  ['resolve-calls','Call It results','18:00 UTC',1560]
+];
+async function loadSystemHealth(){
+  if(!currentUser?.is_admin)return;
+  const owner=currentUser.id,ticket=++healthTicket;
+  const box=document.getElementById('phResults'),run=document.getElementById('phRun'),status=document.getElementById('phStatus');
+  box.replaceChildren();run.disabled=true;status.textContent='Checking services, prices and scheduled jobs…';
+  async function check(work){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),8000);
+    try{return await work(controller.signal);}
+    catch(_){return {problem:controller.signal.aborted?'Timed out':'Unavailable'};}
+    finally{clearTimeout(timer);}
+  }
+  const ping=path=>check(async signal=>{
+    const start=performance.now();
+    const response=await fetch(path,{signal,cache:'no-store'});
+    if(!response.ok)return {problem:'HTTP '+response.status};
+    const data=await response.json();
+    if(data?.ok!==true || data.service!=='pathbinder-discord-bot')return {problem:'Unexpected response'};
+    return {ms:Math.round(performance.now()-start)};
+  });
+  const query=build=>check(async signal=>{
+    const {data,error}=await build().abortSignal(signal);
+    if(error || !Array.isArray(data))throw Error('Read failed');
+    return {data};
+  });
+  const newest=table=>query(()=>{
+    let q=sb.from(table).select('recorded_at');
+    if(table==='card_prices')q=q.eq('source','tcgplayer');
+    return q.order('recorded_at',{ascending:false,nullsFirst:false}).limit(1);
+  });
+  const results=await Promise.all([ping('/api/keepalive'),ping('/api/discord-bot?warm=1'),
+    newest('catalog_price_history'),newest('card_prices'),query(()=>sb.rpc('pb_admin_job_health'))]);
+  if(ticket!==healthTicket)return;
+  run.disabled=false;
+  if(!currentUser?.is_admin || currentUser.id!==owner){status.textContent='Reopen System to check again.';return;}
+  paintSystemHealth(box,status,results);
+}
+function paintSystemHealth(box,status,[api,bot,snap,tcg,jobs]){
+  const now=Date.now(),stamp=t=>new Date(t).toLocaleString();
+  let issues=0,unknown=0;
+  const group=label=>cdNode(box,'h4',label);
+  function row(label,state,badge,note){
+    if(state==='warn'||state==='bad')issues++;
+    if(state==='unknown')unknown++;
+    const item=cdNode(box,'article');
+    item.dataset.state=state;
+    cdNode(item,'strong',label);cdNode(item,'span',badge);cdNode(item,'p',note);
+  }
+  group('API responses');
+  for(const [name,test,path] of [['Web API',api,'/api/keepalive'],['Discord handler',bot,'/api/discord-bot?warm=1']]){
+    if(test.problem)row(name,'bad',test.problem,'Retry on this network, then inspect '+path+' in Vercel logs.');
+    else row(name,'good','Reachable',test.ms+' ms · '+path);
+  }
+  group('Price freshness');
+  for(const [label,result,task] of [['Catalog snapshot',snap,'nightly catalog refresh'],['TCGplayer',tcg,'TCGplayer import']]){
+    if(result.problem){row(label,'unknown',result.problem,'Check Supabase connectivity and read permissions.');continue;}
+    const raw=result.data[0]?.recorded_at,time=Date.parse(raw);
+    if(!Number.isFinite(time)||time>now+300000){row(label,'unknown','No valid date','Verify the '+task+'.');continue;}
+    const late=now-time>=48*3600000;
+    row(label,late?'warn':'good',late?'Stale':'Recent',(raw.length===10?raw+' UTC':stamp(time))+(late?' · Check the '+task+'.':''));
+  }
+  group('Scheduled jobs');
+  if(jobs.problem){
+    row('Job reporting','unknown',jobs.problem,'Verify admin access and the D6 migration, then refresh. Job outcomes are unknown.');
+  }else for(const [id,name,schedule,minutes] of healthJobs){
+    const job=jobs.data.find(j=>j.job===id),time=Date.parse(job?.finished_at);
+    if(!Number.isFinite(time)||time>now+300000 || !['ok','partial','failed','skipped'].includes(job.outcome)){
+      row(name,'unknown','No result',schedule+' · Check the schedule and /api/'+id+'-cron logs after the next run.');continue;
+    }
+    const late=now-time>minutes*60000,fail=job.outcome==='failed',partial=job.outcome==='partial';
+    const badge={ok:'Completed',partial:'Partial',failed:'Failed',skipped:'Skipped'}[job.outcome];
+    let note=schedule+' · Last result '+stamp(time);
+    if(fail||partial||late)note+=' · Inspect /api/'+id+'-cron in Vercel logs.';
+    else if(job.outcome==='skipped')note+=id==='ebay-reconcile'?' · eBay is not configured.':' · No movers to post.';
+    if(!fail&&!partial&&job.last_issue)note+=' · Last issue '+stamp(job.last_issue);
+    row(name,fail?'bad':late||partial?'warn':job.outcome==='ok'?'good':'neutral',late?'Overdue · '+badge:badge,note);
+  }
+  status.textContent=issues+(issues===1?' needs attention · ':' need attention · ')+unknown+' unknown · Checked '+new Date(now).toLocaleTimeString();
 }
 
 // ── Giveaways admin ────────────────────────────────────────────────────────

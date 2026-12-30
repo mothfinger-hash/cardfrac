@@ -47,17 +47,22 @@ async function getMovers(days) {
       p_product_type: 'single',
       p_min_value:    1.0,
       p_max_pct:      500,   // drop cross-source / collided fabrications (+99,000%)
-    }).then((r) => (Array.isArray(r.data) ? r.data : []).map((x) => ({ ...x, _game: gt })))
+    }).then((r) => {
+      if (r.error || !Array.isArray(r.data)) throw Error('Mover query failed');
+      return r.data.map((x) => ({ ...x, _game: gt }));
+    })
   ));
   const merged = results.filter((r) => r.status === 'fulfilled').flatMap((r) => r.value || []);
   const up   = merged.filter((x) => x.direction === 'up')
     .sort((a, b) => Math.abs(b.delta_pct) - Math.abs(a.delta_pct)).slice(0, 5);
   const down = merged.filter((x) => x.direction === 'down')
     .sort((a, b) => Math.abs(b.delta_pct) - Math.abs(a.delta_pct)).slice(0, 5);
-  return { up, down };
+  return { up, down, partial: results.some(r=>r.status==="rejected") };
 }
 
+const jobResponse = require('./_lib/job-health');
 module.exports = async function handler(req, res) {
+  const finish = jobResponse(sb,res,'discord-movers');
   // Optional shared-secret gate. Vercel cron GETs are unauthenticated, so set
   // MOVERS_CRON_SECRET and append ?secret=<value> to the cron path to lock it.
   const secret = process.env.MOVERS_CRON_SECRET;
@@ -66,14 +71,14 @@ module.exports = async function handler(req, res) {
   }
   const webhook = process.env.DISCORD_MOVERS_WEBHOOK_URL;
   if (!webhook) {
-    return res.status(500).json({ error: 'DISCORD_MOVERS_WEBHOOK_URL not set' });
+    return finish(500, { error: 'DISCORD_MOVERS_WEBHOOK_URL not set' });
   }
 
   try {
-    const { up, down } = await getMovers(1); // last 24h
+    const { up, down, partial } = await getMovers(1); // last 24h
     // Nothing moved enough — skip rather than post an empty/boring embed.
     if (!up.length && !down.length) {
-      return res.status(200).json({ ok: true, skipped: 'no movers' });
+      return finish(200, { ok: true, skipped: 'no movers' }, partial);
     }
 
     const embed = {
@@ -94,12 +99,12 @@ module.exports = async function handler(req, res) {
     if (!r.ok) {
       const t = await r.text().catch(() => '');
       console.error('[movers-cron] webhook post failed', r.status, t.slice(0, 200));
-      return res.status(502).json({ error: 'webhook post failed', status: r.status });
+      return finish(502, { error: 'webhook post failed', status: r.status });
     }
-    return res.status(200).json({ ok: true, up: up.length, down: down.length });
+    return finish(200, { ok: true, up: up.length, down: down.length }, partial);
   } catch (e) {
     console.error('[movers-cron] error', e && e.message);
-    return res.status(500).json({ error: String((e && e.message) || e) });
+    return finish(500, { error: String((e && e.message) || e) });
   }
 };
 

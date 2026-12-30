@@ -16,7 +16,9 @@ const { createClient } = require('@supabase/supabase-js');
 
 const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
+const jobResponse = require('./_lib/job-health');
 module.exports = async function handler(req, res) {
+  const finish = jobResponse(sb,res,'resolve-calls');
   const secret = process.env.CRON_SECRET;
   if (secret) {
     const ok = req.headers.authorization === 'Bearer ' + secret
@@ -28,11 +30,11 @@ module.exports = async function handler(req, res) {
     const { data, error } = await sb.rpc('resolve_due_card_calls');
     if (error) {
       console.error('[resolve-calls-cron] RPC error', error.message);
-      return res.status(500).json({ error: error.message });
+      return finish(500, { error: error.message });
     }
     // TABLE-returning RPC comes back as a single-row array.
     const row = (Array.isArray(data) ? data[0] : data) || {};
-    return res.status(200).json({
+    return finish(200, {
       ok: true,
       resolved: row.resolved || 0,
       won: row.won || 0,
@@ -41,6 +43,6 @@ module.exports = async function handler(req, res) {
     });
   } catch (e) {
     console.error('[resolve-calls-cron]', e && e.message);
-    return res.status(500).json({ error: String((e && e.message) || e) });
+    return finish(500, { error: String((e && e.message) || e) });
   }
 };
