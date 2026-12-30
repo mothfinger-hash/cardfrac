@@ -948,10 +948,22 @@ function _pbInjectAdminMarkup(){
       if(query.length<2) {host.textContent='Enter at least two characters.';return;}
       host.textContent='Searching…';
       try {
-        const {data,error}=await sb.rpc('pb_staff_directory',{p_query:query});
+        let {data,error}=await sb.rpc('pb_staff_directory',{p_query:query});
         if(request!==directoryRequest) return;
+        // Only fall back when the RPC hasn't been installed. Never retry a denied request.
+        const basic=error?.code==='PGRST202';
+        if(basic) {
+          const pattern=JSON.stringify('%'+query.replace(/[%_*]/g, c=>'\\'+c)+'%');
+          const filters=['email','username','name'].map(key=>key+'.ilike.'+pattern);
+          if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(query)) filters.push('id.eq.'+query);
+          ({data,error}=await sb.from('profiles')
+            .select('id,email,username,name,is_admin,is_banned,banned_reason,is_deleted,subscription_tier,created_at')
+            .or(filters.join(',')).limit(21));
+          if(request!==directoryRequest) return;
+        }
         if(error) throw error;
-        host.textContent=data.length>20?'First 20 results. Refine your search.':data.length+' '+(data.length===1?'account':'accounts');
+        host.textContent=(basic?'Basic search · Notes and history pending setup. ':'')+
+          (data.length>20?'First 20 results. Refine your search.':data.length+' '+(data.length===1?'account':'accounts'));
         for(const user of data.slice(0,20)) {
           const item=document.createElement('details');
           const summary=document.createElement('summary');
@@ -968,7 +980,7 @@ function _pbInjectAdminMarkup(){
           item.append(summary,panel);
           item.ontoggle=()=>{
             if(!item.open || panel.childNodes.length) return;
-            loadStaffProfile(panel,user,name,request);
+            loadStaffProfile(panel,user,name,request,basic);
           };
           host.append(item);
         }
@@ -977,7 +989,7 @@ function _pbInjectAdminMarkup(){
       }
     }
 
-    async function loadStaffProfile(panel,user,name,request) {
+    async function loadStaffProfile(panel,user,name,request,basic=false) {
       panel.textContent='Loading account…';
       const date=v=>v?new Date(v).toLocaleDateString('en-US',{timeZone:'UTC'}):'Unknown';
       const add=(parent,tag,text)=>{
@@ -987,20 +999,23 @@ function _pbInjectAdminMarkup(){
         return node;
       };
       try {
-        const {data:d,error}=await sb.rpc('pb_staff_directory',{p_subject:user.id});
+        const {data:d,error}=basic ? {data:{reason:user.banned_reason}} :
+          await sb.rpc('pb_staff_directory',{p_subject:user.id});
         if(request!==directoryRequest || !panel.isConnected) return;
         if(error||!d) throw error;
         panel.replaceChildren();
         add(panel,'small',user.id);
-        add(panel,'p','Joined '+date(user.created_at)+' · '+(d.last_day?'Last active '+date(d.last_day)+' UTC':'No tracked visits'));
-        const stats=add(panel,'div','');
-        stats.className='staff-stats';
-        for(const [key,label] of [['cards','Card entries'],['binders','Binders'],['listings','Live listings'],['sales','Fulfilled sales']]) {
-          const cell=add(stats,'div','');
-          add(cell,'strong',Number(d[key]).toLocaleString());
-          add(cell,'small',label);
+        if(!basic) {
+          add(panel,'p','Joined '+date(user.created_at)+' · '+(d.last_day?'Last active '+date(d.last_day)+' UTC':'No tracked visits'));
+          const stats=add(panel,'div','');
+          stats.className='staff-stats';
+          for(const [key,label] of [['cards','Card entries'],['binders','Binders'],['listings','Live listings'],['sales','Fulfilled sales']]) {
+            const cell=add(stats,'div','');
+            add(cell,'strong',Number(d[key]).toLocaleString());
+            add(cell,'small',label);
+          }
+          if(d.grant_source) add(panel,'p','Access via '+d.grant_source.replaceAll('_',' ')+(d.grant_end?' · Ends '+date(d.grant_end):''));
         }
-        if(d.grant_source) add(panel,'p','Access via '+d.grant_source.replaceAll('_',' ')+(d.grant_end?' · Ends '+date(d.grant_end):''));
         if(d.reason) add(panel,'p','Suspension reason · '+d.reason);
         if(!user.is_deleted && !user.is_banned && !user.is_admin && user.email) {
           const grant=add(panel,'button','Review complimentary access ↗');
@@ -1015,22 +1030,25 @@ function _pbInjectAdminMarkup(){
             input.scrollIntoView({block:'center'});
           };
         }
-        add(panel,'h4','Staff history · latest 25');
-        if(!d.history.length) add(panel,'p','No directory actions yet.');
-        for(const log of d.history) {
-          const entry=add(panel,'div','');
-          entry.className='staff-entry';
-          add(entry,'small',log.author+' · '+log.action+' · '+new Date(log.recorded).toLocaleString());
-          add(entry,'div',log.detail);
+        if(!basic) {
+          add(panel,'h4','Staff history · latest 25');
+          if(!d.history.length) add(panel,'p','No directory actions yet.');
+          for(const log of d.history) {
+            const entry=add(panel,'div','');
+            entry.className='staff-entry';
+            add(entry,'small',log.author+' · '+log.action+' · '+new Date(log.recorded).toLocaleString());
+            add(entry,'div',log.detail);
+          }
         }
-        if(user.is_deleted) return;
+        if(user.is_deleted || (basic && (user.is_admin || user.id===currentUser.id))) return;
         const note=add(panel,'textarea','');
-        note.placeholder='Internal note or moderation reason';
+        note.placeholder=basic?'Moderation reason':'Internal note or moderation reason';
         note.setAttribute('aria-label','Internal note or moderation reason for '+name);
         note.maxLength=1000;
         const actions=add(panel,'div','');
         actions.className='staff-actions';
         const save=add(actions,'button','Save private note');
+        if(basic) save.remove();
         save.onclick=()=>submit('note');
         if(!user.is_admin && user.id!==currentUser.id) {
           const moderate=add(actions,'button',user.is_banned?'Unban account':'Ban account');
@@ -1040,7 +1058,7 @@ function _pbInjectAdminMarkup(){
         const feedback=add(panel,'div','');
         feedback.setAttribute('role','status');
         async function submit(action) {
-          if(save.disabled || request!==directoryRequest) return;
+          if(note.disabled || request!==directoryRequest || (basic && action==='note')) return;
           const detail=note.value.trim();
           if(!detail || (action!=='note' && detail.length<5)) {
             feedback.textContent=action==='note'?'Enter a note.':'Enter a reason of at least five characters.';
@@ -1052,14 +1070,16 @@ function _pbInjectAdminMarkup(){
           controls.forEach(b=>b.disabled=true);
           note.disabled=true;
           try {
-            const {error}=await sb.rpc('pb_staff_action',{p_subject:user.id,p_action:action,p_detail:detail});
+            const {error}=basic
+              ? await sb.rpc('admin_set_user_banned',{p_user_id:user.id,p_banned:action==='ban',p_reason:action==='ban'?detail:null})
+              : await sb.rpc('pb_staff_action',{p_subject:user.id,p_action:action,p_detail:detail});
             if(error) throw error;
             if(request!==directoryRequest) return;
-            if(action==='note') await loadStaffProfile(panel,user,name,request);
+            if(action==='note') await loadStaffProfile(panel,user,name,request,basic);
             else { searchAdminUsers();loadSuspendedListings(); }
             showToast(action==='note'?'Private note saved':'Account status updated');
           } catch (_) {
-            feedback.textContent='Could not confirm the change. Check history before retrying.';
+            feedback.textContent='Could not confirm the change. Refresh the account before retrying.';
           } finally {controls.forEach(b=>b.disabled=false);note.disabled=false;}
         }
       } catch (_) {
