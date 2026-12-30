@@ -76,6 +76,24 @@ function _pbInjectAdminMarkup(){
     #pbMarketHealth .pb-demand b{color:var(--accent)}
     #pbMarketHealth .admin-ov-val{font-size:clamp(15px,1.5vw,20px)}
     #adminPage #ovRevenue{grid-template-columns:1fr}
+    #staffDirectory{scroll-margin-top:95px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface);margin-bottom:22px;font-size:13px;color:var(--text);overflow-wrap:anywhere}
+    #staffDirectory h3,#staffDirectory h4{color:var(--accent);margin:6px 0 14px}
+    #staffDirectory form,#staffDirectory .staff-actions{display:flex;gap:7px;flex-wrap:wrap}
+    #staffDirectory :is(button,input,textarea),#adminPage .staff-open{background:var(--surface2);border:1px solid var(--border);color:var(--text);font:inherit;min-height:42px;border-radius:8px;padding:9px;min-width:0}
+    #staffDirectory input{flex:1 1 220px;font-size:16px}
+    #staffDirectory button,#adminPage .staff-open{cursor:pointer;color:var(--accent);border-color:currentColor;font-size:13px}
+    #staffDirectory button.staff-danger{color:var(--red);margin-left:auto}
+    #staffDirectory textarea{width:100%;margin:14px 0 8px;font-size:16px}
+    #adminUserResults{margin-top:12px}
+    #staffDirectory details{margin-top:9px;border:1px solid var(--border);border-radius:10px;padding:12px}
+    #staffDirectory summary{cursor:pointer;line-height:1.7}
+    #staffDirectory summary span{color:var(--copper);margin-left:12px}
+    #staffDirectory small{display:block;color:var(--muted);font-size:12px}
+    #staffDirectory .staff-profile{padding-top:10px;line-height:1.6}
+    #staffDirectory .staff-entry{padding:9px 0;border-top:1px solid var(--border);white-space:pre-wrap}
+    #staffDirectory .staff-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr));gap:6px;margin:10px 0}
+    #staffDirectory .staff-stats div{background:var(--surface2);padding:8px;border-radius:8px}
+    #staffDirectory .staff-stats strong{color:var(--accent);font-size:19px}
     </style>
 <div class="admin-layout"><div role="navigation" class="admin-tabs" aria-label="Admin sections">
       <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h6v7H4z M14 4h6v4h-6z M4 15h6v5H4z M14 12h6v8h-6z"/></svg>Overview</button>
@@ -86,7 +104,7 @@ function _pbInjectAdminMarkup(){
       <button class="admin-tab"        data-tab="adminSystem"     onclick="switchAdminTab('adminSystem')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z"/></svg>System</button>
     </div>
 <div class="admin-panel active" id="adminOverview">
-      <div class="admin-ov-h">Moderation Queues</div>
+      <div class="pb-period admin-ov-h">Moderation queues<button class="staff-open" onclick="openAdminQueue('staffDirectory');document.getElementById('adminUserSearch').focus()">Find collector ↗</button></div>
       <div class="admin-ov-grid" id="ovModeration"></div>
       <label class="pb-period admin-ov-h">Growth &amp; scanner
         <select id="pbPeriod" onchange="loadAdminInsights()">
@@ -138,20 +156,15 @@ function _pbInjectAdminMarkup(){
       <div id="adminContentReportsList"><div style="color:var(--muted);font-size:.8rem">Loading…</div></div>
     </div>
 
-    <!-- USER MANAGEMENT PANEL — search by email/username, view summary,
-         ban / unban. Ban flips profiles.is_banned + cascades all active
-         listings to suspended. Sign-in is blocked server-side via
-         is_account_banned() so even an open session terminates on next
-         page load. -->
-    <div style="background:var(--surface);border:1.5px solid var(--copper-dim);border-radius:14px;padding:18px;margin-bottom:24px">
-      <div style="font-size:.75rem;color:var(--copper);letter-spacing:.08em;margin-bottom:14px">User Management</div>
-      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
-        <input type="text" id="adminUserSearch" placeholder="Search by email or username" style="flex:1;min-width:220px;padding:8px 12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.85rem"
-          onkeydown="if(event.key==='Enter')searchAdminUsers()" />
-        <button type="button" onclick="searchAdminUsers()" style="padding:8px 18px;background:var(--accent);color:var(--text-on-accent);border:none;font-family:'Space Mono','Share Tech Mono',monospace;font-size:.78rem;font-weight:700;cursor:pointer">Search</button>
-      </div>
-      <div id="adminUserResults" style="display:flex;flex-direction:column;gap:8px"></div>
-    </div>
+    <section id="staffDirectory">
+      <h3>Collector directory</h3>
+      <form onsubmit="event.preventDefault();searchAdminUsers()">
+        <input id="adminUserSearch" type="search" autocomplete="off" aria-label="Find collector" placeholder="Username, name, email or ID" maxlength="120" oninput="directoryRequest++;document.getElementById('adminUserResults').replaceChildren()">
+        <button type="submit">Search</button>
+        <button type="button" onclick="resetDirectory()">Clear</button>
+      </form>
+      <div id="adminUserResults"></div>
+    </section>
 
     <!-- SUSPENDED LISTINGS PANEL — quick overview of everything admin
          has pulled, with the seller-supplied reason and a one-click
@@ -915,96 +928,162 @@ function _pbInjectAdminMarkup(){
       }
     }
 
-    // ─── Admin: User search + ban/unban ────────────────────────────────
+    // Staff directory. Keep private data out of browser storage and URL parameters.
+    let directoryRequest=0;
+    function resetDirectory() {
+      const invite=document.getElementById('betaInviteEmailEnthusiast');
+      if(invite && invite.dataset.fromDirectory===invite.value) invite.value='';
+      if(invite) delete invite.dataset.fromDirectory;
+      directoryRequest++;
+      const field=document.getElementById('adminUserSearch');
+      if(field) field.value='';
+      document.getElementById('adminUserResults')?.replaceChildren();
+    }
+
     async function searchAdminUsers() {
-      const host = document.getElementById('adminUserResults');
-      const q    = document.getElementById('adminUserSearch').value.trim();
-      if (!host) return;
-      if (!q) { host.innerHTML = '<div style="color:var(--muted);font-size:.78rem">Type an email or username and hit Search.</div>'; return; }
-      host.innerHTML = '<div style="color:var(--muted);font-size:.78rem">Searching…</div>';
+      const host=document.getElementById('adminUserResults');
+      const query=document.getElementById('adminUserSearch').value.trim();
+      const request=++directoryRequest;
+      if(!currentUser?.is_admin){resetDirectory();return;}
+      if(query.length<2) {host.textContent='Enter at least two characters.';return;}
+      host.textContent='Searching…';
       try {
-        // ILIKE on email OR username — PostgREST OR filter syntax.
-        const { data, error } = await sb
-          .from('profiles')
-          .select('id, email, username, name, is_admin, is_banned, banned_reason, banned_at, is_deleted, subscription_tier, created_at')
-          .or('email.ilike.%' + q + '%,username.ilike.%' + q + '%,name.ilike.%' + q + '%')
-          .limit(20);
-        if (error) throw error;
-        renderAdminUserResults(data || []);
-      } catch (e) {
-        console.error('[admin-user-search] failed:', e);
-        host.innerHTML = '<div style="color:var(--red);font-size:.78rem">Search failed: ' + _escHtml(e.message || '') + '</div>';
+        let {data,error}=await sb.rpc('pb_staff_directory',{p_query:query});
+        if(request!==directoryRequest) return;
+        // Only fall back when the RPC hasn't been installed. Never retry a denied request.
+        const basic=error?.code==='PGRST202';
+        if(basic) {
+          const pattern=JSON.stringify('%'+query.replace(/[%_*]/g, c=>'\\'+c)+'%');
+          const filters=['email','username','name'].map(key=>key+'.ilike.'+pattern);
+          if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(query)) filters.push('id.eq.'+query);
+          ({data,error}=await sb.from('profiles')
+            .select('id,email,username,name,is_admin,is_banned,banned_reason,is_deleted,subscription_tier,created_at')
+            .or(filters.join(',')).limit(21));
+          if(request!==directoryRequest) return;
+        }
+        if(error) throw error;
+        host.textContent=(basic?'Basic search · Notes and history pending setup. ':'')+
+          (data.length>20?'First 20 results. Refine your search.':data.length+' '+(data.length===1?'account':'accounts'));
+        for(const user of data.slice(0,20)) {
+          const item=document.createElement('details');
+          const summary=document.createElement('summary');
+          const name=user.username?'@'+user.username:user.name||user.email||user.id;
+          const title=document.createElement('strong');
+          title.textContent=name;
+          const info=document.createElement('span');
+          info.textContent=[user.subscription_tier||'free',user.is_admin?'Admin':'',user.is_deleted?'Deleted':user.is_banned?'Banned':'Active'].filter(Boolean).join(' · ');
+          const email=document.createElement('small');
+          email.textContent=user.email||user.id;
+          summary.append(title,info,email);
+          const panel=document.createElement('div');
+          panel.className='staff-profile';
+          item.append(summary,panel);
+          item.ontoggle=()=>{
+            if(!item.open || panel.childNodes.length) return;
+            loadStaffProfile(panel,user,name,request,basic);
+          };
+          host.append(item);
+        }
+      } catch (_) {
+        if(request===directoryRequest) host.textContent='Directory unavailable. Check admin access and the directory migration.';
       }
     }
 
-    function renderAdminUserResults(rows) {
-      const host = document.getElementById('adminUserResults');
-      if (!host) return;
-      if (!rows.length) { host.innerHTML = '<div style="color:var(--muted);font-size:.78rem">No matches.</div>'; return; }
-      host.innerHTML = rows.map(function(u) {
-        const label = u.name || u.username || u.email || u.id.slice(0,8);
-        const tierBadge = u.subscription_tier ? '<span style="font-family:\'Space Mono\',monospace;font-size:.62rem;letter-spacing:.06em;padding:2px 6px;border:1px solid var(--border);color:var(--muted);margin-left:6px">' + u.subscription_tier.toUpperCase() + '</span>' : '';
-        const flags = [];
-        if (u.is_admin)   flags.push('<span style="color:var(--copper);font-size:.66rem">ADMIN</span>');
-        if (u.is_banned)  flags.push('<span style="color:var(--red);font-size:.66rem">BANNED</span>');
-        if (u.is_deleted) flags.push('<span style="color:var(--muted);font-size:.66rem">DELETED</span>');
-        const flagHtml = flags.length ? ' &middot; ' + flags.join(' &middot; ') : '';
-        const bannedNote = u.is_banned && u.banned_reason
-          ? '<div style="font-size:.7rem;color:var(--muted);margin-top:4px;font-style:italic">Reason: "' + String(u.banned_reason).replace(/</g,'&lt;') + '"</div>'
-          : '';
-        const banBtn = u.is_admin
-          ? '<span style="color:var(--muted);font-size:.7rem">Cannot ban admins</span>'
-          : (u.is_banned
-              ? '<button type="button" onclick="adminUnbanUser(\'' + u.id + '\')" style="padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-family:\'Space Mono\',monospace;font-size:.7rem;cursor:pointer">Unban</button>'
-              : '<button type="button" onclick="adminBanUser(\'' + _escJsAttr(u.id) + '\',\'' + _escJsAttr(u.username || u.email) + '\')" style="padding:6px 12px;border:1px solid var(--red);background:transparent;color:var(--red);font-family:\'Space Mono\',monospace;font-size:.7rem;cursor:pointer">Ban</button>');
-        return ''
-          + '<div style="padding:10px 14px;border:1px solid var(--border);background:var(--surface2);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">'
-          +   '<div style="flex:1;min-width:220px">'
-          +     '<div style="color:var(--text);font-size:.85rem">' + label + tierBadge + flagHtml + '</div>'
-          +     '<div style="color:var(--muted);font-size:.7rem;font-family:\'Space Mono\',monospace;margin-top:3px">' + (u.email || '') + ' &middot; ' + u.id + '</div>'
-          +     bannedNote
-          +   '</div>'
-          +   '<div>' + banBtn + '</div>'
-          + '</div>';
-      }).join('');
-    }
-
-    async function adminBanUser(userId, label) {
-      const reason = prompt('Ban ' + (label || 'this user') + '?\n\nEnter a reason (required, visible internally; user just sees "account suspended"):');
-      if (!reason || reason.trim().length < 5) {
-        if (reason !== null) showToast('Reason must be at least 5 characters.');
-        return;
-      }
+    async function loadStaffProfile(panel,user,name,request,basic=false) {
+      panel.textContent='Loading account…';
+      const date=v=>v?new Date(v).toLocaleDateString('en-US',{timeZone:'UTC'}):'Unknown';
+      const add=(parent,tag,text)=>{
+        const node=document.createElement(tag);
+        node.textContent=text;
+        parent.append(node);
+        return node;
+      };
       try {
-        const { error } = await sb.rpc('admin_set_user_banned', {
-          p_user_id: userId,
-          p_banned:  true,
-          p_reason:  reason.trim(),
-        });
-        if (error) throw error;
-        showToast('User banned. Active listings suspended.');
-        searchAdminUsers();
-        loadSuspendedListings();
-      } catch (e) {
-        console.error('[admin-ban] error:', e);
-        showToast('Ban failed: ' + (e.message || ''));
-      }
-    }
-
-    async function adminUnbanUser(userId) {
-      if (!confirm('Unban this user? They will be able to sign in immediately. Previously-suspended listings stay suspended — restore those individually.')) return;
-      try {
-        const { error } = await sb.rpc('admin_set_user_banned', {
-          p_user_id: userId,
-          p_banned:  false,
-          p_reason:  null,
-        });
-        if (error) throw error;
-        showToast('User unbanned.');
-        searchAdminUsers();
-      } catch (e) {
-        console.error('[admin-unban] error:', e);
-        showToast('Unban failed: ' + (e.message || ''));
+        const {data:d,error}=basic ? {data:{reason:user.banned_reason}} :
+          await sb.rpc('pb_staff_directory',{p_subject:user.id});
+        if(request!==directoryRequest || !panel.isConnected) return;
+        if(error||!d) throw error;
+        panel.replaceChildren();
+        add(panel,'small',user.id);
+        if(!basic) {
+          add(panel,'p','Joined '+date(user.created_at)+' · '+(d.last_day?'Last active '+date(d.last_day)+' UTC':'No tracked visits'));
+          const stats=add(panel,'div','');
+          stats.className='staff-stats';
+          for(const [key,label] of [['cards','Card entries'],['binders','Binders'],['listings','Live listings'],['sales','Fulfilled sales']]) {
+            const cell=add(stats,'div','');
+            add(cell,'strong',Number(d[key]).toLocaleString());
+            add(cell,'small',label);
+          }
+          if(d.grant_source) add(panel,'p','Access via '+d.grant_source.replaceAll('_',' ')+(d.grant_end?' · Ends '+date(d.grant_end):''));
+        }
+        if(d.reason) add(panel,'p','Suspension reason · '+d.reason);
+        if(!user.is_deleted && !user.is_banned && !user.is_admin && user.email) {
+          const grant=add(panel,'button','Review complimentary access ↗');
+          grant.onclick=()=>{
+            const input=document.getElementById('betaInviteEmailEnthusiast');
+            if(input.value && input.value!==user.email && !confirm('Replace the draft Enthusiast invite address with '+user.email+'?')) return;
+            switchAdminTab('adminBeta');
+            input.value=user.email;
+            input.dataset.fromDirectory=user.email;
+            document.getElementById('betaBodyEnthusiast').style.display='block';
+            input.focus();
+            input.scrollIntoView({block:'center'});
+          };
+        }
+        if(!basic) {
+          add(panel,'h4','Staff history · latest 25');
+          if(!d.history.length) add(panel,'p','No directory actions yet.');
+          for(const log of d.history) {
+            const entry=add(panel,'div','');
+            entry.className='staff-entry';
+            add(entry,'small',log.author+' · '+log.action+' · '+new Date(log.recorded).toLocaleString());
+            add(entry,'div',log.detail);
+          }
+        }
+        if(user.is_deleted || (basic && (user.is_admin || user.id===currentUser.id))) return;
+        const note=add(panel,'textarea','');
+        note.placeholder=basic?'Moderation reason':'Internal note or moderation reason';
+        note.setAttribute('aria-label','Internal note or moderation reason for '+name);
+        note.maxLength=1000;
+        const actions=add(panel,'div','');
+        actions.className='staff-actions';
+        const save=add(actions,'button','Save private note');
+        if(basic) save.remove();
+        save.onclick=()=>submit('note');
+        if(!user.is_admin && user.id!==currentUser.id) {
+          const moderate=add(actions,'button',user.is_banned?'Unban account':'Ban account');
+          moderate.className='staff-danger';
+          moderate.onclick=()=>submit(user.is_banned?'unban':'ban');
+        }
+        const feedback=add(panel,'div','');
+        feedback.setAttribute('role','status');
+        async function submit(action) {
+          if(note.disabled || request!==directoryRequest || (basic && action==='note')) return;
+          const detail=note.value.trim();
+          if(!detail || (action!=='note' && detail.length<5)) {
+            feedback.textContent=action==='note'?'Enter a note.':'Enter a reason of at least five characters.';
+            return;
+          }
+          if(action==='ban' && !confirm('Ban '+name+' and suspend their active listings?')) return;
+          if(action==='unban' && !confirm('Restore sign-in for '+name+'? Suspended listings will stay suspended.')) return;
+          const controls=actions.querySelectorAll('button');
+          controls.forEach(b=>b.disabled=true);
+          note.disabled=true;
+          try {
+            const {error}=basic
+              ? await sb.rpc('admin_set_user_banned',{p_user_id:user.id,p_banned:action==='ban',p_reason:action==='ban'?detail:null})
+              : await sb.rpc('pb_staff_action',{p_subject:user.id,p_action:action,p_detail:detail});
+            if(error) throw error;
+            if(request!==directoryRequest) return;
+            if(action==='note') await loadStaffProfile(panel,user,name,request,basic);
+            else { searchAdminUsers();loadSuspendedListings(); }
+            showToast(action==='note'?'Private note saved':'Account status updated');
+          } catch (_) {
+            feedback.textContent='Could not confirm the change. Refresh the account before retrying.';
+          } finally {controls.forEach(b=>b.disabled=false);note.disabled=false;}
+        }
+      } catch (_) {
+        panel.textContent='Account details unavailable. Run the search again.';
       }
     }
 
