@@ -19,6 +19,38 @@ function _pbInjectAdminMarkup(){
     </div>
     <div id="priceRefreshStatus" style="display:none;font-size:.82rem;padding:10px 14px;border:1px solid var(--border);background:var(--surface2);margin-bottom:16px"></div>
 <style>
+    #adminBeta [hidden]{display:none!important}
+    #adminBeta{font:14px/1.55 'Space Mono',monospace;color:var(--text)}
+    #adminBeta :is(input,select,button){font:inherit;font-size:13px;min-width:0;min-height:44px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);padding:9px 12px;max-width:100%}
+    #adminBeta button{cursor:pointer;color:var(--accent)}
+    #adminBeta button:disabled{opacity:.55;cursor:wait}
+    #adminBeta :is(button:hover,button:focus-visible,input:focus,select:focus){border-color:var(--accent)}
+    #adminBeta .va-switch [aria-pressed=true],#adminBeta .va-primary{background:var(--accent);color:var(--text-on-accent,#04151a);font-weight:700}
+    #adminBeta .va-toolbar,#adminBeta .va-switch,#adminBeta .va-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    #adminBeta .va-toolbar{justify-content:space-between;margin:12px 0}
+    #adminBeta h3{margin:10px 0;color:var(--text);font:700 15px 'Orbitron',monospace;letter-spacing:.04em}
+    #adminBeta .va-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 20px}
+    #adminBeta .va-metrics button{text-align:left;background:var(--surface);color:var(--muted);font-size:12px}
+    #adminBeta .va-metrics strong{display:block;font:700 23px 'Orbitron',monospace;color:var(--accent);margin-bottom:4px}
+    #adminBeta .va-metrics [data-state=ending] strong,#adminBeta .va-warm{color:var(--copper)}
+    #adminBeta .va-metrics [aria-pressed=true]{border-color:var(--accent);background:var(--surface2)}
+    #adminBeta :is(input,select){font-size:16px}
+    #adminBeta input{flex:1 1 190px}
+    #adminBeta :is(p,small,#vaFeedback){font-size:13px;color:var(--muted);margin:5px 0 12px}
+    #adminBeta .va-row,#adminBeta details{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:13px;margin-bottom:9px;min-width:0}
+    #adminBeta summary{cursor:pointer;color:var(--accent);min-height:32px}
+    #adminBeta .va-row header{display:flex;align-items:baseline;justify-content:space-between;gap:7px;flex-wrap:wrap}
+    #adminBeta .va-row header span{font-size:12px;color:var(--copper)}
+    #adminBeta .va-row small{display:block}
+    #adminBeta .va-row a{color:var(--accent)}
+    #adminBeta .va-danger{color:var(--red)}
+    #adminBeta .va-maintenance{margin-top:22px}
+    @media(max-width:760px){
+      #adminBeta .va-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #adminBeta .va-switch button,#adminBeta .va-actions button{flex:1 1 auto}
+      #adminBeta .va-toolbar select,#adminBeta .va-actions input{flex:1 1 100%}
+    }
+
     #adminPage .admin-header{background:linear-gradient(90deg,#041319ec,#04131960),url(/pb-night.webp) center 64%/cover;border:1px solid var(--border);border-radius:15px;padding:20px;margin-bottom:14px;gap:10px;flex-wrap:wrap;color:white}
     #adminPage .admin-header small{font:700 11px monospace;letter-spacing:.14em;color:#62e4cf}
     #adminPage .admin-header h2{margin:6px 0 0;font-size:clamp(18px,3vw,26px);color:white}
@@ -122,7 +154,7 @@ function _pbInjectAdminMarkup(){
 <div class="admin-layout"><div role="navigation" class="admin-tabs" aria-label="Admin sections">
       <button class="admin-tab active" data-tab="adminOverview"   onclick="switchAdminTab('adminOverview')" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 4h6v7H4z M14 4h6v4h-6z M4 15h6v5H4z M14 12h6v8h-6z"/></svg>Overview</button>
       <button class="admin-tab"        data-tab="adminModeration" onclick="switchAdminTab('adminModeration')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2l8 4v6q0 6-8 10-8-4-8-10V6z M8 12l3 3 5-6"/></svg>Moderation</button>
-      <button class="admin-tab"        data-tab="adminBeta"       onclick="switchAdminTab('adminBeta')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20v-3q6-6 12 0v3 M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M16 8h6 M19 5v6"/></svg>Beta &amp; Vendors</button>
+      <button class="admin-tab"        data-tab="adminBeta"       onclick="switchAdminTab('adminBeta')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20v-3q6-6 12 0v3 M5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M16 8h6 M19 5v6"/></svg>Vendors &amp; access</button>
       <button class="admin-tab"        data-tab="adminCardData"   onclick="switchAdminTab('adminCardData')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h12v18H6z M9 7h6v6H9z M9 17h4"/></svg>Card Data</button>
       <button class="admin-tab"        data-tab="adminGiveaways"  onclick="switchAdminTab('adminGiveaways')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8Q2 7 7 3Q10 1 12 8Q14 1 17 3Q22 7 12 8"/></svg>Giveaways</button>
       <button class="admin-tab"        data-tab="adminSystem"     onclick="switchAdminTab('adminSystem')" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z"/></svg>System</button>
@@ -234,172 +266,45 @@ function _pbInjectAdminMarkup(){
 
     </div>
 <div class="admin-panel" id="adminBeta">
-    <!-- Vendor Applications Panel (admin only) -->
-    <div style="background:var(--surface);border:1.5px solid var(--accent);border-radius:14px;padding:18px;margin-bottom:24px">
-      <div style="font-size:.75rem;color:var(--accent);letter-spacing:.08em;margin-bottom:14px">Vendor Applications</div>
-      <div id="vendorApplicationsPanel"><div style="color:var(--muted);font-size:.8rem">Loading...</div></div>
+    <div class="va-toolbar"><h3>Access overview</h3><button type="button" onclick="refreshVendorAccess()">Refresh</button></div>
+    <div id="vaMetrics" class="va-metrics">
+      <button data-view="applications" data-state="pending" onclick="vendorView('applications','pending')"><strong>…</strong>To review</button>
+      <button data-view="access" data-state="active" onclick="vendorView('access','active')"><strong>…</strong>Active grants</button>
+      <button data-view="access" data-state="pending" onclick="vendorView('access','pending')"><strong>…</strong>Unclaimed</button>
+      <button data-view="access" data-state="ending" onclick="vendorView('access','ending')"><strong>…</strong>Ending in 30 days</button>
     </div>
-
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;overflow-x:auto">
-    <!-- Beta Tester Manager — invite-only access for pre-launch testers -->
-    <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-        <div style="font-family:'Orbitron',monospace;font-size:.72rem;font-weight:800;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Beta Testers</div>
-        <button onclick="showToast('Beta schema lives in SQL Migrations/migration_beta_founding_shop_and_cleanup.sql — run that in Supabase.')"
-          style="font-family:'Space Mono',monospace;font-size:.55rem;letter-spacing:.06em;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer" title="The old Print SQL generator was stale and would revert the current schema — the migration file is the source of truth.">Beta SQL</button>
-      </div>
-      <div style="font-family:'Space Mono',monospace;font-size:.62rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
-        Invite-only access for pre-launch testers. Email-grant applies the tier immediately if the email matches a user, or waits for them to sign up. Codes can be redeemed from the user dropdown. Email changes on beta accounts are logged automatically.
-      </div>
-
-      <!-- Founding Beta (vendor tier × 25) -->
-      <div id="betaSectionFounding" style="margin-bottom:14px;border:1px solid rgba(184,115,51,.35);background:rgba(184,115,51,.04)">
-        <div onclick="adminToggleBetaSection('founding')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretFounding" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--copper);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Founding Beta — Vendor</span>
-            <span id="betaCountFounding" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 25</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">Permanent vendor access · no subscription required</span>
-        </div>
-        <div id="betaBodyFounding" style="padding:0 14px 14px 14px">
-          <div id="betaListFounding" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(184,115,51,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(184,115,51,.2)">
-            <input type="text" id="betaInviteEmailFounding" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('founding','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('founding','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Enthusiast Beta (enthusiast tier × 20) -->
-      <div id="betaSectionEnthusiast" style="margin-bottom:10px;border:1px solid rgba(26,199,160,.4);background:rgba(26,199,160,.05)">
-        <div onclick="adminToggleBetaSection('enthusiast')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretEnthusiast" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--accent);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--accent);text-transform:uppercase">Enthusiast Beta</span>
-            <span id="betaCountEnthusiast" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 20</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">1-year free · marketplace selling · 40 cap · then converts to Free</span>
-        </div>
-        <div id="betaBodyEnthusiast" style="padding:0 14px 14px 14px">
-          <div id="betaListEnthusiast" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(26,199,160,.4);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(26,199,160,.15)">
-            <input type="text" id="betaInviteEmailEnthusiast" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('enthusiast','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('enthusiast','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Vendor Beta (vendor tier × 5) -->
-      <div id="betaSectionVendor" style="margin-bottom:10px;border:1px solid rgba(184,115,51,.45);background:rgba(184,115,51,.05)">
-        <div onclick="adminToggleBetaSection('vendor')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretVendor" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--copper);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--copper);text-transform:uppercase">Vendor Beta</span>
-            <span id="betaCountVendor" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 5</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">1-year free · sealed + non-TCG · 150 cap · then converts to Free</span>
-        </div>
-        <div id="betaBodyVendor" style="padding:0 14px 14px 14px">
-          <div id="betaListVendor" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(184,115,51,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(184,115,51,.2)">
-            <input type="text" id="betaInviteEmailVendor" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('vendor','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('vendor','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Founding Shop (shop tier × 1) — the single permanent flagship partner.
-           Grants permanent Shop tier. Inviting by email before the shop signs
-           up stays permanent (the auto-claim trigger honors founding_shop).
-           To switch the flagship to a different shop: Revoke the current one
-           (drops them to Free + frees the slot), then invite the new shop. -->
-      <div id="betaSectionFoundingShop" style="border:1px solid rgba(255,233,74,.4);background:rgba(255,233,74,.05)">
-        <div onclick="adminToggleBetaSection('founding_shop')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretFoundingShop" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--gold,#FFE94A);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--gold,#FFE94A);text-transform:uppercase">Founding Shop — Shop</span>
-            <span id="betaCountFoundingShop" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 1</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">Single permanent Shop partner · no subscription required</span>
-        </div>
-        <div id="betaBodyFoundingShop" style="padding:0 14px 14px 14px">
-          <div id="betaListFoundingShop" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(255,233,74,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(255,233,74,.2)">
-            <input type="text" id="betaInviteEmailFoundingShop" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('founding_shop','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('founding_shop','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--gold,#FFE94A);background:transparent;color:var(--gold,#FFE94A);cursor:pointer;white-space:nowrap">Generate Code</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Shop Beta (shop tier × 3) — 1-year free membership, then converts to Free -->
-      <div id="betaSectionShop" style="border:1px solid rgba(255,233,74,.3);background:rgba(255,233,74,.03);margin-top:10px">
-        <div onclick="adminToggleBetaSection('shop')"
-          style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;cursor:pointer;user-select:none">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span id="betaCaretShop" style="font-family:'Space Mono',monospace;font-size:.7rem;color:var(--gold,#FFE94A);transition:transform .15s">▾</span>
-            <span style="font-family:'Orbitron',monospace;font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--gold,#FFE94A);text-transform:uppercase">Shop Beta</span>
-            <span id="betaCountShop" style="font-family:'Space Mono',monospace;font-size:.6rem;color:var(--muted)">0 / 3</span>
-          </div>
-          <span style="font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);letter-spacing:.06em">Shop-tier access · 1-year free · then converts to Free</span>
-        </div>
-        <div id="betaBodyShop" style="padding:0 14px 14px 14px">
-          <div id="betaListShop" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
-            <div style="font-size:.6rem;color:rgba(255,233,74,.5);letter-spacing:.06em">Loading…</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid rgba(255,233,74,.2)">
-            <input type="text" id="betaInviteEmailShop" placeholder="email@example.com"
-              style="flex:1;min-width:170px;background:var(--surface2);border:1px solid var(--border);padding:6px 10px;font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);outline:none">
-            <button onclick="adminInviteBetaTester('shop','email')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--copper);background:transparent;color:var(--copper);cursor:pointer;white-space:nowrap">Invite by Email</button>
-            <button onclick="adminInviteBetaTester('shop','code')"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid var(--gold,#FFE94A);background:transparent;color:var(--gold,#FFE94A);cursor:pointer;white-space:nowrap">Generate Code</button>
-            <button onclick="adminSweepExpiredShopBeta()" title="Downgrades any beta whose 1-year window has lapsed → Free"
-              style="font-family:'Space Mono',monospace;font-size:.58rem;letter-spacing:.06em;padding:6px 12px;border:1px solid rgba(255,100,100,.5);background:transparent;color:rgba(255,100,100,.85);cursor:pointer;white-space:nowrap">Sweep Expired</button>
-          </div>
-        </div>
-      </div>
+    <div class="va-switch">
+      <button data-view="applications" aria-pressed="true" onclick="vendorView('applications','pending')">Applications</button>
+      <button data-view="access" aria-pressed="false" onclick="vendorView('access','all')">Complimentary access</button>
+      <button data-view="invites" aria-pressed="false" onclick="vendorView('invites')">Partner invites</button>
     </div>
-
-    <!-- Subsidiary invite tracker (read-only). Lists friend-of-tester codes. -->
-    <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:16px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <div style="font-family:'Orbitron',monospace;font-size:.7rem;letter-spacing:.1em;color:var(--accent);text-transform:uppercase">Subsidiary Invites</div>
-        <button type="button" onclick="renderAdminSubsidiaryInvites()" style="font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.06em;padding:5px 12px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">Refresh</button>
-      </div>
-      <div id="adminSubsidiaryInvitesList"><div style="color:var(--muted);font-size:.8rem">Loading…</div></div>
+    <div id="vaFilters" class="va-toolbar">
+      <input type="search" id="vaSearch" aria-label="Search applications or access" placeholder="Shop, username or email" oninput="paintVendorAccess()">
+      <select id="vaApplicationFilter" aria-label="Application status" onchange="paintVendorAccess()">
+        <option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="all">All applications</option>
+      </select>
+      <select hidden id="vaAccessFilter" aria-label="Access status" onchange="paintVendorAccess()">
+        <option value="all">All grants</option><option value="active">Active</option><option value="ending">Ending in 30 days</option><option value="pending">Unclaimed</option><option value="expired">Expired</option><option value="permanent">Permanent</option>
+      </select>
     </div>
-
-    </div>
-    </div>
+    <div id="vaFeedback" role="status"></div>
+    <section id="vendorApplicationsPanel" data-pane="applications">Loading…</section>
+    <section hidden id="vaAccess" data-pane="access">
+      <p>Complimentary grants only. Active includes permanent access and grants ending within 30 days. Paid renewals are managed separately.</p>
+      <div id="vaGrantList"></div>
+      <h3>Invite a collector</h3>
+      <p>Email invitations can grant access immediately to an existing account. Codes can be shared privately.</p>
+      ${vendorInviteForms()}
+      <details class="va-maintenance"><summary>Expired access management</summary>
+        <p>Runs across all expired temporary grants, regardless of filters. Permanent grants are excluded.</p>
+        <button onclick="adminSweepExpiredShopBeta()">Sweep expired grants</button>
+      </details>
+    </section>
+    <section hidden data-pane="invites">
+      <h3>Partner invites</h3>
+      <div id="adminSubsidiaryInvitesList">Loading…</div>
+    </section>
+</div>
 <div class="admin-panel" id="adminCardData">
     <!-- Card Editor — admin-curated overrides driven by user error reports -->
     <div style="margin-top:24px;border:1px solid var(--border);background:var(--surface);padding:16px 18px">
@@ -624,129 +529,253 @@ function _pbInjectAdminMarkup(){
     </div></div>`;
 }
 
+    async function reviewInvite(btn,tier,mode){
+      const row=btn.closest('.va-actions');
+      const field=row.querySelector('input'),email=field.value.trim();
+      if((email && !field.checkValidity()) || (mode==='email'&&!email)){showToast('Enter a valid email first');return;}
+      const label=tier.replaceAll('_',' '),term=tier.startsWith('founding')?'permanent':'one-year';
+      if(!confirm((mode==='email'?'Send invite':'Generate code')+' for '+term+' '+label+' access'+
+        (email?' for '+email+'? An existing account may receive access immediately.':'?')))return;
+      const controls=row.querySelectorAll('input,button');
+      controls.forEach(n=>n.disabled=true);
+      try{await adminInviteBetaTester(tier,mode);}
+      catch(_){showToast('Invite unconfirmed. Refresh the list before retrying.');}
+      finally{controls.forEach(n=>n.disabled=false);}
+    }
+    function vendorInviteForms(){
+      return [['enthusiast','Enthusiast','Enthusiast'],['vendor','Vendor','Vendor'],['shop','Shop','Shop'],
+        ['founding','Founding','Founding vendor'],['founding_shop','FoundingShop','Founding shop']]
+        .map(([tier,key,title])=>`<details id="betaSection${key}">
+          <summary>${title} · ${tier.startsWith('founding')?'Permanent':'1 year'} · <span id="betaCount${key}">…</span></summary>
+          <div class="va-actions" id="betaBody${key}">
+            <input id="betaInviteEmail${key}" type="email" placeholder="Email address" aria-label="${title} invite email">
+            <button onclick="reviewInvite(this,'${tier}','email')">Invite by email</button>
+            <button onclick="reviewInvite(this,'${tier}','code')">Generate code</button>
+          </div></details>`).join('');
+    }
+
     async function loadVendorApplications() {
-      if (!currentUser?.is_admin) return;
-      // Fetch applications first (no join — avoids 400 if FK not in schema cache)
-      const { data: apps } = await sb.from('vendor_applications').select('*').order('submitted_at', { ascending: false });
-      if (!apps || !apps.length) { vendorApplications = []; return; }
-      // Then fetch matching profiles separately and merge in
-      const userIds = [...new Set(apps.map(a => a.user_id).filter(Boolean))];
-      let profileMap = {};
-      if (userIds.length) {
-        const { data: profs } = await sb.from('profiles').select('id, email, username').in('id', userIds);
-        if (profs) profs.forEach(p => { profileMap[p.id] = p; });
+      if(!currentUser?.is_admin)return;
+      const request=++va.appRequest,owner=currentUser.id;
+      va.apps='Loading applications…';
+      paintVendorAccess();
+      try {
+        const {data:apps,error}=await sb.from('vendor_applications').select('*').order('submitted_at',{ascending:false});
+        if(error || !apps)throw error;
+        const ids=[...new Set(apps.map(a=>a.user_id).filter(Boolean))];
+        const profiles=ids.length?await sb.from('profiles').select('id,email,username').in('id',ids):{data:[]};
+        if(profiles.error)throw profiles.error;
+        if(request!==va.appRequest || owner!==currentUser?.id || !currentUser.is_admin)return;
+        const byId=new Map(profiles.data.map(p=>[p.id,p]));
+        vendorApplications=apps.map(a=>({...a,profiles:byId.get(a.user_id)}));
+        va.apps='';
+      } catch(_) {
+        if(request!==va.appRequest)return;
+        vendorApplications=[];
+        va.apps='Applications unavailable. Try Refresh.';
       }
-      vendorApplications = apps.map(a => ({ ...a, profiles: profileMap[a.user_id] || null }));
+      paintVendorAccess();
     }
 
-    async function approveVendorApplication(userId, appId) {
-      await sb.from('profiles').update({ is_vendor: true }).eq('id', userId);
-      await sb.from('vendor_applications').update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', appId);
-      vendorApplications = vendorApplications.map(a => a.id === appId ? { ...a, status: 'approved' } : a);
-      renderAdminVendorApplications();
-      showToast('Vendor approved ');
+    const va={view:'applications',apps:'Loading…',grants:'Loading…',rows:[],appRequest:0,grantRequest:0,busy:new Set()};
+    const vaEl=id=>document.getElementById(id);
+    function refreshVendorAccess(){
+      loadVendorApplications();
+      renderAdminBetaTesters();
+      renderAdminSubsidiaryInvites();
     }
-
-    async function rejectVendorApplication(appId) {
-      const notes = prompt('Optional: reason for rejection (shown to admin only)');
-      await sb.from('vendor_applications').update({ status: 'rejected', reviewed_at: new Date().toISOString(), reviewer_notes: notes || null }).eq('id', appId);
-      vendorApplications = vendorApplications.map(a => a.id === appId ? { ...a, status: 'rejected' } : a);
-      renderAdminVendorApplications();
-      showToast('Application rejected');
+    async function renderAdminBetaTesters(){
+      if(!currentUser?.is_admin)return;
+      const request=++va.grantRequest,owner=currentUser.id;
+      va.grants='Checking grants…';
+      paintVendorAccess();
+      try{
+        const {data,error}=await sb.from('beta_testers')
+          .select('id,tier,invited_email,invite_code,user_id,invited_at,claimed_at,expires_at,profile:user_id(id,username,email,subscription_tier)')
+          .is('revoked_at',null).order('invited_at',{ascending:false});
+        if(error || !data)throw error;
+        if(request!==va.grantRequest || owner!==currentUser?.id || !currentUser.is_admin)return;
+        va.rows=data;
+        va.grants='';
+      }catch(_){
+        if(request!==va.grantRequest)return;
+        va.rows=[];
+        va.grants='Grant information unavailable. Try Refresh.';
+      }
+      paintVendorAccess();
     }
-
-    function renderAdminVendorApplications() {
-      const el = document.getElementById('vendorApplicationsPanel');
-      if (!el) return;
-      if (!vendorApplications.length) { el.innerHTML = '<div style="color:var(--muted);font-size:.8rem;padding:12px 0">No applications yet.</div>'; return; }
-      el.innerHTML = vendorApplications.map(a => {
-        const statusColor = { pending: 'var(--accent)', approved: 'var(--green)', rejected: 'var(--red)' }[a.status] || 'var(--muted)';
-        return `<div style="border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:12px">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-            <div>
-              <div style="font-size:.9rem;color:var(--text);font-weight:700">${a.shop_name}</div>
-              <div style="font-size:.72rem;color:var(--muted);margin-top:2px">${a.profiles?.email || a.user_id} · ${new Date(a.submitted_at).toLocaleDateString()}</div>
-              ${a.shop_location ? `<div style="font-size:.72rem;color:var(--muted)">${a.shop_location}</div>` : ''}
-              ${a.instagram ? `<div style="font-size:.72rem;color:var(--teal)">@${a.instagram.replace('@','')}</div>` : ''}
-              ${a.shop_website ? `<div style="font-size:.72rem"><a href="${a.shop_website}" target="_blank" style="color:var(--accent);text-decoration:none">↗ ${a.shop_website}</a></div>` : ''}
-              <div style="font-size:.78rem;color:var(--muted);margin-top:8px;max-width:400px">${a.shop_description || ''}</div>
-            </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
-              <span style="font-size:.7rem;color:${statusColor};letter-spacing:.06em;text-transform:uppercase">${a.status}</span>
-              ${a.status === 'pending' ? `
-                <button onclick="approveVendorApplication('${a.user_id}','${a.id}')" style="padding:6px 14px;background:rgba(210,120,40,.12);border:1px solid var(--green);color:var(--green);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;cursor:pointer">Approve</button>
-                <button onclick="rejectVendorApplication('${a.id}')" style="padding:6px 14px;background:transparent;border:1px solid var(--red);color:var(--red);font-family:'Space Mono','Share Tech Mono',monospace;font-size:.72rem;cursor:pointer">Reject</button>
-              ` : ''}
-            </div>
-          </div>
-        </div>`;
-      }).join('');
+    function grantState(r,now){
+      if(!r.user_id && !r.claimed_at)return 'pending';
+      if(r.tier==='founding'||r.tier==='founding_shop')return 'permanent';
+      const end=Date.parse(r.expires_at);
+      if(!Number.isFinite(end))return 'undated';
+      if(end<=now)return 'expired';
+      return end<=now+30*86400000?'ending':'active';
+    }
+    function vendorView(view,state){
+      va.view=view;
+      vaEl('vaSearch').value='';
+      if(state)vaEl(view==='applications'?'vaApplicationFilter':'vaAccessFilter').value=state;
+      paintVendorAccess();
+    }
+    function paintVendorAccess(){
+      const root=vaEl('adminBeta');
+      if(!root || !currentUser?.is_admin)return;
+      const apps=va.view==='applications',grants=va.view==='access';
+      root.querySelectorAll('[data-pane]').forEach(n=>n.hidden=n.dataset.pane!==va.view);
+      vaEl('vaFilters').hidden=!apps&&!grants;
+      vaEl('vaApplicationFilter').hidden=!apps;
+      vaEl('vaAccessFilter').hidden=!grants;
+      const filter=vaEl(apps?'vaApplicationFilter':'vaAccessFilter').value;
+      const now=Date.now(),term=vaEl('vaSearch').value.trim().toLowerCase();
+      const matches=(row,state)=>state==='all'||(state==='active'?
+        ['active','permanent','ending','undated'].includes(grantState(row,now)):grantState(row,now)===state);
+      root.querySelectorAll('button[data-view]').forEach(btn=>{
+        const {view,state}=btn.dataset;
+        btn.setAttribute('aria-pressed',String(view===va.view && (!state || state===filter)));
+        if(!state)return;
+        btn.querySelector('strong').textContent=view==='applications'?
+          (va.apps?'—':vendorApplications.filter(a=>a.status==='pending').length):
+          (va.grants?'—':va.rows.filter(r=>matches(r,state)).length);
+      });
+      for(const [tier,label] of Object.entries(_BETA_TIER_SUFFIX)){
+        const counter=vaEl('betaCount'+label);
+        if(counter)counter.textContent=va.grants?'—':va.rows.filter(r=>r.tier===tier).length+' / '+_BETA_TIER_CAPS[tier];
+      }
+      if(!apps&&!grants){vaEl('vaFeedback').textContent='';return;}
+      const host=vaEl(apps?'vendorApplicationsPanel':'vaGrantList');
+      host.replaceChildren();
+      const includes=(...parts)=>parts.join(' ').toLowerCase().includes(term);
+      const rows=apps?vendorApplications.filter(a=>(filter==='all'||filter===a.status) &&
+        includes(a.shop_name,a.shop_location,a.profiles?.email,a.profiles?.username,a.user_id)):
+        va.rows.filter(r=>matches(r,filter) && includes(r.profile?.username,r.profile?.email,r.invited_email,r.tier,r.user_id));
+      if(apps && filter==='pending')rows.sort((a,b)=>Date.parse(a.submitted_at)-Date.parse(b.submitted_at));
+      if(grants)rows.sort((a,b)=>(Date.parse(a.expires_at)||Infinity)-(Date.parse(b.expires_at)||Infinity));
+      const message=apps?va.apps:va.grants;
+      vaEl('vaFeedback').textContent=message || (rows.length?
+        rows.length+' '+(rows.length===1?'result':'results')+(apps&&filter==='pending'?' · Oldest first':''):'No matching records.');
+      if(message)return;
+      for(const row of rows)renderVendorRow(host,row,apps,now);
+    }
+    function renderVendorRow(host,r,app,now){
+      function add(parent,tag,text,cls){
+        const el=document.createElement(tag);el.textContent=text||'';
+        if(cls)el.className=cls;
+        parent.append(el);return el;
+      }
+      const profile=app?r.profiles:r.profile;
+      const name=profile?.username?'@'+profile.username:profile?.email||r.invited_email||r.user_id||'Unclaimed code';
+      const card=add(host,'article','','va-row'),header=add(card,'header');
+      const state=app?r.status:grantState(r,now);
+      const date=d=>d?new Date(d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'Unknown date';
+      add(header,'strong',app?r.shop_name:name);
+      add(header,'span',app?state:({pending:'Unclaimed',permanent:'Permanent',expired:'Expired',ending:'Ending soon',active:'Active',undated:'No expiry recorded'})[state]);
+      if(app){
+        add(card,'small',[name,profile?.username && profile?.email,r.shop_location,date(r.submitted_at)].filter(Boolean).join(' · '));
+        if(r.shop_description)add(card,'p',r.shop_description);
+        if(r.instagram)add(card,'small','@'+r.instagram.replace(/^@/,''));
+        if(r.shop_website){
+          try{
+            const url=new URL(r.shop_website);
+            if(['http:','https:'].includes(url.protocol)){
+              const a=add(card,'a',url.hostname+' ↗');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';
+            }
+          }catch(_){add(card,'small',r.shop_website);}
+        }
+        if(state==='rejected' && r.reviewer_notes)add(card,'p','Staff note · '+r.reviewer_notes);
+      }else{
+        add(card,'small',[String(r.tier).replaceAll('_',' '),profile?.username&&profile.email,
+          'Invited '+date(r.invited_at),r.expires_at && !['permanent','pending'].includes(state)?
+          (state==='expired'?'Ended ':'Ends ')+date(r.expires_at):''].filter(Boolean).join(' · '));
+      }
+      const actions=add(card,'div','','va-actions');
+      function action(label,callback,cls){
+        const btn=add(actions,'button',label,cls);btn.type='button';btn.onclick=callback;
+        if(app && va.busy.has(r.id))btn.disabled=true;
+      }
+      if(app && state==='pending' && r.user_id!==currentUser.id){
+        action('Approve',()=>reviewVendor(r,'approved'),'va-primary');
+        action('Reject',()=>reviewVendor(r,'rejected'),'va-danger');
+      }
+      if(!app){
+        if(state==='pending' && r.invite_code)action('Copy code',async()=>{
+          try{await navigator.clipboard.writeText(r.invite_code);showToast('Code copied');}
+          catch(_){prompt('Copy invite code',r.invite_code);}
+        });
+        if(r.user_id)action('Email history',()=>adminToggleBetaHistory(r.id));
+        action('Revoke',()=>adminRevokeBetaTester(r.id,name,state==='pending'),'va-danger');
+        const log=add(card,'div');log.id='betaHist_'+r.id;log.style.display='none';
+      }
+    }
+    async function reviewVendor(row,decision){
+      if(!currentUser?.is_admin || va.busy.has(row.id) || row.status!=='pending')return;
+      let note=null;
+      if(decision==='approved'){
+        if(!confirm('Approve '+row.shop_name+' as a vendor? This leaves their subscription plan unchanged.'))return;
+      }else{
+        note=prompt('Reject '+row.shop_name+'? Optional private reason (400 characters max).');
+        if(note===null)return;
+        if(note.trim().length>400){showToast('Shorten the reason to 400 characters.');return;}
+      }
+      va.busy.add(row.id);paintVendorAccess();
+      try{
+        const {data,error}=await sb.rpc('pb_review_vendor',{p_application:String(row.id),p_user:row.user_id,
+          p_submitted:row.submitted_at,p_decision:decision,p_note:note});
+        if(error || data!==decision)throw error;
+        showToast('Application '+decision);
+      }catch(e){
+        showToast(e?.code==='PGRST202'?'Install the vendor review migration to enable decisions.':'Decision unconfirmed. Check the refreshed application.');
+      }finally{
+        va.busy.delete(row.id);
+        await loadVendorApplications();
+      }
     }
 
     // ─── Admin: Subsidiary invite tracker (read-only) ──────────────────
     // Lists every friend-of-tester invite code. Admins can SELECT all rows
     // (RLS grants it). Inviter / claimer names are fetched separately to
     // avoid FK-embed ambiguity (two FKs to profiles).
-    async function renderAdminSubsidiaryInvites() {
-      const el = document.getElementById('adminSubsidiaryInvitesList');
-      if (!el) return;
-      el.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Loading…</div>';
-      try {
-        const r = await sb.from('subsidiary_invites')
-          .select('id, code, inviter_id, inviter_tier, granted_tier, duration_months, created_at, claimed_at, claimed_by, expires_at, revoked_at')
-          .order('created_at', { ascending: false })
-          .limit(500);
-        if (r.error) {
-          const m = String(r.error.message || '');
-          el.innerHTML = '<div style="color:var(--red);font-size:.8rem">' +
-            (/does not exist|relation|schema cache/i.test(m) ? 'Subsidiary invites table not found — run migration_subsidiary_invites.sql.' : m) + '</div>';
-          return;
+    let partnerRequest=0;
+    async function renderAdminSubsidiaryInvites(){
+      const host=vaEl('adminSubsidiaryInvitesList');
+      if(!host || !currentUser?.is_admin)return;
+      const request=++partnerRequest,owner=currentUser.id;
+      host.textContent='Loading partner invites…';
+      try{
+        const {data:rows,error,count}=await sb.from('subsidiary_invites')
+          .select('id,code,inviter_id,inviter_tier,granted_tier,duration_months,created_at,claimed_at,claimed_by,expires_at,revoked_at',{count:'exact'})
+          .order('created_at',{ascending:false}).limit(500);
+        if(error)throw error;
+        const ids=[...new Set(rows.flatMap(r=>[r.inviter_id,r.claimed_by]).filter(Boolean))];
+        const profiles=ids.length?await sb.from('profiles').select('id,username,email').in('id',ids):{data:[]};
+        if(request!==partnerRequest || owner!==currentUser?.id || !currentUser.is_admin)return;
+        const names=new Map((profiles.data||[]).map(p=>[p.id,p.username||p.email]));
+        const name=id=>names.get(id)||String(id||'—').slice(0,8);
+        const day=d=>d?new Date(d).toLocaleDateString():'—';
+        const totals={Unclaimed:0,Claimed:0,Revoked:0};
+        host.replaceChildren();
+        const summary=document.createElement('p');host.append(summary);
+        for(const row of rows){
+          const state=row.revoked_at?'Revoked':row.claimed_at?'Claimed':'Unclaimed';
+          totals[state]++;
+          const article=document.createElement('article');
+          article.className='va-row';
+          const title=document.createElement('strong'),info=document.createElement('small');
+          title.textContent=row.code+' · '+state;
+          info.textContent='From '+name(row.inviter_id)+' ('+row.inviter_tier+') · '+row.granted_tier+' · '+row.duration_months+' mo · Created '+day(row.created_at);
+          if(row.claimed_by)info.textContent+=' · Claimed by '+name(row.claimed_by)+' · Ends '+day(row.expires_at);
+          article.append(title,info);host.append(article);
         }
-        const rows = r.data || [];
-        const ids = Array.from(new Set([].concat(rows.map(x => x.inviter_id), rows.map(x => x.claimed_by)).filter(Boolean)));
-        const pmap = {};
-        if (ids.length) {
-          const pr = await sb.from('profiles').select('id, username, email').in('id', ids);
-          (pr.data || []).forEach(p => { pmap[p.id] = p; });
-        }
-        const total = rows.length;
-        const claimed = rows.filter(x => x.claimed_at).length;
-        const revoked = rows.filter(x => x.revoked_at).length;
-        const open = total - claimed - revoked;
-        const summary = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;font-family:\'Space Mono\',monospace;font-size:.62rem;color:var(--muted)">' +
-          '<span>Total: <strong style="color:var(--text)">' + total + '</strong></span>' +
-          '<span>Claimed: <strong style="color:var(--green)">' + claimed + '</strong></span>' +
-          '<span>Unclaimed: <strong style="color:var(--accent)">' + open + '</strong></span>' +
-          '<span>Revoked: <strong style="color:var(--red)">' + revoked + '</strong></span></div>';
-        if (!total) { el.innerHTML = summary + '<div style="color:var(--muted);font-size:.8rem">No subsidiary invites yet.</div>'; return; }
-        const nameOf = (id) => { const p = pmap[id]; return p ? (p.username || p.email || String(id).slice(0, 8)) : (id ? String(id).slice(0, 8) : '—'); };
-        const fmt = (d) => d ? new Date(d).toLocaleDateString() : '—';
-        const list = rows.map(x => {
-          let status = 'Unclaimed', color = 'var(--accent)';
-          if (x.revoked_at) { status = 'Revoked'; color = 'var(--red)'; }
-          else if (x.claimed_at) { status = 'Claimed'; color = 'var(--green)'; }
-          return '<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">' +
-            '<div style="min-width:0">' +
-              '<div style="font-family:\'Courier New\',monospace;font-size:.8rem;color:var(--text);letter-spacing:.06em">' + x.code + '</div>' +
-              '<div style="font-size:.66rem;color:var(--muted);margin-top:2px">from <strong style="color:var(--text)">' + nameOf(x.inviter_id) + '</strong> (' + x.inviter_tier + ') · grants ' + x.granted_tier + ' ' + x.duration_months + 'mo · created ' + fmt(x.created_at) + '</div>' +
-              (x.claimed_by ? '<div style="font-size:.66rem;color:var(--muted)">claimed by <strong style="color:var(--text)">' + nameOf(x.claimed_by) + '</strong> ' + fmt(x.claimed_at) + ' · expires ' + fmt(x.expires_at) + '</div>' : '') +
-            '</div>' +
-            '<span style="font-size:.66rem;color:' + color + ';letter-spacing:.06em;text-transform:uppercase;white-space:nowrap">' + status + '</span>' +
-          '</div>';
-        }).join('');
-        el.innerHTML = summary + '<div style="display:flex;flex-direction:column;gap:8px">' + list + '</div>';
-      } catch (e) {
-        el.innerHTML = '<div style="color:var(--red);font-size:.8rem">' + (e.message || 'Error') + '</div>';
-      }
+        summary.textContent=(count>rows.length?'Latest '+rows.length+' of '+count:'Total '+rows.length)+' · '+
+          Object.entries(totals).map(([label,n])=>label+' '+n).join(' · ');
+      }catch(_){if(request===partnerRequest)host.textContent='Partner invites unavailable. Try Refresh.';}
     }
     window.renderAdminSubsidiaryInvites = renderAdminSubsidiaryInvites;
 
     function renderAdmin() {
       renderAdminOverview();
-      try { renderAdminSubsidiaryInvites(); } catch (_) {}
-      loadVendorApplications().then(renderAdminVendorApplications);
+      refreshVendorAccess();
       loadAdminClearCollectionUsers();
-      renderAdminBetaTesters();
       renderAdminImageReviewQueue();
       // Auto-loads the pending catalog photo contributions panel.
       // No-op when the migration isn't applied (renders a hint).
@@ -1152,7 +1181,8 @@ function _pbInjectAdminMarkup(){
             switchAdminTab('adminBeta');
             input.value=user.email;
             input.dataset.fromDirectory=user.email;
-            document.getElementById('betaBodyEnthusiast').style.display='block';
+            if(typeof vendorView==='function')vendorView('access','all');
+            document.getElementById('betaSectionEnthusiast').open=true;
             input.focus();
             input.scrollIntoView({block:'center'});
           };
